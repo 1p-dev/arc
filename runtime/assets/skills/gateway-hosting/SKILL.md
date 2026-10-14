@@ -11,7 +11,7 @@ disable-model-invocation: true
 
 # Gateway hosting
 
-Agents never receive the gateway's internal hosting credential and must not call its loopback compatibility API. Use `hosting` (the tool formerly named `host_site`); the trusted tool performs any Easy Admin calls server-side.
+Agents never receive the gateway's internal hosting credential and must not call its loopback compatibility API. Use `hosting`; the trusted tool performs any Player One Admin calls server-side.
 
 - `host-app` with `public: true`: register a managed server, obtain a stable public URL, autostart after runtime boots and respawn failures.
 - `mount`: publish a static workspace. Add `ttlMinutes` for a disposable preview; use `promote` after the operator confirms it should be permanent.

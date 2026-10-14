@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { stripModelSpecialTokens } from "./pi-embedded-utils.js";
 
-/**
- * @see https://github.com/openclaw/openclaw/issues/40020
- */
 describe("stripModelSpecialTokens", () => {
   it("strips tokens and inserts space between adjacent words", () => {
     expect(stripModelSpecialTokens("<|user|>Question<|assistant|>Answer")).toBe("Question Answer");

@@ -169,8 +169,7 @@ describe("flowdownCompilePlanLockMessage refuses only when plan.md is in the bla
 
   it("locks through a second spelling of the same directory", async () => {
     // Deploy 93 in miniature. The job holds one route to the workspace and the
-    // caller's ref arrives by another -- here a symlink, on a migrated host the
-    // `~/.openclaw` -> `~/.easy` pair. Byte comparison: two different files, no
+    // caller's ref arrives by another -- here a symlink. Byte comparison: two different files, no
     // lock, the compiler's plan quietly edited. Through the canon API: one file.
     const linked = path.join(root, "link");
     fs.symlinkSync(path.join(root, "real"), linked, "dir");

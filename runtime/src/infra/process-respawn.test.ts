@@ -62,7 +62,7 @@ function expectLaunchdSupervisedWithoutKickstart(params?: { launchJobLabel?: str
   if (params?.launchJobLabel) {
     process.env.LAUNCH_JOB_LABEL = params.launchJobLabel;
   }
-  process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
+  process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
   const result = restartGatewayProcessWithFreshPid();
   expect(result.mode).toBe("supervised");
   if (params?.detailContains) {
@@ -88,19 +88,19 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("returns supervised when launchd hints are present on macOS (no kickstart)", () => {
     clearSupervisorHints();
     expectLaunchdSupervisedWithoutKickstart({
-      launchJobLabel: "ai.openclaw.gateway",
+      launchJobLabel: "ai.player-one.gateway",
       detailContains: "launchd restart handoff",
     });
   });
 
   it("returns supervised on macOS when launchd label is set (no kickstart)", () => {
-    expectLaunchdSupervisedWithoutKickstart({ launchJobLabel: "ai.openclaw.gateway" });
+    expectLaunchdSupervisedWithoutKickstart({ launchJobLabel: "ai.player-one.gateway" });
   });
 
   it("launchd supervisor never returns failed regardless of triggerPlayerOneRestart outcome", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
     // Even if triggerPlayerOneRestart *would* fail, launchd path must not call it.
     triggerPlayerOneRestartMock.mockReturnValue({
       ok: false,
@@ -116,7 +116,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("falls back to plain supervised exit when launchd handoff scheduling fails", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.XPC_SERVICE_NAME = "ai.openclaw.gateway";
+    process.env.XPC_SERVICE_NAME = "ai.player-one.gateway";
     scheduleDetachedLaunchdRestartHandoffMock.mockReturnValue({
       ok: false,
       detail: "spawn failed",
@@ -135,7 +135,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("does not schedule kickstart on non-darwin platforms", () => {
     setPlatform("linux");
     process.env.INVOCATION_ID = "abc123";
-    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.openclaw.gateway";
+    process.env.PLAYER_ONE_LAUNCHD_LABEL = "ai.player-one.gateway";
 
     const result = restartGatewayProcessWithFreshPid();
 
@@ -147,7 +147,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("returns supervised when XPC_SERVICE_NAME is set by launchd", () => {
     clearSupervisorHints();
     setPlatform("darwin");
-    process.env.XPC_SERVICE_NAME = "ai.openclaw.gateway";
+    process.env.XPC_SERVICE_NAME = "ai.player-one.gateway";
     const result = restartGatewayProcessWithFreshPid();
     expect(result.mode).toBe("supervised");
     expect(triggerPlayerOneRestartMock).not.toHaveBeenCalled();
@@ -192,7 +192,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("returns supervised when Player One runtime task markers are set on Windows", () => {
     clearSupervisorHints();
     setPlatform("win32");
-    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "player-one";
     process.env.PLAYER_ONE_SERVICE_KIND = "gateway";
     triggerPlayerOneRestartMock.mockReturnValue({ ok: true, method: "schtasks" });
     const result = restartGatewayProcessWithFreshPid();
@@ -204,7 +204,7 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("keeps generic service markers out of non-Windows supervisor detection", () => {
     clearSupervisorHints();
     setPlatform("linux");
-    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "player-one";
     process.env.PLAYER_ONE_SERVICE_KIND = "gateway";
     spawnMock.mockReturnValue({ pid: 4242, unref: vi.fn() });
 
@@ -228,9 +228,9 @@ describe("restartGatewayProcessWithFreshPid", () => {
   it("ignores node task script hints for gateway restart detection on Windows", () => {
     clearSupervisorHints();
     setPlatform("win32");
-    process.env.PLAYER_ONE_TASK_SCRIPT = "C:\\openclaw\\node.cmd";
+    process.env.PLAYER_ONE_TASK_SCRIPT = "C:\\player-one\\node.cmd";
     process.env.PLAYER_ONE_TASK_SCRIPT_NAME = "node.cmd";
-    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "player-one";
     process.env.PLAYER_ONE_SERVICE_KIND = "node";
 
     const result = restartGatewayProcessWithFreshPid();

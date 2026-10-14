@@ -197,7 +197,7 @@ describe("Flowdown semantic lint", () => {
    * near it.
    */
   it("finds the packaged lint skill from a module two levels inside dist", () => {
-    const packageRoot = join(directory, "openclaw");
+    const packageRoot = join(directory, "player-one");
     const installed = join(
       packageRoot,
       "assets",

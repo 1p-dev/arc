@@ -71,15 +71,6 @@ import { registerPreActionHooks } from "./program/preaction.js";
 /** Verbatim from ops/deploy/start.sh, which is what the container runs. */
 const CONTAINER_ARGV = ["node", "/app/1p.mjs", "gateway", "--bind", "lan", "--port", "18789"];
 
-/**
- * The same command through the launcher's Player One name. Plan step 1.3 renamed
- * the launcher and left `1p.mjs` as a shim, so this is what a host unit
- * or a deploy script written before the rename still runs -- and it has to read
- * as the same command, or the guard that was fixed here comes back for the
- * installs that did not get updated.
- */
-const LEGACY_CONTAINER_ARGV = CONTAINER_ARGV.map((token) => (token === "/app/1p.mjs" ? "/app/1p.mjs" : token));
-
 const RETIRED_ROOT_IDS = ["player-one-models", "email"] as const;
 
 type Fixture = {
@@ -233,8 +224,6 @@ describe("container gateway boot order", () => {
     // behaviour under repair -- it is why an allow-list keyed on argv[1] cannot
     // be trusted to recognise the boot, and why the fix below does not key on it.
     expect(getCommandPathWithRootOptions(CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
-    expect(getCommandPathWithRootOptions(LEGACY_CONTAINER_ARGV, 2)).toEqual(["gateway", "lan"]);
-    expect(getCommandPathWithRootOptions(["node", "1p", "gateway"], 2)).toEqual(["gateway"]);
     expect(getCommandPathWithRootOptions(["node", "1p", "gateway"], 2)).toEqual(["gateway"]);
   });
 

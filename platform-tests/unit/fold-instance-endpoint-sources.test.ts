@@ -259,7 +259,7 @@ describe("custom Fold sources on the instance's own endpoint", () => {
       },
     );
     material.fill(0);
-    const credentialRef = { source: "vault" as const, provider: "easy" as const, id: item.id };
+    const credentialRef = { source: "vault" as const, provider: "player-one" as const, id: item.id };
     addManualSource({
       id: "manual-fold:captured",
       endpointUrl: INSTANCE_URL,

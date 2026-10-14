@@ -12,7 +12,7 @@ function buildConfig() {
       enabled: true,
       color: "#FF4500",
       headless: true,
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: { ...cfgProfiles },
     },
   };
@@ -51,7 +51,7 @@ describe("server-context hot-reload profiles", () => {
       await import("./resolved-config-refresh.js"));
     vi.clearAllMocks();
     cfgProfiles = {
-      openclaw: { cdpPort: 18800, color: "#FF4500" },
+      "player-one": { cdpPort: 18800, color: "#FF4500" },
     };
     cachedConfig = null; // Clear simulated cache
   });
@@ -136,16 +136,16 @@ describe("server-context hot-reload profiles", () => {
       profiles: new Map(),
     };
 
-    cfgProfiles.openclaw = { cdpPort: 19999, color: "#FF4500" };
+    cfgProfiles["player-one"] = { cdpPort: 19999, color: "#FF4500" };
     cachedConfig = null;
 
     const after = resolveBrowserProfileWithHotReload({
       current: state,
       refreshConfigFromDisk: true,
-      name: "openclaw",
+      name: "player-one",
     });
     expect(after?.cdpPort).toBe(19999);
-    expect(state.resolved.profiles.easy?.cdpPort).toBe(19999);
+    expect(state.resolved.profiles["player-one"]?.cdpPort).toBe(19999);
   });
 
   it("listProfiles refreshes config before enumerating profiles", async () => {
@@ -172,7 +172,7 @@ describe("server-context hot-reload profiles", () => {
   it("marks existing runtime state for reconcile when profile invariants change", async () => {
     const cfg = loadConfig();
     const resolved = resolveBrowserConfig(cfg.browser, cfg);
-    const playerOneProfile = resolveProfile(resolved, "openclaw");
+    const playerOneProfile = resolveProfile(resolved, "player-one");
     expect(playerOneProfile).toBeTruthy();
     const state: BrowserServerState = {
       server: null,
@@ -180,7 +180,7 @@ describe("server-context hot-reload profiles", () => {
       resolved,
       profiles: new Map([
         [
-          "openclaw",
+          "player-one",
           {
             profile: playerOneProfile!,
             running: { pid: 123 } as never,
@@ -191,7 +191,7 @@ describe("server-context hot-reload profiles", () => {
       ]),
     };
 
-    cfgProfiles.openclaw = { cdpPort: 19999, color: "#FF4500" };
+    cfgProfiles["player-one"] = { cdpPort: 19999, color: "#FF4500" };
     cachedConfig = null;
 
     refreshResolvedBrowserConfigFromDisk({
@@ -200,7 +200,7 @@ describe("server-context hot-reload profiles", () => {
       mode: "cached",
     });
 
-    const runtime = state.profiles.get("openclaw");
+    const runtime = state.profiles.get("player-one");
     expect(runtime).toBeTruthy();
     expect(runtime?.profile.cdpPort).toBe(19999);
     expect(runtime?.lastTargetId).toBeNull();
@@ -216,7 +216,7 @@ describe("server-context hot-reload profiles", () => {
 
     function stateWithRunningProfile(): BrowserServerState {
       cfgProfiles = {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
         spare: { cdpPort: 18801, color: "#00AA00" },
       };
       const cfg = buildConfig();
@@ -227,9 +227,9 @@ describe("server-context hot-reload profiles", () => {
         resolved,
         profiles: new Map([
           [
-            "openclaw",
+            "player-one",
             {
-              profile: resolveProfile(resolved, "openclaw")!,
+              profile: resolveProfile(resolved, "player-one")!,
               running: { pid: 123 } as never,
               lastTargetId: "tab-1",
               reconcile: null,
@@ -255,7 +255,7 @@ describe("server-context hot-reload profiles", () => {
 
       reloadWith(state, { evaluateEnabled: false, color: "#123456", idleFailsafe: { idleHours: 2 } });
 
-      const runtime = state.profiles.get("openclaw");
+      const runtime = state.profiles.get("player-one");
       expect(runtime?.running).toEqual({ pid: 123 });
       expect(runtime?.reconcile).toBeNull();
       expect(runtime?.lastTargetId).toBe("tab-1");
@@ -269,8 +269,8 @@ describe("server-context hot-reload profiles", () => {
 
       reloadWith(state, { headless: false, extraArgs: ["--lang=de"] });
 
-      expect(state.profiles.get("openclaw")?.running).toEqual({ pid: 123 });
-      expect(state.profiles.get("openclaw")?.reconcile?.reason).toBe("profile invariants changed: headless, extraArgs");
+      expect(state.profiles.get("player-one")?.running).toEqual({ pid: 123 });
+      expect(state.profiles.get("player-one")?.reconcile?.reason).toBe("profile invariants changed: headless, extraArgs");
       expect(state.profiles.get("spare")?.reconcile).toBeNull();
     });
   });

@@ -115,7 +115,7 @@ export function makeWhatsAppDirectiveConfig(
   return seedLegacyModelRouting({
     agents: {
       defaults: {
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
         ...defaults,
       },
     },
@@ -183,7 +183,7 @@ export function makeRestrictedElevatedDisabledConfig(home: string) {
     agents: {
       defaults: {
         model: TEST_MODEL_REF,
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
       list: [
         {

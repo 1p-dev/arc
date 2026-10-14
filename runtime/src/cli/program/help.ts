@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import { formatProductVersionLine } from "../../canon/product-name.js";
 import { resolveCommitHash } from "../../infra/git-commit.js";
-import { formatDocsLink } from "../../terminal/links.js";
 import { isRich, theme } from "../../terminal/theme.js";
 import { escapeRegExp } from "../../utils.js";
 import { hasFlag, hasRootVersionAlias } from "../argv.js";
@@ -23,10 +22,7 @@ const ROOT_COMMANDS_HINT = "Hint: commands suffixed with * have subcommands. Run
 const EXAMPLES = [
   ["1p models --help", "Show detailed help for the models command."],
   ["1p channels login --verbose", "Link personal WhatsApp Web and show QR + connection logs."],
-  [
-    '1p message send --target +15555550123 --message "Hi" --json',
-    "Send via your web session and print JSON result.",
-  ],
+  ['1p message send --target +15555550123 --message "Hi" --json', "Send via your web session and print JSON result."],
   ["1p gateway --port 18789", "Run the WebSocket Gateway locally."],
   ["1p --dev gateway", "Run a dev Gateway (isolated state/config) on ws://127.0.0.1:19001."],
   ["1p gateway --force", "Kill anything bound to the default gateway port, then start it."],
@@ -121,7 +117,6 @@ export function configureProgramHelp(program: Command, ctx: ProgramContext) {
     if (command !== program) {
       return "";
     }
-    const docs = formatDocsLink("/cli", "docs.openclaw.ai/cli");
-    return `\n${theme.heading("Examples:")}\n${fmtExamples}\n\n${theme.muted("Docs:")} ${docs}\n`;
+    return `\n${theme.heading("Examples:")}\n${fmtExamples}\n`;
   });
 }

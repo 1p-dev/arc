@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
 import { resetFoldClientStateForTests } from "../../runtime/src/knowledge/fold-client.js";
 
@@ -39,7 +38,7 @@ type FoldClientModule = typeof import("../../runtime/src/knowledge/fold-client.j
 
 let stateDir: string;
 let configPath: string;
-const ENV_KEYS = ["FOLD_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy] as const;
+const ENV_KEYS = ["FOLD_URL", "PLAYER_ONE_CONFIG_PATH"] as const;
 const saved: Record<string, string | undefined> = {};
 
 beforeEach(async () => {

@@ -130,10 +130,8 @@ describe("auth profile centralisation locking", () => {
     });
     await writerEntered;
 
-    // The barren home resolves the Player One config home, so the single-store
-    // canonical lands under ~/.1p (fresh-install default, amended 1.1
-    // ruling, 03652c89d). The seeded-home cases below keep pinning that an
-    // existing ~/.1p wins.
+    // The barren home resolves the config home, so the single-store canonical
+    // lands under ~/.1p.
     const canonicalPath = path.join(
       homeDir,
       ".1p",

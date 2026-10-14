@@ -1,6 +1,6 @@
 ---
 name: config-secrets
-description: "Writing native Player One vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:easy,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
+description: "Writing native Player One vault references and operator-managed external secret providers into config. Covers the `{source:vault,provider:player-one,id}` contract used by channel tokens and plugin secrets, plus legacy/external env, file and exec adapters. Read before writing any SecretRef or configuring `secrets.*`."
 parent: config-safety
 metadata:
   player-one:
@@ -22,7 +22,7 @@ Anywhere a non-provider config field accepts a secret (`channels.discord.token`,
 
 ```jsonc
 // encrypted Player One vault
-{ "source": "vault", "provider": "easy", "id": "vault-item-id" }
+{ "source": "vault", "provider": "player-one", "id": "vault-item-id" }
 
 // operator-managed external sources, retained as adapters
 { "source": "env", "provider": "default", "id": "OPENAI_API_KEY" }
@@ -38,7 +38,7 @@ Anywhere a non-provider config field accepts a secret (`channels.discord.token`,
 
 ### Id regex rules (load-failure-on-violation)
 
-- **Native vault ref:** `source` is `vault`, `provider` is exactly `easy`, and `id` is the non-empty vault item ID (max 128 characters).
+- **Native vault ref:** `source` is `vault`, `provider` is exactly `player-one`, and `id` is the non-empty vault item ID (max 128 characters).
 - **External adapter `provider`:** `/^[a-z][a-z0-9_-]{0,63}$/`. Example: `default`. Wrong format = load fail.
 - **`env.id`**: `/^[A-Z][A-Z0-9_]{0,127}$/`. Example: `OPENAI_API_KEY`. Lowercase, dashes, or leading digit = load fail.
 - **`file.id`**: absolute JSON pointer (e.g. `/providers/openai/apiKey`) OR the literal string `"value"` for `mode: "singleValue"` providers.
@@ -137,7 +137,7 @@ Inline the SecretRef object as the update value -- the schema validates the shap
 site_admin({
   action: "update_config",
   section: "channels",
-  updates: { discord: { token: { source: "vault", provider: "easy", id: "vault-item-id" } } }
+  updates: { discord: { token: { source: "vault", provider: "player-one", id: "vault-item-id" } } }
 })
 
 // Env ref
@@ -209,7 +209,7 @@ The runtime resolves SecretRefs eagerly at startup into an in-memory snapshot. I
 
 ## Failure modes
 
-- **Wrong native vault provider.** Native refs require `provider: "easy"`.
+- **Wrong native vault provider.** Native refs require `provider: "player-one"`.
 - **Lowercase env id.** `id: "openai_api_key"` fails the env-id regex. Use uppercase.
 - **Relative command path on exec provider.** Always absolute (`/usr/local/bin/...`).
 - **Provider alias with uppercase or hyphen-prefix.** Aliases are lowercase, must start with a letter. `Vault` or `-vault` is rejected.

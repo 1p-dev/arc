@@ -266,18 +266,17 @@ describe("symlink safety", () => {
   });
 });
 
-describe("path spellings", () => {
-  it("visits one directory once however many spellings reach it", async () => {
-    // `.easy` and the legacy `.openclaw` are one directory on a migrated
-    // instance, and the registry and the agent roster both name workspaces.
-    // Counting a workspace twice would double every number in the log and, with
-    // a ceiling in play, could refuse a run that was fine.
+describe("workspace paths", () => {
+  it("visits one directory once however many paths reach it", async () => {
+    // A symlink can make two registered paths name one directory, and the
+    // registry and the agent roster both name workspaces. Counting a workspace
+    // twice would double every number in the log and, with a ceiling in play,
+    // could refuse a run that was fine.
     const real = path.join(stateDir, ".1p", "workspaces", "bay");
     seedWorkspace(real, 2);
-    fs.mkdirSync(path.join(stateDir, ".1p"), { recursive: true });
-    fs.symlinkSync(path.join(stateDir, ".1p", "workspaces"), path.join(stateDir, ".1p", "workspaces"), "dir");
-    const otherSpelling = path.join(stateDir, ".1p", "workspaces", "bay");
-    registry.workspaceList.mockResolvedValue([{ localPath: real }, { localPath: otherSpelling }]);
+    fs.symlinkSync(path.join(stateDir, ".1p", "workspaces"), path.join(stateDir, "workspaces-link"), "dir");
+    const otherPath = path.join(stateDir, "workspaces-link", "bay");
+    registry.workspaceList.mockResolvedValue([{ localPath: real }, { localPath: otherPath }]);
 
     const { result } = await run();
 

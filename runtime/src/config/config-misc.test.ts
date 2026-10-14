@@ -7,11 +7,11 @@ import { PlayerOneSchema } from "./zod-schema.js";
 describe("$schema key in config (#14998)", () => {
   it("accepts config with $schema string", () => {
     const result = PlayerOneSchema.safeParse({
-      $schema: "https://openclaw.ai/config.json",
+      $schema: "https://1p.dev/config.json",
     });
     expect(result.success).toBe(true);
     if (result.success) {
-      expect(result.data.$schema).toBe("https://openclaw.ai/config.json");
+      expect(result.data.$schema).toBe("https://1p.dev/config.json");
     }
   });
 

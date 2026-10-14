@@ -340,14 +340,12 @@ function createKimiToolDefinition(
         return {
           error: "kimi_account_key_unavailable",
           message: `web_search (kimi) could not use the connected Kimi API account: ${accountProblem}. Reconnect the account under Settings → Providers, or configure tools.web.search.kimi.apiKey.`,
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
       if (!credential) {
         return {
           error: "missing_kimi_api_key",
           message: `web_search (kimi) needs a Kimi Open Platform API key (pay as you go), from ${KIMI_KEY_PAGES}. Connect a Kimi API account under Settings → Providers, configure tools.web.search.kimi.apiKey, or set MOONSHOT_API_KEY in the Gateway environment. A Kimi Code subscription key does not work.`,
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
       const { apiKey, baseUrl } = credential;
@@ -413,7 +411,6 @@ export function createKimiWebSearchProvider(): WebSearchProviderPlugin {
     envVars: ["MOONSHOT_API_KEY"],
     placeholder: "sk-...",
     signupUrl: "https://platform.kimi.ai/console/api-keys",
-    docsUrl: "https://docs.openclaw.ai/tools/web",
     autoDetectOrder: 40,
     credentialPath: "plugins.entries.moonshot.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.moonshot.config.webSearch.apiKey"],

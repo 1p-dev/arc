@@ -101,13 +101,13 @@ describe("providers.* handlers", () => {
     const provider = { id: "player-one-voice", type: "openai_compat", baseUrl: "https://api.groq.com/openai/v1" };
     const attempts: Array<[string, Record<string, unknown>]> = [
       ["providers.set", { provider }],
-      ["providers.connect", { provider, credentialRef: { source: "vault", provider: "easy", id: "captured-item" } }],
+      ["providers.connect", { provider, credentialRef: { source: "vault", provider: "player-one", id: "captured-item" } }],
     ];
     for (const [method, params] of attempts) {
       const { respond, run } = call(method, params);
       await run();
       expect(ok(respond)?.[0]).toBe(false);
-      expect(ok(respond)?.[2]?.message).toMatch(/PlayerOne Provider/);
+      expect(ok(respond)?.[2]?.message).toMatch(/Player One Provider/);
     }
     expect(readProviders()).toHaveLength(0); // nothing persisted
   });
@@ -315,7 +315,7 @@ describe("providers.* handlers", () => {
   it("connect rejects a credential field inside the provider payload", async () => {
     const { respond, run } = call("providers.connect", {
       provider: { id: "z", type: "openai_compat", baseUrl: "http://h/v1", apiKey: "sk-inner" },
-      credentialRef: { source: "vault", provider: "easy", id: "captured-item" },
+      credentialRef: { source: "vault", provider: "player-one", id: "captured-item" },
     });
     await run();
     expect(ok(respond)?.[0]).toBe(false);

@@ -1,5 +1,4 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { requirePlayerOneEnvAlias } from "../../runtime/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -297,7 +296,7 @@ describe("flow artifact runner", () => {
           name: "calendar",
           connectionRef: {
             source: "connection",
-            provider: "easy",
+            provider: "player-one",
             adapter: "google-workspace",
             id: "connected-account-1",
           },
@@ -340,7 +339,7 @@ describe("flow artifact runner", () => {
           name: "calendar",
           connectionRef: {
             source: "connection",
-            provider: "easy",
+            provider: "player-one",
             adapter: "google-workspace",
             id: "connected-account-1",
           },
@@ -391,7 +390,7 @@ describe("flow artifact runner", () => {
           name: "calendar",
           connectionRef: {
             source: "connection",
-            provider: "easy",
+            provider: "player-one",
             adapter: "google-workspace",
             id: "connected-account-1",
           },
@@ -492,7 +491,7 @@ describe("flow artifact runner", () => {
     const scriptPath = nodePath.join(tmpDir, "print-legacy-env.js");
     nodeFs.writeFileSync(
       scriptPath,
-      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN), declaredControl: Boolean(process.env.${requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy}) }));`,
+      `console.log(JSON.stringify({ legacy: process.env.${sentinelName}, gateway: Boolean(process.env.PLAYER_ONE_GATEWAY_TOKEN) }));`,
     );
 
     try {
@@ -515,7 +514,7 @@ describe("flow artifact runner", () => {
         .map((event) => String(payloadOf(event).text ?? ""))
         .join("");
       expect(output).toContain(
-        JSON.stringify({ legacy: "legacy-flow-value", gateway: false, declaredControl: false }),
+        JSON.stringify({ legacy: "legacy-flow-value", gateway: false }),
       );
     } finally {
       if (previous == null) delete process.env[sentinelName];

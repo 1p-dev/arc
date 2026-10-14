@@ -51,7 +51,7 @@ export function makeCfg(home: string, storePath: string, overrides: Partial<Play
     agents: {
       defaults: {
         model: CRON_TEST_MODEL_REF,
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
     },
     session: { store: storePath, mainKey: "main" },

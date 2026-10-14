@@ -3,19 +3,15 @@
 // `plugin/index.ts` used to hand them in, built as
 //   nodePath.join(os.homedir(), ".1p")
 // plus `custom-skills`, `skills` and `skill-data`. The canon resolves the same
-// fact under `EASY_HOME` (or its legacy OpenClaw spelling), else `HOME`, and prefers an
-// existing `~/.easy` over `~/.openclaw` -- which is what the runtime's own
+// fact under `PLAYER_ONE_HOME`, else `HOME` -- which is what the runtime's own
 // skill catalogue has always done (`agents/skills/catalog/wiring.ts`).
 //
-// On an unsplit host with `~/.openclaw` present and no `~/.easy`, the two
-// answers are identical, which is why nothing noticed. These cases are the
-// layouts where they diverge: there, shared-skill export read a directory with
-// no skills in it and skill/system-note import wrote into a directory the
+// Where the two answers diverge, shared-skill export read a directory with no
+// skills in it and skill/system-note import wrote into a directory the
 // platform never reads. Both are silent -- the export succeeds with nothing in
 // it and the import reports the entity applied.
 
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { PLAYER_ONE_HOME_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 import * as nodeFs from "node:fs";
 import * as nodePath from "node:path";
 import * as nodeOs from "node:os";
@@ -34,13 +30,10 @@ import {
 
 let tmpDir: string;
 const saved: Record<string, string | undefined> = {};
-// Both spellings of each pair, legacy composed from the canon.
 const VARS = [
-  PLAYER_ONE_HOME_ENV.easy,
-  PLAYER_ONE_HOME_ENV.legacy,
+  "PLAYER_ONE_HOME",
   "HOME",
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
+  "PLAYER_ONE_STATE_DIR",
 ];
 
 /** What `plugin/index.ts` used to compute, kept here as the thing being replaced. */
@@ -75,11 +68,8 @@ afterEach(() => {
 
 /** Point every home variable at `home`, so only the canon's own rungs decide. */
 function useHome(home: string): void {
-  // Both spellings of each pair, composed from the canon.
-  delete process.env[PLAYER_ONE_HOME_ENV.easy];
-  delete process.env[PLAYER_ONE_HOME_ENV.legacy];
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.easy];
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
+  delete process.env.PLAYER_ONE_HOME;
+  delete process.env.PLAYER_ONE_STATE_DIR;
   process.env.HOME = home;
 }
 
@@ -117,38 +107,7 @@ describe("the backup skill roots come from the canon", () => {
     expect(theOldLiteralRoots().custom).not.toBe(expected);
   });
 
-  it("follows PLAYER_ONE_HOME, where the old literal read the real home directory", () => {
-    const ocHome = nodePath.join(tmpDir, "oc-home");
-    nodeFs.mkdirSync(nodePath.join(ocHome, ".1p"), { recursive: true });
-    useHome(nodePath.join(tmpDir, "home"));
-    process.env.PLAYER_ONE_HOME = ocHome;
-
-    const expected = nodePath.join(ocHome, ".1p", "custom-skills");
-    expect(backupSkillRoots()).toEqual([expected]);
-    expect(backupSkillApplyRoot()).toBe(expected);
-    expect(theOldLiteralRoots().custom).not.toBe(expected);
-  });
-
-  it("prefers an existing ~/.1p over ~/.1p, which the old literal could not", () => {
-    const home = nodePath.join(tmpDir, "renamed-home");
-    nodeFs.mkdirSync(nodePath.join(home, ".1p"), { recursive: true });
-    useHome(home);
-
-    const expected = nodePath.join(home, ".1p", "custom-skills");
-    expect(backupSkillRoots()).toEqual([expected]);
-    expect(backupSystemSkillRoots()).toEqual([
-      nodePath.join(home, ".1p", "skills"),
-      nodePath.join(home, ".1p", "skill-data"),
-    ]);
-    expect(backupSkillApplyRoot()).toBe(expected);
-
-    // The old literal was hard-coded to `.1p`, so after the home rename
-    // it named a directory that need not exist at all.
-    expect(theOldLiteralRoots().custom).toContain(".1p");
-    expect(expected).toContain(".1p");
-  });
-
-  it("CONTROL: on an unsplit host the canon and the old literal agree", () => {
+  it("CONTROL: with no PLAYER_ONE_HOME the canon and the old literal agree", () => {
     // This is mai's shape, and the reason the defect was invisible. If this
     // case ever failed, the fix would be changing behaviour where it should
     // not, rather than only where the two answers diverge.

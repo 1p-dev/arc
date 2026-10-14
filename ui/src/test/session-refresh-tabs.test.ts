@@ -49,7 +49,7 @@ vi.mock("@/gateway/providerChanges", () => ({ refreshProvidersAfterConfigChange:
 
 const CONFIG_KEY = "oc:gateway";
 const GATEWAY_URL = "wss://player-one.example.test/ws";
-const LOCK = "easy:auth-session-refresh";
+const LOCK = "player-one:auth-session-refresh";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;

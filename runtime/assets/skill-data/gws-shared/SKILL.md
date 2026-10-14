@@ -40,7 +40,7 @@ For every operation:
   "command": "gws schema <service>.<resource>.<method>",
   "connectionRef": {
     "source": "connection",
-    "provider": "easy",
+    "provider": "player-one",
     "adapter": "google-workspace",
     "id": "<connected-account-id>"
   }
@@ -54,7 +54,7 @@ Then run the direct API command with the same field, for example:
   "command": "gws calendar events list --params '{\"calendarId\":\"primary\"}'",
   "connectionRef": {
     "source": "connection",
-    "provider": "easy",
+    "provider": "player-one",
     "adapter": "google-workspace",
     "id": "<connected-account-id>"
   }

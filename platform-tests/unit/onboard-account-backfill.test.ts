@@ -118,7 +118,7 @@ describe("backfillAccountProfiles", () => {
             type: "oauth",
             provider: "anthropic",
             expires: CURRENT_EXPIRES,
-            oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+            oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
           },
         },
       }),

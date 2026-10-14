@@ -17,7 +17,6 @@ import {
   resolveAgentIdFromSessionKey,
 } from "../routing/session-key.js";
 import { type RuntimeEnv, writeRuntimeJson } from "../runtime.js";
-import { formatDocsLink } from "../terminal/links.js";
 import { colorize, isRich, theme } from "../terminal/theme.js";
 import { INTERNAL_MESSAGE_CHANNEL } from "../utils/message-channel.js";
 
@@ -26,8 +25,6 @@ type SandboxExplainOptions = {
   agent?: string;
   json: boolean;
 };
-
-const SANDBOX_DOCS_URL = "https://docs.openclaw.ai/sandbox";
 
 function normalizeExplainSessionKey(params: { cfg: PlayerOneConfig; agentId: string; session?: string }): string {
   const raw = (params.session ?? "").trim();
@@ -76,7 +73,11 @@ function inferProviderFromSessionKey(params: { cfg: PlayerOneConfig; sessionKey:
   return normalizeAnyChannelId(candidate) ?? undefined;
 }
 
-function resolveActiveChannel(params: { cfg: PlayerOneConfig; agentId: string; sessionKey: string }): string | undefined {
+function resolveActiveChannel(params: {
+  cfg: PlayerOneConfig;
+  agentId: string;
+  sessionKey: string;
+}): string | undefined {
   const storePath = resolveStorePath(params.cfg.session?.store, {
     agentId: params.agentId,
   });
@@ -201,7 +202,6 @@ export async function sandboxExplainCommand(opts: SandboxExplainOptions, runtime
   }
 
   const payload = {
-    docsUrl: SANDBOX_DOCS_URL,
     agentId: resolvedAgentId,
     sessionKey,
     mainSessionKey,
@@ -295,8 +295,6 @@ export async function sandboxExplainCommand(opts: SandboxExplainOptions, runtime
   for (const key of payload.fixIt) {
     lines.push(`  - ${key}`);
   }
-  lines.push("");
-  lines.push(`${key("Docs:")} ${formatDocsLink("/sandbox", "docs.openclaw.ai/sandbox")}`);
 
   runtime.log(`${lines.join("\n")}\n`);
 }

@@ -47,7 +47,7 @@ const NativeVaultRefSchema = {
   required: ["source", "provider", "id"],
   properties: {
     source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
+    provider: { type: "string", const: "player-one" },
     id: { type: "string", minLength: 1, maxLength: 200 },
   },
 } as const;

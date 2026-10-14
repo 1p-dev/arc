@@ -2,12 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  CONFIG_FILENAME,
-  PLAYER_ONE_CONFIG_FILENAME,
-  LEGACY_CONFIG_FILENAMES,
-  resolveConfigFilenameIn,
-} from "../../canon/config-path.js";
+import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { SKIP_WRITE } from "../../config/mutate.js";
 import { DENIED_TOOLS, ensureToolsDenied, registerToolDenyHook } from "./tool-deny.js";
 
@@ -15,15 +10,8 @@ import { DENIED_TOOLS, ensureToolsDenied, registerToolDenyHook } from "./tool-de
  * The tool-deny guard: the layer that stops an agent writing the live config
  * with a generic file tool instead of `site_admin`.
  *
- * Why this file exists (2026-09-02, rename-escapes lane). The guard named its
- * protected file with the LITERAL string `1p.json`. Since the 1.1
- * fresh-default flip a FRESH install's live config is `1p.json`
- * (`canon/config-path.ts`: an older name present wins, otherwise the Player One
- * name), so on every fresh install the file the guard exists to protect was
- * not the file it matched, and a direct `write`/`edit` to it was allowed. The
- * guarded set now comes from the canon, and the pins below drive the canon's
- * own answer for a fresh-shaped and a migrated-shaped state directory rather
- * than restating filenames.
+ * The guarded filename comes from the canon (`canon/config-path.ts`) rather
+ * than a literal here.
  *
  * The mutate module is doubled with `importOriginal` so `SKIP_WRITE` stays the
  * real symbol (identity matters: the module compares against it) and so a
@@ -75,40 +63,19 @@ describe("tool-deny file guard: the live config filename comes from the canon", 
     return dir;
   }
 
-  it("blocks a write to the config file a FRESH install actually has", () => {
-    // A fresh install: nothing at any config name, so the canon answers the
-    // Player One spelling. This is the case the literal guard missed entirely.
+  it("blocks a write to the live config file", () => {
     const dir = stateDir("tool-deny-fresh-");
-    const filename = resolveConfigFilenameIn(dir, {});
-    expect(filename, "the canon's fresh-install answer").toBe(PLAYER_ONE_CONFIG_FILENAME);
-
     const call = installHook();
-    const result = call("write", { path: path.join(dir, filename) });
+    const result = call("write", { path: path.join(dir, PLAYER_ONE_CONFIG_FILENAME) });
     expect(result?.block).toBe(true);
     expect(result?.blockReason).toContain("site_admin");
-    expect(result?.blockReason).toContain(filename);
+    expect(result?.blockReason).toContain(PLAYER_ONE_CONFIG_FILENAME);
   });
 
-  it("blocks a write to the config file a MIGRATED install has (control)", () => {
-    // An existing install keeps its old-named config, which the guard has
-    // always covered: this control fails if the fix broke the case that worked.
-    const dir = stateDir("tool-deny-migrated-");
-    fs.writeFileSync(path.join(dir, CONFIG_FILENAME), "{}\n");
-    const filename = resolveConfigFilenameIn(dir, {});
-    expect(filename, "the canon's existing-install answer").toBe(CONFIG_FILENAME);
-
+  it("covers the config filename for every write tool", () => {
     const call = installHook();
-    const result = call("edit", { path: path.join(dir, filename) });
-    expect(result?.block).toBe(true);
-    expect(result?.blockReason).toContain(filename);
-  });
-
-  it("covers every config filename the canon knows, for every write tool", () => {
-    const call = installHook();
-    for (const filename of [PLAYER_ONE_CONFIG_FILENAME, CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES]) {
-      for (const tool of WRITE_TOOLS) {
-        expect(call(tool, { path: `/data/state/${filename}` })?.block, `${tool} on ${filename}`).toBe(true);
-      }
+    for (const tool of WRITE_TOOLS) {
+      expect(call(tool, { path: `/data/state/${PLAYER_ONE_CONFIG_FILENAME}` })?.block, tool).toBe(true);
     }
   });
 

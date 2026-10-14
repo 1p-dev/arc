@@ -6,7 +6,11 @@ import type { PlayerOneConfig } from "../../config/config.js";
 import { StaticVaultKeyProvider } from "../key-provider.js";
 import { closeVaultRuntimeForTests, getVaultService, setVaultRuntimeOptionsForTests } from "../runtime.js";
 import type { VaultAuthorizationContext } from "../types.js";
-import { cutoverPlayerOneConfigMigration, importPlayerOneConfigMigration, scanPlayerOneConfigMigration } from "./config.js";
+import {
+  cutoverPlayerOneConfigMigration,
+  importPlayerOneConfigMigration,
+  scanPlayerOneConfigMigration,
+} from "./config.js";
 
 process.env.PLAYER_ONE_AUTH_SINGLE_STORE = "0";
 
@@ -82,7 +86,7 @@ describe("Player One config vault migration", () => {
     });
     expect(cutover.applied).toEqual(expect.objectContaining({ mode: "write", changed: true }));
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
-    expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "easy", id: itemId });
+    expect(written.talk?.apiKey).toEqual({ source: "vault", provider: "player-one", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
@@ -155,7 +159,7 @@ describe("Player One config vault migration", () => {
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.skills?.entries?.notion?.env?.NOTION_API_KEY).toEqual({
       source: "vault",
-      provider: "easy",
+      provider: "player-one",
       id: itemId,
     });
     expect(written.skills?.entries?.notion?.env?.NOTION_REGION).toBe("eu");
@@ -186,7 +190,7 @@ describe("Player One config vault migration", () => {
       ]),
     );
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
-    expect(written.hooks?.token).toEqual({ source: "vault", provider: "easy", id: itemId });
+    expect(written.hooks?.token).toEqual({ source: "vault", provider: "player-one", id: itemId });
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
@@ -227,7 +231,7 @@ describe("Player One config vault migration", () => {
     const written = JSON.parse(fs.readFileSync(configPath, "utf8")) as PlayerOneConfig;
     expect(written.agents?.defaults?.memorySearch?.remote?.apiKey).toEqual({
       source: "vault",
-      provider: "easy",
+      provider: "player-one",
       id: itemId,
     });
   });

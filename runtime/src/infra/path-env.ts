@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { resolveBrewPathDirs } from "./brew.js";
 import { isTruthyEnvValue } from "./env.js";
 
@@ -58,10 +59,10 @@ function candidateBinDirs(opts: EnsurePlayerOnePathOpts): { prepend: string[]; a
   const prepend: string[] = [];
   const append: string[] = [];
 
-  // Bundled macOS app: `openclaw` lives next to the executable (process.execPath).
+  // Bundled macOS app: `1p` lives next to the executable (process.execPath).
   try {
     const execDir = path.dirname(execPath);
-    const siblingCli = path.join(execDir, "openclaw");
+    const siblingCli = path.join(execDir, CLI_COMMAND_NAME);
     if (isExecutable(siblingCli)) {
       prepend.push(execDir);
     }
@@ -75,7 +76,7 @@ function candidateBinDirs(opts: EnsurePlayerOnePathOpts): { prepend: string[]; a
     opts.allowProjectLocalBin === true || isTruthyEnvValue(process.env.PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN);
   if (allowProjectLocalBin) {
     const localBinDir = path.join(cwd, "node_modules", ".bin");
-    if (isExecutable(path.join(localBinDir, "openclaw"))) {
+    if (isExecutable(path.join(localBinDir, CLI_COMMAND_NAME))) {
       append.push(localBinDir);
     }
   }
@@ -105,7 +106,7 @@ function candidateBinDirs(opts: EnsurePlayerOnePathOpts): { prepend: string[]; a
 }
 
 /**
- * Best-effort PATH bootstrap so skills that require the `openclaw` CLI can run
+ * Best-effort PATH bootstrap so skills that require the `1p` CLI can run
  * under launchd/minimal environments (and inside the macOS app bundle).
  */
 export function ensurePlayerOneCliOnPath(opts: EnsurePlayerOnePathOpts = {}) {

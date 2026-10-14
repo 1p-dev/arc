@@ -19,7 +19,7 @@ const NativeVaultRefSchema = {
   required: ["source", "provider", "id"],
   properties: {
     source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
+    provider: { type: "string", const: "player-one" },
     id: { type: "string", minLength: 1, maxLength: 200 },
   },
 } as const;
@@ -55,10 +55,10 @@ function parseCredentialRef(raw: unknown): { ref: VaultRef } | { error: string }
     return { error: "credentialRef must contain only source, provider, and id." };
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+  if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id || id.length > 200) {
     return { error: "credentialRef must be a native Player One VaultRef object." };
   }
-  return { ref: { source: "vault", provider: "easy", id } };
+  return { ref: { source: "vault", provider: "player-one", id } };
 }
 
 function rejectsRawCredentialInput(params: Record<string, unknown>): boolean {

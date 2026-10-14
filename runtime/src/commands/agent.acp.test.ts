@@ -44,7 +44,7 @@ function createAcpEnabledConfig(home: string, storePath: string): PlayerOneConfi
       defaults: {
         model: { primary: "openai/gpt-5.4" },
         models: { "openai/gpt-5.4": {} },
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
     },
     session: { store: storePath, mainKey: "main" },

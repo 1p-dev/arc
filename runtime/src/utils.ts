@@ -1,7 +1,6 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { PLAYER_ONE_STATE_DIR_ENV, readPlayerOneEnv } from "./canon/env-names.js";
 import { resolvePlayerOneConfigHome } from "./canon/paths.js";
 import { resolveCredentialLayout } from "./config/credential-paths.js";
 import { logVerbose, shouldLogVerbose } from "./globals.js";
@@ -284,14 +283,9 @@ export function resolveUserPath(
 /**
  * The directory this process keeps its own trees in: the state dir override
  * when there is one, else the canon's config home.
- *
- * KNOWN DIVERGENCE from `resolvePlayerOneStateDir`, pinned in
- * canon/home-importers.test.ts: this never answers a legacy `~/.clawdbot`, and
- * never did. The two agree on every Player One host; closing the gap is a behaviour
- * change on a legacy install, not part of collapsing onto the canon.
  */
 export function resolveConfigDir(env: NodeJS.ProcessEnv = process.env, homedir: () => string = os.homedir): string {
-  const override = readPlayerOneEnv(env, PLAYER_ONE_STATE_DIR_ENV);
+  const override = env.PLAYER_ONE_STATE_DIR?.trim();
   if (override) {
     return resolveUserPath(override, env, homedir);
   }

@@ -3,7 +3,7 @@
 // Single source of truth shared by:
 //   1. server.ts  -- enforces each model's context window on the fake HTTP
 //                     endpoint (overflow -> 400).
-//   2. index.ts   -- injects models.providers.easy-dev-fake into openclaw.json
+//   2. index.ts   -- injects models.providers.player-one-dev-fake into 1p.json
 //                     (dispatchable + visible in models.list) and provisions a
 //                     dedicated dev-fake agent preconfigured to the fake models.
 //

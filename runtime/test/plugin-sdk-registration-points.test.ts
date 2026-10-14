@@ -96,35 +96,18 @@ function resolveWith(entries: AliasEntry[], id: string): string | null {
   return null;
 }
 
-/** Every specifier the alias list has to answer, under both package spellings. */
+/** Every specifier the alias list has to answer. */
 function pluginSdkSpecifiers(): string[] {
-  return pluginSdkEntrypoints.flatMap((entry) =>
-    entry === "index"
-      ? ["player-one/plugin-sdk", "player-one/plugin-sdk"]
-      : [`player-one/plugin-sdk/${entry}`, `player-one/plugin-sdk/${entry}`],
+  return pluginSdkEntrypoints.map((entry) =>
+    entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`,
   );
 }
 
 describe("platform-tests/vitest.config.ts plugin-sdk aliases", () => {
-  it("resolves every subpath, under either package name, to one file", () => {
+  it("resolves every subpath to a file", () => {
     const entries = parseAliasEntries();
-    const unresolved: string[] = [];
-    const disagreeing: string[] = [];
-    for (const entry of pluginSdkEntrypoints) {
-      const easy = entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`;
-      const openclaw = entry === "index" ? "player-one/plugin-sdk" : `player-one/plugin-sdk/${entry}`;
-      const left = resolveWith(entries, easy);
-      const right = resolveWith(entries, openclaw);
-      if (left === null) {
-        unresolved.push(easy);
-      }
-      // R1 step 4: `openclaw` answers for one release, and it must be the SAME
-      // module, not a second copy with its own state.
-      if (left !== right) {
-        disagreeing.push(`${entry}: ${left} vs ${right}`);
-      }
-    }
-    expect({ unresolved, disagreeing }).toEqual({ unresolved: [], disagreeing: [] });
+    const unresolved = pluginSdkSpecifiers().filter((specifier) => resolveWith(entries, specifier) === null);
+    expect(unresolved).toEqual([]);
   });
 
   it("carries no alias entry the catch-all already produces", () => {
@@ -201,7 +184,7 @@ function fixturePackage(params: { exports: Record<string, unknown>; subpaths: st
   }
   fs.writeFileSync(
     path.join(root, "package.json"),
-    `${JSON.stringify({ name: "easy", version: "0.0.0", exports: params.exports }, null, 2)}\n`,
+    `${JSON.stringify({ name: "player-one", version: "0.0.0", exports: params.exports }, null, 2)}\n`,
   );
   return root;
 }
@@ -219,13 +202,13 @@ describe("package.json plugin-sdk exports", () => {
     // one line and stop being a shared file at all. The next test is why they
     // cannot.
     const home = tempDir("sdk-wildcard-");
-    const pkg = path.join(home, "node_modules", "easy");
+    const pkg = path.join(home, "node_modules", "player-one");
     fs.mkdirSync(path.join(pkg, "dist/plugin-sdk"), { recursive: true });
     fs.writeFileSync(
       path.join(pkg, "package.json"),
       `${JSON.stringify(
         {
-          name: "easy",
+          name: "player-one",
           version: "0.0.0",
           exports: { "./plugin-sdk/*": { default: "./dist/plugin-sdk/*.js" } },
         },

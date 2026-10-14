@@ -382,7 +382,7 @@ Managed browser launch and attachment, per-profile routing, and the fetch policy
 | `browser.profiles.*.cdpPort` | integer |  | Per-profile local CDP port used when connecting to browser instances by port instead of URL. | hot |
 | `browser.profiles.*.cdpUrl` | string |  | Per-profile CDP websocket URL used for explicit remote browser routing by profile name. | hot |
 | `browser.profiles.*.color` | string |  | Per-profile accent color for visual differentiation in dashboards and browser-related UI hints. | hot |
-| `browser.profiles.*.driver` | `openclaw` \| `clawd` \| `existing-session` |  | Per-profile browser driver mode. | hot |
+| `browser.profiles.*.driver` | `player-one` \| `existing-session` |  | Per-profile browser driver mode. | hot |
 | `browser.profiles.*.userDataDir` | string |  | Per-profile Chromium user data directory for existing-session attachment through Chrome DevTools MCP. | hot |
 | `browser.remoteCdpHandshakeTimeoutMs` | integer |  | Timeout in milliseconds for post-connect CDP handshake readiness checks against remote browser targets. | hot |
 | `browser.remoteCdpTimeoutMs` | integer |  | Timeout in milliseconds for connecting to a remote CDP endpoint before failing the browser attach attempt. | hot |

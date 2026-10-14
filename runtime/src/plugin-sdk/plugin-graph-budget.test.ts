@@ -182,14 +182,6 @@ const BUDGET_DIR = resolve(HERE, "budgets");
  * a graph that shrinks is fine and a graph that grows past its budget is the
  * failure. `reachesChannelExtension` is the opposite -- asserted PRESENT, so
  * fixing the underlying edge fails the test and prompts deleting the exception.
- *
- * +1 on EVERY seam, measured 2026-08-28 by R1 stage 1: `canon/env-names.ts`, the
- * one owner of the Easy/OpenClaw environment-name pairs. It is a leaf (no imports
- * of its own) and it is reached from `infra/home-dir.ts`, which every graph here
- * already pulls, so the cost is exactly one module and it lands everywhere. The
- * alternatives were worse: restating the PLAYER_ONE_HOME pair inside home-dir.ts splits
- * the owner, and putting it in config-path.ts makes a cycle (config-path already
- * imports home-dir).
  */
 const SEAM_BUDGETS: SeamBudget[] = readdirSync(BUDGET_DIR)
   .filter((file) => file.endsWith(".json"))

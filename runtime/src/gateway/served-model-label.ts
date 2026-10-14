@@ -24,9 +24,8 @@ import { resolveAgentIdFromModel } from "./http-utils.js";
  * vocabulary.
  *
  * **Not every caller named a model.** `model: "agent:<id>"` (and its
- * `easy:<id>` / `easy/<id>` / `openclaw:<id>` / `openclaw/<id>` spellings) is
- * an alias, and `proxy` is a
- * mode. Those are a different namespace, not an unqualified model id, so they
+ * `player-one:<id>` / `player-one/<id>` spellings) is an alias, and `proxy` is
+ * a mode. Those are a different namespace, not an unqualified model id, so they
  * are echoed unchanged. Everything else is treated as the caller naming a
  * model -- including a BARE id, one with no provider -- and answers with the
  * canonical `provider/model` form of whatever served.
@@ -118,8 +117,7 @@ export function resolveServedModelLabel(params: {
  *
  * True for anything that is not an agent alias: `provider/model`, a bare
  * id with no provider, or a string routing cannot place at all. False only for
- * `agent:<id>` and its `easy:<id>` / `easy/<id>` / `openclaw:<id>` /
- * `player-one/<id>` spellings, which
+ * `agent:<id>` and its `player-one:<id>` / `player-one/<id>` spellings, which
  * select an agent and never claimed to be a model. Proxy mode is handled by
  * its own flag at the call sites, since `proxy` is a mode rather than a name.
  */

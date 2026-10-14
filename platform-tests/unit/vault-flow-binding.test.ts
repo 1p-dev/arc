@@ -105,7 +105,7 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
   };
 
   /** Seed one item the compiling agent already holds a durable use assignment for. */
-  async function seedGrantedItem(): Promise<{ source: "vault"; provider: "easy"; id: string }> {
+  async function seedGrantedItem(): Promise<{ source: "vault"; provider: "player-one"; id: string }> {
     const service = await getVaultService();
     const material = Buffer.from("zendesk-api-token-value", "utf8");
     const item = await service
@@ -140,7 +140,7 @@ describe("oc_vault request: flow-only HTTP credential bindings (#731)", () => {
         actions: ["discover", "use"],
       },
     );
-    return { source: "vault", provider: "easy", id: item.id };
+    return { source: "vault", provider: "player-one", id: item.id };
   }
 
   it("mints the binding for the documented header injection", async () => {

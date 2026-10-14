@@ -7,16 +7,9 @@ const SLACK_EXTERNAL_ARG_MENU_TTL_MS = 10 * 60 * 1000;
 
 /**
  * Prefix of the `block_id` that carries an external-select menu's lookup token.
- * Slack posts it and sends it back on every keystroke in the menu, so the
- * reader takes either spelling and only the emitted one moves.
+ * Slack posts it and sends it back on every keystroke in the menu.
  */
 export const SLACK_EXTERNAL_ARG_MENU_PREFIX = "player_one_cmdarg_ext:";
-export const LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX = "player_one_cmdarg_ext:";
-
-const SLACK_EXTERNAL_ARG_MENU_PREFIXES = [
-  SLACK_EXTERNAL_ARG_MENU_PREFIX,
-  LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX,
-] as const;
 
 export type SlackExternalArgMenuChoice = { label: string; value: string };
 export type SlackExternalArgMenuEntry = {
@@ -59,11 +52,10 @@ export function createSlackExternalArgMenuStore() {
       if (typeof raw !== "string") {
         return undefined;
       }
-      const prefix = SLACK_EXTERNAL_ARG_MENU_PREFIXES.find((candidate) => raw.startsWith(candidate));
-      if (!prefix) {
+      if (!raw.startsWith(SLACK_EXTERNAL_ARG_MENU_PREFIX)) {
         return undefined;
       }
-      const token = raw.slice(prefix.length).trim();
+      const token = raw.slice(SLACK_EXTERNAL_ARG_MENU_PREFIX.length).trim();
       return SLACK_EXTERNAL_ARG_MENU_TOKEN_PATTERN.test(token) ? token : undefined;
     },
     get(token: string, now = Date.now()): SlackExternalArgMenuEntry | undefined {

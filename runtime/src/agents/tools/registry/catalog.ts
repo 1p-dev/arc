@@ -41,7 +41,7 @@ interface ToolEntry {
   label?: string;
   description: string;
   parameters?: unknown;
-  source: "plugin" | "openclaw";
+  source: "plugin" | "player-one";
 }
 
 // ---------------------------------------------------------------------------
@@ -175,7 +175,7 @@ const PLAYER_ONE_BUILTIN: ReadonlyArray<Omit<ToolEntry, "source">> = [
 const registry = resolveGlobalSingleton<Map<string, ToolEntry>>(Symbol.for("player-one.tool-registry.catalog"), () => {
   const seeded = new Map<string, ToolEntry>();
   for (const t of PLAYER_ONE_BUILTIN) {
-    seeded.set(t.name, { ...t, source: "openclaw" });
+    seeded.set(t.name, { ...t, source: "player-one" });
   }
   return seeded;
 });

@@ -12,7 +12,7 @@ import { ATTR_SERVICE_NAME } from "@opentelemetry/semantic-conventions";
 import type { DiagnosticEventPayload, PlayerOnePluginService } from "../api.js";
 import { onDiagnosticEvent, redactSensitiveText, registerLogTransport } from "../api.js";
 
-const DEFAULT_SERVICE_NAME = "openclaw";
+const DEFAULT_SERVICE_NAME = "player-one";
 
 function normalizeEndpoint(endpoint?: string): string | undefined {
   const trimmed = endpoint?.trim();
@@ -156,8 +156,8 @@ export function createDiagnosticsOtelService(): PlayerOnePluginService {
         FATAL: 21 as SeverityNumber,
       };
 
-      const meter = metrics.getMeter("openclaw");
-      const tracer = trace.getTracer("openclaw");
+      const meter = metrics.getMeter("player-one");
+      const tracer = trace.getTracer("player-one");
 
       const tokensCounter = meter.createCounter("player-one.tokens", {
         unit: "1",
@@ -247,7 +247,7 @@ export function createDiagnosticsOtelService(): PlayerOnePluginService {
           resource,
           processors: [logProcessor],
         });
-        const otelLogger = logProvider.getLogger("openclaw");
+        const otelLogger = logProvider.getLogger("player-one");
 
         stopLogTransport = registerLogTransport((logObj) => {
           try {

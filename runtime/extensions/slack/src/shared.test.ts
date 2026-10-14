@@ -179,8 +179,8 @@ describe("buildSlackSetupLines", () => {
 
   it("recognises configured Socket Mode SecretRefs", () => {
     const account = slackAccount({
-      botToken: { source: "vault", provider: "easy", id: "slack-bot" },
-      appToken: { source: "vault", provider: "easy", id: "slack-app" },
+      botToken: { source: "vault", provider: "player-one", id: "slack-bot" },
+      appToken: { source: "vault", provider: "player-one", id: "slack-app" },
     });
 
     expect(isSlackPluginAccountConfigured(account)).toBe(true);
@@ -190,8 +190,8 @@ describe("buildSlackSetupLines", () => {
   it("recognises configured HTTP mode without an app token", () => {
     const account = slackAccount({
       mode: "http",
-      botToken: { source: "vault", provider: "easy", id: "slack-bot" },
-      signingSecret: { source: "vault", provider: "easy", id: "slack-signing" },
+      botToken: { source: "vault", provider: "player-one", id: "slack-bot" },
+      signingSecret: { source: "vault", provider: "player-one", id: "slack-signing" },
     });
 
     expect(isSlackPluginAccountConfigured(account)).toBe(true);

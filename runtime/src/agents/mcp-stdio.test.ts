@@ -41,12 +41,7 @@ describe("MCP child-process boundary", () => {
   });
 
   // The refusal names every blocked key and `mcp-stdio.ts` sorts them, so the
-  // ORDER below is derived from the spellings: renaming the runtime token's
-  // legacy spelling to EASY_GATEWAY_TOKEN (2cfc08147, "feat(env): flip the
-  // read sites -- PLAYER_ONE_* is canonical, tool-applied") moved it from last to second and
-  // left this regex pinning an order the guard can no longer produce. The tool
-  // rewrote the identifier inside the literal; nothing told it that the literal
-  // encoded a sort.
+  // ORDER below is derived from the spellings: renaming a key moves it.
   it("rejects configured credentials instead of passing them to the child", () => {
     expect(() =>
       resolveStdioMcpServerSpawnEnv({
@@ -57,7 +52,7 @@ describe("MCP child-process boundary", () => {
           GOOGLE_APPLICATION_CREDENTIALS: "/run/secrets/google.json",
         },
       }),
-    ).toThrow(/AWS_ACCESS_KEY_ID, PLAYER_ONE_GATEWAY_TOKEN, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID/u);
+    ).toThrow(/AWS_ACCESS_KEY_ID, GOOGLE_APPLICATION_CREDENTIALS, OAUTH_CLIENT_ID, PLAYER_ONE_GATEWAY_TOKEN/u);
   });
 
   it("launches as the gateway user in the workspace and preserves exact argv", () => {

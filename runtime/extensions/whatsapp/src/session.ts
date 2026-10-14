@@ -136,7 +136,7 @@ export async function createWaSocket(
     logger,
     printQRInTerminal: false,
     // Device name shown in the user's WhatsApp -> Linked Devices list.
-    browser: ["easy", "cli", VERSION],
+    browser: ["player-one", "cli", VERSION],
     syncFullHistory: false,
     markOnlineOnConnect: false,
     // Skip Baileys' post-pair init queries (contacts / chats / app-state

@@ -4,17 +4,17 @@ import { describe, expect, it } from "vitest";
 import { restoreStateDirEnv, setStateDirEnv, snapshotStateDirEnv, withStateDirEnv } from "./state-dir-env.js";
 
 type EnvSnapshot = {
-  openclaw?: string;
+  stateDir?: string;
 };
 
 function snapshotCurrentStateDirVars(): EnvSnapshot {
   return {
-    openclaw: process.env.PLAYER_ONE_STATE_DIR,
+    stateDir: process.env.PLAYER_ONE_STATE_DIR,
   };
 }
 
 function expectStateDirVars(snapshot: EnvSnapshot) {
-  expect(process.env.PLAYER_ONE_STATE_DIR).toBe(snapshot.openclaw);
+  expect(process.env.PLAYER_ONE_STATE_DIR).toBe(snapshot.stateDir);
 }
 
 async function expectPathMissing(filePath: string) {

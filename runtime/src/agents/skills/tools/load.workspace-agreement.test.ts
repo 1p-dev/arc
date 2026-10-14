@@ -140,15 +140,16 @@ describe("skills_search and skills_load agree on workspace skills", () => {
     expect(out).not.toContain("sits outside");
   });
 
-  // mai keeps ~/.easy and ~/.openclaw as one directory. The catalogue reports
-  // a body under the name it scanned, the workspace dir arrives under the
-  // other, and a string compare called every catalogued skill stray.
+  // A config home reachable through a directory symlink has two names. The
+  // catalogue reports a body under the name it scanned, the workspace dir
+  // arrives under the other, and a string compare called every catalogued
+  // skill stray.
   it("does not flag a catalogued skill as stray when the workspace arrives under an alias of its home", async () => {
     place(join(workspace, "skills", "inside"), "inside");
     expect(await load("inside")).not.toContain("sits outside");
 
-    symlinkSync(join(home, ".1p"), join(home, ".1p"), "dir");
-    workspace = join(home, ".1p", "workspaces", "main");
+    symlinkSync(join(home, ".1p"), join(home, "home-alias"), "dir");
+    workspace = join(home, "home-alias", "workspaces", "main");
     const out = await load("inside");
     expect(out).toContain("# Skill: inside");
     expect(out).not.toContain("sits outside");

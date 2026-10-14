@@ -29,7 +29,7 @@ export const SecretInputSchema = z.union([z.string(), SecretRefSchema, GatewaySe
 // projects a short-lived access token from it when the account signs in.
 export const EmailConnectionRefSchema = z.object({
   source: z.literal("connection"),
-  provider: z.literal("easy"),
+  provider: z.literal("player-one"),
   adapter: z.literal("microsoft-365"),
   id: z.string().min(1).max(200),
 });

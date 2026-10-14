@@ -386,7 +386,7 @@ export function buildAgentSystemPrompt(params: {
   }
 
   const lines = [
-    // G1 patch: removed "You are a personal assistant running inside Player One."
+    // No identity line here: the plugin prepends the agent's identity.
     "",
     "## Tooling",
     "Tool availability (filtered by policy):",

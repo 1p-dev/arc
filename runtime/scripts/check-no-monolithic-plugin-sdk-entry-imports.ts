@@ -5,9 +5,8 @@ import { collectFilesSync, isCodeFile, relativeToCwd } from "./check-file-utils.
 
 // Match exact monolithic-root specifier in any code path:
 // imports/exports, require/dynamic import, and test mocks (vi.mock/jest.mock).
-// Under either package name: `easy`, or `openclaw` for one release (R1 step 4).
-const ROOT_IMPORT_PATTERN = /["'](?:easy|openclaw)\/plugin-sdk["']/;
-const LEGACY_COMPAT_IMPORT_PATTERN = /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/;
+const ROOT_IMPORT_PATTERN = /["']player-one\/plugin-sdk["']/;
+const LEGACY_COMPAT_IMPORT_PATTERN = /["']player-one\/plugin-sdk\/compat["']/;
 
 function hasMonolithicRootImport(content: string): boolean {
   return ROOT_IMPORT_PATTERN.test(content);

@@ -302,7 +302,7 @@ describe("sanitizeSessionHistory", () => {
       },
       {
         ...makeAssistantMessage([{ type: "text", text: "I know your name is Frank." }]),
-        provider: "openclaw",
+        provider: "player-one",
         model: "gateway-injected",
         remoteLiveVoice: {
           speaker: "voice-model",

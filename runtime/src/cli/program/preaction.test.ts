@@ -34,7 +34,7 @@ vi.mock("../../logging/console.js", () => ({
 }));
 
 vi.mock("../cli-name.js", () => ({
-  resolveCliName: () => "openclaw",
+  resolveCliName: () => "1p",
 }));
 
 vi.mock("./config-guard.js", () => ({

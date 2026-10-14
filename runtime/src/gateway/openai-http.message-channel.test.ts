@@ -28,7 +28,7 @@ async function runOpenAiMessageChannelRequest(params?: { messageChannelHeader?: 
         method: "POST",
         headers,
         body: JSON.stringify({
-          model: "openclaw",
+          model: "player-one",
           messages: [{ role: "user", content: "hi" }],
         }),
       });

@@ -63,7 +63,7 @@ export function resolveCredentialLayout(
   const legacyHomeDir = path.resolve(params.legacyHomeDir ?? resolveRequiredHomeDir(env, os.homedir));
   const stateCredentialsDir = path.join(stateDir, "credentials");
   const oauthDir = path.resolve(resolveOAuthDir(env, stateDir));
-  const legacyHomeCredentialsDir = path.join(playerOneConfigHomeUnder(legacyHomeDir, env), "credentials");
+  const legacyHomeCredentialsDir = path.join(playerOneConfigHomeUnder(legacyHomeDir), "credentials");
 
   return {
     stateCredentialsDir,

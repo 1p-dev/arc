@@ -117,7 +117,7 @@ export function resolveGoogleWorkspaceConfigDir(params: { homeDir: string; itemI
     throw new Error("Google Workspace connection ID is missing");
   }
   const connectionKey = createHash("sha256").update(itemId).digest("hex");
-  return path.posix.join(homeDir, ".cache", "easy", "gws", connectionKey);
+  return path.posix.join(homeDir, ".cache", "player-one", "gws", connectionKey);
 }
 
 export function applyGoogleWorkspaceConnectionEnvironment(params: {

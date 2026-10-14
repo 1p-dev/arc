@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import { danger } from "../globals.js";
 import { defaultRuntime } from "../runtime.js";
-import { formatDocsLink } from "../terminal/links.js";
 import { theme } from "../terminal/theme.js";
 import { runChannelLogin, runChannelLogout } from "./channel-auth.js";
 import { formatCliChannelOptions } from "./channel-options.js";
@@ -71,12 +70,9 @@ export function registerChannelsCli(program: Command) {
         `\n${theme.heading("Examples:")}\n${formatHelpExamples([
           ["1p channels list", "List configured channels and auth profiles."],
           ["1p channels status --probe", "Run channel status checks and probes."],
-          [
-            "1p channels add --channel telegram --token <token>",
-            "Add or update a channel account non-interactively.",
-          ],
+          ["1p channels add --channel telegram --token <token>", "Add or update a channel account non-interactively."],
           ["1p channels login --channel whatsapp", "Link a WhatsApp Web account."],
-        ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/channels", "docs.openclaw.ai/cli/channels")}\n`,
+        ])}\n`,
     );
 
   channels

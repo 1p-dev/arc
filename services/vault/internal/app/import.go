@@ -228,7 +228,7 @@ func uploadVaultImport(
 }
 
 func validVaultImportReceipt(receipt vaultImportReceipt) bool {
-	return receipt.OK && receipt.Ref.Source == "vault" && receipt.Ref.Provider == "easy" &&
+	return receipt.OK && receipt.Ref.Source == "vault" && receipt.Ref.Provider == "player-one" &&
 		validVaultImportReferenceID(receipt.Ref.ID) &&
 		receipt.CommandRef == "vault:{"+receipt.Ref.ID+"}"
 }

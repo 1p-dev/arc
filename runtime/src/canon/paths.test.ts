@@ -6,7 +6,7 @@ import { resolveCanonicalAuthStorePath } from "../agents/auth-profiles/paths.js"
 import { resolveAgentsDir } from "../config/agent-files.js";
 import * as gatewayPaths from "../config/paths.js";
 import {
-  CONFIG_FILENAME,
+  PLAYER_ONE_CONFIG_FILENAME,
   resolveCanonicalConfigPath,
   resolveConfigPath,
   resolveConfigPathCandidate,
@@ -81,10 +81,10 @@ describe("canon paths: bare metal, where the state dir is the config home", () =
   it("state dir, config home and config path all sit under ~/.1p", () => {
     const { env, configHome } = bareMetal();
     // An existing install: the config file is present under the old name.
-    fs.writeFileSync(path.join(configHome, CONFIG_FILENAME), "{}\n", "utf-8");
+    fs.writeFileSync(path.join(configHome, PLAYER_ONE_CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolvePlayerOneConfigHome(env)).toBe(configHome);
     expect(resolvePlayerOneStateDir(env)).toBe(configHome);
-    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(configHome, CONFIG_FILENAME));
+    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(configHome, PLAYER_ONE_CONFIG_FILENAME));
   });
 
   it("every derived tree hangs off the one root", () => {
@@ -102,9 +102,9 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
   it("runtime state follows PLAYER_ONE_STATE_DIR", () => {
     const { env, stateDir } = k8s();
     // A provisioned tenant: the seed config exists under the old name.
-    fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
+    fs.writeFileSync(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME), "{}\n", "utf-8");
     expect(resolvePlayerOneStateDir(env)).toBe(stateDir);
-    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(stateDir, CONFIG_FILENAME));
+    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME));
     expect(resolvePlayerOneAgentsDir(env)).toBe(path.join(stateDir, AGENTS_DIRNAME));
     expect(resolvePlayerOneAgentDir("bay", env)).toBe(path.join(stateDir, AGENTS_DIRNAME, "bay"));
   });
@@ -120,9 +120,9 @@ describe("canon paths: k8s, where the state dir is a separate mount", () => {
 
   it("a same-named config file under the config home is NOT the live config", () => {
     const { env, configHome, stateDir } = k8s();
-    fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
-    fs.writeFileSync(path.join(configHome, CONFIG_FILENAME), "{}\n", "utf-8");
-    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(stateDir, CONFIG_FILENAME));
+    fs.writeFileSync(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME), "{}\n", "utf-8");
+    fs.writeFileSync(path.join(configHome, PLAYER_ONE_CONFIG_FILENAME), "{}\n", "utf-8");
+    expect(resolvePlayerOneConfigPath(env)).toBe(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME));
   });
 
   it("the state override is read trimmed and ~-expanded", () => {
@@ -180,13 +180,12 @@ describe("canon paths: the old homes give the canon's answer", () => {
     }
   });
 
-  it("the gateway's three config-path answers coincide on both Player One layouts", () => {
-    // D2 in sections/config-write-authority.md: canonical versus prefer-existing
-    // (legacy filenames and dirs included). With `<stateDir>/1p.json`
-    // present and no legacy files, which is every Player One host, they are one path.
+  it("the gateway's three config-path answers coincide on both layouts", () => {
+    // D2 in sections/config-write-authority.md: canonical versus prefer-existing.
+    // With `<stateDir>/1p.json` present they are one path.
     for (const layout of [bareMetal(), k8s()]) {
       const stateDir = resolvePlayerOneStateDir(layout.env);
-      fs.writeFileSync(path.join(stateDir, CONFIG_FILENAME), "{}\n", "utf-8");
+      fs.writeFileSync(path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME), "{}\n", "utf-8");
       const canon = resolvePlayerOneConfigPath(layout.env);
       expect(resolveConfigPathCandidate(layout.env)).toBe(canon);
       expect(resolveConfigPath(layout.env)).toBe(canon);
@@ -203,9 +202,6 @@ describe("canon paths: the old homes give the canon's answer", () => {
     expect(path.dirname(resolveCanonicalAuthStorePath())).toBe(resolvePlayerOneCanonicalAuthDir());
   });
 });
-
-// The seam-alias contract retired with the player-one-paths seam (terminal sweep):
-// the canon names below are the only spellings left.
 
 describe("canon paths: workspace state", () => {
   it("sits at <workspace>/.1p/workspace-state.json, wherever the workspace is", () => {

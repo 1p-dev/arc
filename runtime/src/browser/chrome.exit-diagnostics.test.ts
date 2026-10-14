@@ -45,7 +45,7 @@ function createFakeChromeProcess(pid = -1): FakeChromeProcess {
 function attach(proc: FakeChromeProcess, startedAt = Date.now()) {
   return attachManagedBrowserProcessDiagnostics({
     proc: proc as unknown as Parameters<typeof attachManagedBrowserProcessDiagnostics>[0]["proc"],
-    profileName: "easy",
+    profileName: "player-one",
     userDataDir: "/tmp/player-one-browser-user-data-does-not-exist",
     startedAt,
   });
@@ -81,7 +81,7 @@ describe("managed browser exit diagnostics", () => {
     const line = lastLine();
     expect(line?.level).toBe("warn");
     expect(line?.message).toContain("evt=browser.exit");
-    expect(line?.message).toContain('profile="easy"');
+    expect(line?.message).toContain('profile="player-one"');
     expect(line?.message).toContain("expected=false");
     expect(line?.message).toContain("signal=SIGSEGV");
     expect(line?.message).toContain("code=none");
@@ -177,7 +177,7 @@ describe("managed browser exit diagnostics", () => {
 describe("formatManagedBrowserExitLine", () => {
   it("truncates an oversized stderr tail to the hint budget", () => {
     const line = formatManagedBrowserExitLine({
-      profileName: "easy",
+      profileName: "player-one",
       pid: 4242,
       code: null,
       signal: "SIGKILL",
@@ -191,7 +191,7 @@ describe("formatManagedBrowserExitLine", () => {
 
   it("never reports a negative uptime when the clock moves backwards", () => {
     const line = formatManagedBrowserExitLine({
-      profileName: "easy",
+      profileName: "player-one",
       pid: 1,
       code: 0,
       signal: null,

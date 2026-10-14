@@ -72,7 +72,6 @@ beforeEach(() => {
   }
   vi.stubEnv("HOME", home);
   vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state"));
-  vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state"));
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: unknown) => {

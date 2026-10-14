@@ -37,7 +37,7 @@ Per-profile connection settings.
 browser.profiles.<name>.cdpPort          -- per-profile CDP port
 browser.profiles.<name>.cdpUrl           -- per-profile CDP URL
 browser.profiles.<name>.userDataDir      -- Chrome user data dir (for existing-session attach)
-browser.profiles.<name>.driver           -- "openclaw" | "clawd" (legacy) | "existing-session"
+browser.profiles.<name>.driver           -- "player-one" | "existing-session"
 browser.profiles.<name>.attachOnly       -- per-profile attach-only override
 browser.profiles.<name>.color            -- per-profile accent
 ```

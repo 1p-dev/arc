@@ -11,7 +11,7 @@ import { defaultRuntime, type RuntimeEnv } from "./runtime.js";
  * below, and was written by the console arm AND the root file logger -- two
  * records, two levels, about one event. The mai probe read the pair on both of
  * the exec policy denials it drove (abnormality 3): identical text, 1 ms apart,
- * `name` = `openclaw`, while every single-line failure beside them landed once
+ * `name` = `player-one`, while every single-line failure beside them landed once
  * with `name` = `{"subsystem":"tools"}`.
  *
  * That is the same double-record defect the 0.3.208 shakedown found and the

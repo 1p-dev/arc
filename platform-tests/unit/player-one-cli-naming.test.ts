@@ -4,23 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * Plan step 1.3: the runtime CLI is `easy`, and it owns the bare name.
- *
- * R1 stage 1 gave the package both `bin` names against one launcher file named
- * `openclaw.mjs`. This step names the launcher after the product -- `easy.mjs`
- * -- and keeps `1p.mjs` as a one-line shim, because the file PATH is a
- * contract we do not own everywhere it is written down: the container CMD, the
- * per-developer deploy scripts, hand-written systemd units on the hosts and an
- * operator's muscle memory all say `1p.mjs`. The shim is what makes the
- * rename a rename rather than a breakage, and it is why both files stay in
- * `files`.
- *
- * The other half is the image's PATH. `/usr/local/bin/player-one` was the credential
- * broker's alias (`ln -s player-one-vault`), which is why stage 1 could claim the
- * package name only. Operator ruling R6 (2026-08-31) settles it: the symlink is
- * deleted and the runtime CLI gets the name in the image the way the package
- * already gives it on a host. The broker keeps `player-one-vault` and gets no short
- * alias; every caller in the tree already spells it in full.
+ * The runtime CLI is `1p`, launched by `1p.mjs`. The package binds the name on
+ * a host, and the image links it onto PATH as `/usr/local/bin/1p`. The
+ * credential broker keeps its full name, `player-one-vault`, and has no short
+ * alias.
  */
 
 const locationCandidates = [
@@ -49,38 +36,17 @@ function manifest(): GatewayManifest {
 }
 
 const PLAYER_ONE_LAUNCHER = "1p.mjs";
-const LEGACY_LAUNCHER = "1p.mjs";
 
-describe("the runtime CLI ships under both names, from one launcher", () => {
-  it("binds `easy` and `openclaw` to the same launcher, which is now `1p.mjs`", () => {
-    const bin = manifest().bin ?? {};
-    expect(Object.keys(bin).sort()).toEqual(["easy", "openclaw"]);
-    expect(bin.easy).toBe(PLAYER_ONE_LAUNCHER);
-    expect(bin.openclaw).toBe(bin.easy);
+describe("the runtime CLI ships from one launcher", () => {
+  it("binds `1p` to `1p.mjs`", () => {
+    expect(manifest().bin).toEqual({ "1p": PLAYER_ONE_LAUNCHER });
   });
 
-  it("packages both launchers, and both are executable node scripts", () => {
-    const files = manifest().files ?? [];
-    for (const launcher of [PLAYER_ONE_LAUNCHER, LEGACY_LAUNCHER]) {
-      const launcherPath = resolve(repoRoot, "runtime", launcher);
-      expect(existsSync(launcherPath), `${launcher} must exist`).toBe(true);
-      expect(readFileSync(launcherPath, "utf8").startsWith("#!")).toBe(true);
-      expect(files, `${launcher} must ship`).toContain(launcher);
-    }
-  });
-
-  it("keeps `1p.mjs` as a shim over `1p.mjs`, with no logic of its own", () => {
-    // The shim exists so that every path already written down -- the container
-    // CMD, ExecStart on a host, a deploy script -- keeps resolving. A second
-    // copy of the bootstrap would be a second thing to keep in step, so the
-    // pin is that it has no body: one import, and nothing that could drift.
-    const shim = read(`runtime/${LEGACY_LAUNCHER}`);
-    expect(shim).toContain(`./${PLAYER_ONE_LAUNCHER}`);
-    const code = shim
-      .split("\n")
-      .map((line) => line.trim())
-      .filter((line) => line.length > 0 && !line.startsWith("#!") && !line.startsWith("//"));
-    expect(code).toEqual([`import "./${PLAYER_ONE_LAUNCHER}";`]);
+  it("packages the launcher, an executable node script", () => {
+    const launcherPath = resolve(repoRoot, "runtime", PLAYER_ONE_LAUNCHER);
+    expect(existsSync(launcherPath), `${PLAYER_ONE_LAUNCHER} must exist`).toBe(true);
+    expect(readFileSync(launcherPath, "utf8").startsWith("#!")).toBe(true);
+    expect(manifest().files ?? [], `${PLAYER_ONE_LAUNCHER} must ship`).toContain(PLAYER_ONE_LAUNCHER);
   });
 
   it("points the `./cli-entry` export at the launcher that exists", () => {
@@ -88,32 +54,23 @@ describe("the runtime CLI ships under both names, from one launcher", () => {
   });
 });
 
-describe("the bare name `easy` on a tenant's PATH", () => {
-  it("belongs to the runtime CLI in both images (R6)", () => {
+describe("the bare name `1p` on a tenant's PATH", () => {
+  it("belongs to the runtime CLI in both images", () => {
     for (const dockerfile of ["Dockerfile", "runtime/Dockerfile"]) {
-      const text = read(dockerfile);
-      expect(text, `${dockerfile} links openclaw`).toMatch(
-        /ln -sf? \/app\/player-one\.mjs \/usr\/local\/bin\/player-one\b/u,
-      );
-      expect(text, `${dockerfile} links easy`).toMatch(
-        /ln -sf? \/app\/player-one\.mjs \/usr\/local\/bin\/player-one\b/u,
-      );
+      expect(read(dockerfile), `${dockerfile} links 1p`).toMatch(/ln -sf? \/app\/1p\.mjs \/usr\/local\/bin\/1p\b/u);
     }
   });
 
-  it("is no longer the credential broker's alias, in either place that made it", () => {
-    // R6: the broker keeps `player-one-vault` and gets no short alias. Two files made
-    // the symlink -- the image and the bare-metal installer -- and a census that
-    // found only the Dockerfile would leave bare metal answering the old way.
-    expect(read("Dockerfile")).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/player-one\b/u);
-    expect(read("scripts/install-player-one-vault.sh")).not.toMatch(
-      /ln -s\S* player-one-vault \/usr\/local\/bin\/player-one\b/u,
-    );
+  it("is not the credential broker's alias, in either place that installs the broker", () => {
+    // The image and the bare-metal installer both install the broker; a census
+    // that read only the Dockerfile would miss bare metal.
+    expect(read("Dockerfile")).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/1p\b/u);
+    expect(read("scripts/install-player-one-vault.sh")).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/1p\b/u);
   });
 
   it("still installs the broker under its own full name", () => {
-    // Control for the case above: proving the alias is gone is worthless if the
-    // binary went with it.
+    // Control for the case above: proving the alias is absent is worthless if
+    // the binary is absent too.
     expect(read("Dockerfile")).toContain("/usr/local/bin/player-one-vault");
     expect(read("scripts/install-player-one-vault.sh")).toContain("/usr/local/bin/player-one-vault");
   });

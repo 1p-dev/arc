@@ -451,7 +451,6 @@ describe("a person on one instance talks to an agent on another", () => {
         "toolcall",
         "tool_result",
         "toolresult",
-        "openclawsystem",
         "team-chat-guidance",
         "[system]",
         "internal_system",

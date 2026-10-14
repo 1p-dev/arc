@@ -84,7 +84,7 @@ Stop work now. Do not call task_complete, task_fail, task_drop, or task_log for 
 
 const USER_PROMPT_RESPONSE = `**Cloud service API token:** ****** _(saved as \`cloud-service-api-token\`)_
 
-<!-- user_prompt_response:prompt-1 {"skipped":false,"answers":{"api_token":{"source":"vault","provider":"easy","id":"item-1"}},"persisted":{"api_token":{"name":"cloud-service-api-token","ref":{"source":"vault","provider":"easy","id":"item-1"}}}} -->`;
+<!-- user_prompt_response:prompt-1 {"skipped":false,"answers":{"api_token":{"source":"vault","provider":"player-one","id":"item-1"}},"persisted":{"api_token":{"name":"cloud-service-api-token","ref":{"source":"vault","provider":"player-one","id":"item-1"}}}} -->`;
 
 describe("internal runtime message widgets", () => {
   beforeEach(() => {

@@ -263,8 +263,8 @@ const METHOD_SCOPE_GROUPS: Record<OperatorScope, readonly string[]> = {
     // reads and writes nothing. `mcp.memory` keys reach it through
     // `memory_read` (planning/player-one-mcp/README.md).
     "memory_systems.read_file",
-    // A coding harness's inbox (planning/player-one-mcp/README.md, "Easy to the
-    // harness"): rows other speakers wrote in the chats addressed to the key.
+    // A coding harness's inbox (planning/player-one-mcp/README.md, "Player One to
+    // the harness"): rows other speakers wrote in the chats addressed to the key.
     // New in core and classified for what it does: it reads and writes nothing.
     // `mcp.read` keys reach it through `inbox`; any other caller is refused by
     // the handler, which has no inbox to read for them.

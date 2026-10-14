@@ -80,7 +80,7 @@ Config is the one repair to treat as dangerous. A bad value can leave the runtim
 
 ## Logs
 
-The runtime writes one rolling file per day, `openclaw-YYYY-MM-DD.log`, into a temporary directory that defaults to `/tmp/easy`. Files older than 24 hours are pruned, and a single file stops accepting writes at 500 MB. The `logging` block in `easy.json` sets `level`, `file`, `maxFileBytes`, `consoleLevel`, `consoleStyle` and the redaction rules; `EASY_LOG_LEVEL` overrides the level from the environment.
+The runtime writes one rolling file per day, `player-one-YYYY-MM-DD.log`, into a temporary directory that defaults to `/tmp/player-one`. Files older than 24 hours are pruned, and a single file stops accepting writes at 500 MB. The `logging` block in `1p.json` sets `level`, `file`, `maxFileBytes`, `consoleLevel`, `consoleStyle` and the redaction rules; `PLAYER_ONE_LOG_LEVEL` overrides the level from the environment.
 
 Three surfaces read that stream, and they read the same records:
 

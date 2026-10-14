@@ -36,7 +36,11 @@ describe("resolveBundledPluginsDir", () => {
     const repoRoot = makeRepoRoot("player-one-bundled-dir-runtime-");
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
+    fs.writeFileSync(
+      path.join(repoRoot, "package.json"),
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
+      "utf8",
+    );
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
 
@@ -48,7 +52,11 @@ describe("resolveBundledPluginsDir", () => {
   it("falls back to built dist/extensions in installed package roots", () => {
     const repoRoot = makeRepoRoot("player-one-bundled-dir-dist-");
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
+    fs.writeFileSync(
+      path.join(repoRoot, "package.json"),
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
+      "utf8",
+    );
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
 
@@ -62,7 +70,11 @@ describe("resolveBundledPluginsDir", () => {
     fs.mkdirSync(path.join(repoRoot, "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
-    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
+    fs.writeFileSync(
+      path.join(repoRoot, "package.json"),
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
+      "utf8",
+    );
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
     process.env.VITEST = "true";
@@ -86,7 +98,7 @@ describe("resolveBundledPluginsDir", () => {
     fs.mkdirSync(path.join(repoRoot, ".git"), { recursive: true });
     fs.writeFileSync(
       path.join(packageRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
       "utf8",
     );
 
@@ -103,13 +115,13 @@ describe("resolveBundledPluginsDir", () => {
   // repository is not a source checkout and keeps its staged runtime tree.
   it("keeps the staged runtime tree for an installed package inside a git repository", () => {
     const repoRoot = makeRepoRoot("player-one-bundled-dir-installed-");
-    const packageRoot = path.join(repoRoot, "node_modules", "openclaw");
+    const packageRoot = path.join(repoRoot, "node_modules", "player-one");
     fs.mkdirSync(path.join(packageRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(packageRoot, "dist", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, ".git"), { recursive: true });
     fs.writeFileSync(
       path.join(packageRoot, "package.json"),
-      `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`,
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
       "utf8",
     );
 
@@ -128,7 +140,11 @@ describe("resolveBundledPluginsDir", () => {
     fs.mkdirSync(path.join(repoRoot, "dist-runtime", "extensions"), { recursive: true });
     fs.mkdirSync(path.join(repoRoot, "dist", "extensions"), { recursive: true });
     fs.writeFileSync(path.join(repoRoot, ".git"), "gitdir: /tmp/fake.git\n", "utf8");
-    fs.writeFileSync(path.join(repoRoot, "package.json"), `${JSON.stringify({ name: "openclaw" }, null, 2)}\n`, "utf8");
+    fs.writeFileSync(
+      path.join(repoRoot, "package.json"),
+      `${JSON.stringify({ name: "player-one" }, null, 2)}\n`,
+      "utf8",
+    );
 
     vi.spyOn(process, "cwd").mockReturnValue(repoRoot);
     delete process.env.VITEST;

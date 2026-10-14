@@ -24,7 +24,7 @@ metadata:
 ---
 ```
 
-Core skills use `metadata.easy.always: true` rather than a `tier` field (Easy convention). The older `openclaw` spelling of that key is still read, so an imported skill keeps working.
+Core skills set `always: true` under the `player-one` metadata key rather than using a `tier` field.
 
 ## Skill sources (precedence order)
 
@@ -39,7 +39,7 @@ Player One loads skills from six directories, highest precedence first:
 
 A skill in a higher-precedence directory overrides one with the same name below it. Our plugin syncs skills to source 6 (extra/plugin).
 
-Note: for an Easy agent created from a template pack, the forge installs the pack's skills into that agent's own `<workspace>/skills/` (source 1, highest precedence), shadowing the global paths above — not the shared global `~/.openclaw/skills/`.
+Note: for an agent created from a template pack, the forge installs the pack's skills into that agent's own `<workspace>/skills/` (source 1, highest precedence), shadowing the global paths above — not the shared global `~/.1p/skills/`.
 
 ## Skill discovery at runtime
 

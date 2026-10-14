@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { shouldBuildBundledCluster } from "./lib/optional-bundled-clusters.mjs";
-import { PLUGIN_MANIFEST_FILENAMES, resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
+import { resolvePluginManifestPathIn } from "./lib/plugin-manifest-filenames.mjs";
 import { removeFileIfExists, removePathIfExists, writeTextFileIfChanged } from "./runtime-postbuild-shared.mjs";
 
 const GENERATED_BUNDLED_SKILLS_DIR = "bundled-skills";
@@ -192,17 +192,7 @@ export function copyBundledPluginMetadata(params = {}) {
 
     sourcePluginDirs.add(dirent.name);
 
-    // The dist copy keeps the spelling the source carries. A rebuild over a
-    // dist tree written before an extension changed spelling would otherwise
-    // leave both names there, and a directory carrying both is exactly what
-    // the loader's preference rule has to arbitrate at boot.
-    const manifestFilename = path.basename(manifestPath);
-    const distManifestPath = path.join(distPluginDir, manifestFilename);
-    for (const staleName of PLUGIN_MANIFEST_FILENAMES) {
-      if (staleName !== manifestFilename) {
-        removeFileIfExists(path.join(distPluginDir, staleName));
-      }
-    }
+    const distManifestPath = path.join(distPluginDir, path.basename(manifestPath));
     const distPackageJsonPath = path.join(distPluginDir, "package.json");
     if (!fs.existsSync(manifestPath)) {
       removePathIfExists(distPluginDir);
@@ -227,12 +217,12 @@ export function copyBundledPluginMetadata(params = {}) {
       removeFileIfExists(distPackageJsonPath);
       continue;
     }
-    if (packageJson.openclaw && "extensions" in packageJson.openclaw) {
-      packageJson.openclaw = {
-        ...packageJson.openclaw,
-        extensions: rewritePackageExtensions(packageJson.openclaw.extensions),
-        ...(typeof packageJson.openclaw.setupEntry === "string"
-          ? { setupEntry: rewritePackageEntry(packageJson.openclaw.setupEntry) }
+    if (packageJson["player-one"] && "extensions" in packageJson["player-one"]) {
+      packageJson["player-one"] = {
+        ...packageJson["player-one"],
+        extensions: rewritePackageExtensions(packageJson["player-one"].extensions),
+        ...(typeof packageJson["player-one"].setupEntry === "string"
+          ? { setupEntry: rewritePackageEntry(packageJson["player-one"].setupEntry) }
           : {}),
       };
     }

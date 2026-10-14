@@ -9,7 +9,7 @@ type PluginManifestShape = {
 
 type PlayerOnePackageShape = {
   name?: unknown;
-  openclaw?: {
+  "player-one"?: {
     install?: {
       npmSpec?: unknown;
     };
@@ -51,8 +51,6 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
   for (const dirName of fs.readdirSync(EXTENSIONS_ROOT).toSorted()) {
     const rootDir = path.join(EXTENSIONS_ROOT, dirName);
     const packagePath = path.join(rootDir, "package.json");
-    // Either spelling of the manifest pair: Player One-authored extensions carry
-    // easy.plugin.json, the inherited ones keep openclaw.plugin.json.
     const manifestPath = resolvePluginManifestPathIn(rootDir);
     if (!fs.existsSync(packagePath) || !fs.existsSync(manifestPath)) {
       continue;
@@ -70,8 +68,8 @@ function readBundledPluginRecords(): BundledPluginRecord[] {
       dirName,
       packageName,
       manifestId,
-      installNpmSpec: normalizeText(pkg.openclaw?.install?.npmSpec),
-      channelId: normalizeText(pkg.openclaw?.channel?.id),
+      installNpmSpec: normalizeText(pkg["player-one"]?.install?.npmSpec),
+      channelId: normalizeText(pkg["player-one"]?.channel?.id),
     });
   }
   return records;

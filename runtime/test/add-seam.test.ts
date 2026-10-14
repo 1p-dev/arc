@@ -79,7 +79,7 @@ function fixture(): string {
     "runtime/package.json",
     `${JSON.stringify(
       {
-        name: "easy",
+        name: "player-one",
         exports: {
           ".": { default: "./dist/index.js" },
           "./plugin-sdk": { types: "./dist/plugin-sdk/index.d.ts", default: "./dist/plugin-sdk/index.js" },
@@ -108,7 +108,7 @@ function fixture(): string {
       `    alias: [`,
       `      {`,
       `        // LAST RESORT, and it must stay last: every explicit entry above wins.`,
-      `        find: /^(?:easy|openclaw)\\/plugin-sdk\\/(.+)$/,`,
+      `        find: /^player-one\\/plugin-sdk\\/(.+)$/,`,
       `        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/$1.ts"),`,
       `      },`,
       `    ],`,
@@ -315,7 +315,7 @@ describe("add-seam.mjs", () => {
         "      {\n        // LAST RESORT",
         [
           "      {",
-          "        find: /^(?:easy|openclaw)\\/plugin-sdk\\/player-one-fixture$/,",
+          "        find: /^player-one\\/plugin-sdk\\/player-one-fixture$/,",
           '        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/player-one-fixture.ts"),',
           "      },",
           "      {",

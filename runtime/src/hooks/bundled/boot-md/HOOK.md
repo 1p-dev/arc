@@ -1,7 +1,6 @@
 ---
 name: boot-md
 description: "Run BOOT.md on runtime startup"
-homepage: https://docs.openclaw.ai/automation/hooks#boot-md
 metadata:
   {
     "player-one":

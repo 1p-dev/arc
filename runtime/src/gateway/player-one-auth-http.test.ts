@@ -98,7 +98,7 @@ function parseJson(response: TestResponse): unknown {
   return JSON.parse(response.body) as unknown;
 }
 
-describe("easy auth HTTP handler", () => {
+describe("Player One auth HTTP handler", () => {
   it("probes the gateway and supports login, refresh, logout, and device revoke", async () => {
     const service = await createService(async () => {
       throw new Error("bootstrap unavailable");
@@ -202,7 +202,7 @@ describe("easy auth HTTP handler", () => {
     const nodeLogin = await dispatch(handler, {
       method: "POST",
       path: "/api/auth/login",
-      body: { username: "admin", password: "admin-password", deviceId: "rider", role: "node" },
+      body: { username: "admin", password: "admin-password", deviceId: "sidekick", role: "node" },
     });
     expect(nodeLogin.status).toBe(200);
     const nodeLoginBody = parseJson(nodeLogin) as { token: string; bootstrapToken: string; bootstrapRole: string };

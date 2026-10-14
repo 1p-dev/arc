@@ -14,10 +14,6 @@ export function formatCliCommand(
   if (!profile) {
     return normalizedCommand;
   }
-  // The command has already been rewritten into the invoked name, so the test
-  // below has to accept BOTH spellings. A copy of the prefix pattern that knew
-  // only the stored one stopped matching the moment the default became `easy`,
-  // and every profile user was handed a command for the wrong profile.
   if (!startsWithCliName(normalizedCommand)) {
     return normalizedCommand;
   }

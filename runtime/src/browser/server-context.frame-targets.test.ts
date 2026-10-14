@@ -45,9 +45,9 @@ function makeBrowserState(): BrowserServerState {
       noSandbox: false,
       attachOnly: false,
       ssrfPolicy: { allowPrivateNetwork: true },
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
       },
     },
     profiles: new Map(),
@@ -96,17 +96,17 @@ async function harness() {
   vi.mocked(chromeModule.isChromeCdpReady).mockResolvedValue(true);
   vi.mocked(chromeModule.isOwnedChromeByCdp).mockResolvedValue(true);
   const state = makeBrowserState();
-  state.profiles.set("openclaw", {
+  state.profiles.set("player-one", {
     profile: (() => {
       const ctx = createBrowserRouteContext({ getState: () => state });
-      return ctx.forProfile("openclaw").profile;
+      return ctx.forProfile("player-one").profile;
     })(),
     running: runningChrome(123),
     lastTargetId: null,
     reconcile: null,
   });
   const ctx = createBrowserRouteContext({ getState: () => state });
-  return { state, profile: ctx.forProfile("openclaw") };
+  return { state, profile: ctx.forProfile("player-one") };
 }
 
 afterEach(() => {
@@ -136,7 +136,7 @@ describe("frame targets in the managed browser (#625)", () => {
       /It is an iframe \(about:srcdoc\) inside tab PAGE1 https:\/\/example\.test\/editor; snapshot that tab instead/,
     );
     await expect(refused).rejects.toThrow(/Open tabs: PAGE1 https:\/\/example\.test\/editor\./);
-    expect(state.profiles.get("openclaw")?.lastTargetId ?? null).toBeNull();
+    expect(state.profiles.get("player-one")?.lastTargetId ?? null).toBeNull();
 
     // The next call with no targetId picks the page, not the refused frame.
     await expect(profile.ensureTabAvailable()).resolves.toMatchObject({ targetId: "PAGE1" });

@@ -15,15 +15,11 @@ describe("browser config", () => {
     expect(resolved.cdpHost).toBe("127.0.0.1");
     expect(resolved.cdpProtocol).toBe("http");
     const profile = resolveProfile(resolved, resolved.defaultProfile);
-    expect(profile?.name).toBe("easy");
-    expect(profile?.driver).toBe("openclaw");
+    expect(profile?.name).toBe("player-one");
+    expect(profile?.driver).toBe("player-one");
     expect(profile?.cdpPort).toBe(18800);
     expect(profile?.cdpUrl).toBe("http://127.0.0.1:18800");
 
-    const easy = resolveProfile(resolved, "easy");
-    expect(easy?.driver).toBe("openclaw");
-    expect(easy?.cdpPort).toBe(18800);
-    expect(easy?.cdpUrl).toBe("http://127.0.0.1:18800");
     const user = resolveProfile(resolved, "user");
     expect(user?.driver).toBe("existing-session");
     expect(user?.cdpPort).toBe(0);
@@ -74,22 +70,10 @@ describe("browser config", () => {
     expect(PlayerOneSchema.safeParse({ browser: { idleFailsafe: { idleHours: 0 } } }).success).toBe(false);
   });
 
-  it("presents the legacy Player One profile as Player One without moving its user data", () => {
-    const resolved = resolveBrowserConfig({
-      defaultProfile: "openclaw",
-      profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
-      },
-    });
+  it("keeps the default profile's user data under browser/player-one", () => {
+    const resolved = resolveBrowserConfig(undefined);
 
-    expect(resolved.defaultProfile).toBe("easy");
-    expect(resolveProfile(resolved, "openclaw")?.name).toBe("easy");
-    expect(resolveProfile(resolved, "easy")).toMatchObject({
-      name: "easy",
-      cdpPort: 18800,
-      driver: "openclaw",
-    });
-    expect(resolveProfile(resolved, "easy")?.userDataDir).toMatch(/[\\/]browser[\\/]openclaw[\\/]user-data$/);
+    expect(resolveProfile(resolved, "player-one")?.userDataDir).toMatch(/[\\/]browser[\\/]player-one[\\/]user-data$/);
   });
 
   it("derives default ports from PLAYER_ONE_GATEWAY_PORT when unset", () => {
@@ -98,9 +82,9 @@ describe("browser config", () => {
       expect(resolved.controlPort).toBe(19003);
       expect(resolveProfile(resolved, "chrome-relay")).toBe(null);
 
-      const easy = resolveProfile(resolved, "easy");
-      expect(easy?.cdpPort).toBe(19012);
-      expect(easy?.cdpUrl).toBe("http://127.0.0.1:19012");
+      const managed = resolveProfile(resolved, "player-one");
+      expect(managed?.cdpPort).toBe(19012);
+      expect(managed?.cdpUrl).toBe("http://127.0.0.1:19012");
     });
   });
 
@@ -110,9 +94,9 @@ describe("browser config", () => {
       expect(resolved.controlPort).toBe(19013);
       expect(resolveProfile(resolved, "chrome-relay")).toBe(null);
 
-      const easy = resolveProfile(resolved, "easy");
-      expect(easy?.cdpPort).toBe(19022);
-      expect(easy?.cdpUrl).toBe("http://127.0.0.1:19022");
+      const managed = resolveProfile(resolved, "player-one");
+      expect(managed?.cdpPort).toBe(19022);
+      expect(managed?.cdpUrl).toBe("http://127.0.0.1:19022");
     });
   });
 
@@ -120,10 +104,10 @@ describe("browser config", () => {
     const resolved = resolveBrowserConfig({
       cdpPortRangeStart: 19000,
     });
-    const easy = resolveProfile(resolved, "easy");
+    const managed = resolveProfile(resolved, "player-one");
     expect(resolved.cdpPortRangeStart).toBe(19000);
-    expect(easy?.cdpPort).toBe(19000);
-    expect(easy?.cdpUrl).toBe("http://127.0.0.1:19000");
+    expect(managed?.cdpPort).toBe(19000);
+    expect(managed?.cdpUrl).toBe("http://127.0.0.1:19000");
   });
 
   it("rejects cdpPortRangeStart values that overflow the CDP range window", () => {
@@ -157,7 +141,7 @@ describe("browser config", () => {
     const resolved = resolveBrowserConfig({
       cdpUrl: "http://example.com:9222",
     });
-    const profile = resolveProfile(resolved, "easy");
+    const profile = resolveProfile(resolved, "player-one");
     expect(profile?.cdpIsLoopback).toBe(false);
   });
 
@@ -165,7 +149,7 @@ describe("browser config", () => {
     const resolved = resolveBrowserConfig({
       cdpUrl: "http://example.com:9222",
     });
-    const profile = resolveProfile(resolved, "easy");
+    const profile = resolveProfile(resolved, "player-one");
     expect(profile?.cdpPort).toBe(9222);
     expect(profile?.cdpUrl).toBe("http://example.com:9222");
     expect(profile?.cdpIsLoopback).toBe(false);
@@ -224,7 +208,7 @@ describe("browser config", () => {
     const resolved = resolveBrowserConfig({
       cdpUrl: "wss://connect.browserbase.com?apiKey=test-key",
     });
-    const profile = resolveProfile(resolved, "easy");
+    const profile = resolveProfile(resolved, "player-one");
     expect(profile?.cdpUrl).toBe("wss://connect.browserbase.com/?apiKey=test-key");
     expect(profile?.cdpHost).toBe("connect.browserbase.com");
     expect(profile?.cdpPort).toBe(443);
@@ -363,7 +347,7 @@ describe("browser config", () => {
     const existingSession = resolveProfile(resolved, "chrome-live")!;
     expect(getBrowserProfileCapabilities(existingSession).usesChromeMcp).toBe(true);
 
-    const managed = resolveProfile(resolved, "easy")!;
+    const managed = resolveProfile(resolved, "player-one")!;
     expect(getBrowserProfileCapabilities(managed).usesChromeMcp).toBe(false);
 
     const work = resolveProfile(resolved, "work")!;
@@ -371,34 +355,34 @@ describe("browser config", () => {
   });
 
   describe("default profile preference", () => {
-    it("defaults to easy profile when defaultProfile is not configured", () => {
+    it("defaults to the player-one profile when defaultProfile is not configured", () => {
       const resolved = resolveBrowserConfig({
         headless: false,
         noSandbox: false,
       });
-      expect(resolved.defaultProfile).toBe("easy");
+      expect(resolved.defaultProfile).toBe("player-one");
     });
 
-    it("keeps easy default when headless=true", () => {
+    it("keeps the player-one default when headless=true", () => {
       const resolved = resolveBrowserConfig({
         headless: true,
       });
-      expect(resolved.defaultProfile).toBe("easy");
+      expect(resolved.defaultProfile).toBe("player-one");
     });
 
-    it("keeps easy default when noSandbox=true", () => {
+    it("keeps the player-one default when noSandbox=true", () => {
       const resolved = resolveBrowserConfig({
         noSandbox: true,
       });
-      expect(resolved.defaultProfile).toBe("easy");
+      expect(resolved.defaultProfile).toBe("player-one");
     });
 
-    it("keeps easy default when both headless and noSandbox are true", () => {
+    it("keeps the player-one default when both headless and noSandbox are true", () => {
       const resolved = resolveBrowserConfig({
         headless: true,
         noSandbox: true,
       });
-      expect(resolved.defaultProfile).toBe("easy");
+      expect(resolved.defaultProfile).toBe("player-one");
     });
 
     it("explicit defaultProfile config overrides defaults in headless mode", () => {

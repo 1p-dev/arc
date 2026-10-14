@@ -286,7 +286,10 @@ describe("a Workspace's own plugins", () => {
   it("are kept aside by the Workspace applier under a full restore, and a failed apply removes the kept copy", async () => {
     const { workspaceApplier } = await import("./apply-entities.js");
     const { resolvePlayerOneConfigHome } = await import("../canon/paths.js");
-    const saved = { PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR, PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME };
+    const saved = {
+      PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR,
+      PLAYER_ONE_HOME: process.env.PLAYER_ONE_HOME,
+    };
     process.env.PLAYER_ONE_STATE_DIR = join(tmp, "state");
     process.env.PLAYER_ONE_HOME = join(tmp, "home");
     try {
@@ -1052,13 +1055,16 @@ describe("the canonical auth store in the staging", () => {
     const managed = (item: string) => ({
       type: "api_key",
       provider: "groq",
-      keyRef: { source: "vault", provider: "easy", id: item },
+      keyRef: { source: "vault", provider: "player-one", id: item },
       metadata: { vaultManaged: "managed-infrastructure-groq" },
     });
     const merged = keepTargetPlatformProfiles(
       {
         version: 1,
-        profiles: { "groq:player-one-voice": managed("source-item"), "openai:me": { type: "api_key", provider: "openai" } },
+        profiles: {
+          "groq:player-one-voice": managed("source-item"),
+          "openai:me": { type: "api_key", provider: "openai" },
+        },
       },
       { version: 1, profiles: { "groq:player-one-voice": managed("target-item") } },
     ) as { profiles: Record<string, { keyRef?: { id: string } }> };

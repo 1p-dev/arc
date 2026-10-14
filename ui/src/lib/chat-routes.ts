@@ -29,8 +29,8 @@ export function parseChatRoute(pathname: string): ChatRoute {
   // chat page is not rendered there, and calling them blank-chat routes would
   // hand them the site's rule that a blank chat drops out of All projects --
   // which is the panel's default scope.
-  const rider = parseSidekickRoute(pathname);
-  if (rider) {
+  const sidekick = parseSidekickRoute(pathname);
+  if (sidekick) {
     if (sidekick.kind === "session") return { kind: "session", sessionKey: sidekick.sessionKey };
     if (sidekick.kind === "newChat") return { kind: "newChat", agentId: sidekick.agentId };
     return { kind: "outside" };
@@ -148,7 +148,7 @@ export type SidekickRoute =
 
 function sidekickSegments(pathname: string): string[] | null {
   const [rawSection, ...rest] = pathname.split("/").filter(Boolean);
-  if (decodePathSegment(rawSection ?? "").toLowerCase() !== "rider") return null;
+  if (decodePathSegment(rawSection ?? "").toLowerCase() !== "sidekick") return null;
   return rest.map(decodePathSegment);
 }
 

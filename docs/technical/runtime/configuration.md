@@ -12,8 +12,8 @@ Player One keeps two roots on purpose, and they coincide only on a single-machin
 
 | Root | What it is | What it holds |
 |---|---|---|
-| State directory | `PLAYER_ONE_STATE_DIR` when set, else an existing older-named state directory, else `~/.1p` | The live config file, `agents/<id>/` (registration, sessions, transcripts), `credentials/`, `logs/`, the databases (`providers.db`, `routing.db`, the session stores) and `.env` |
-| Config home | An existing older-named home directory, else `~/.1p`, under the effective home (`PLAYER_ONE_HOME`, else `HOME`) | `workspaces/`, the synced `skills/` and `custom-skills/`, skill data, agent templates, extensions, and the canonical auth store at `agents/default/agent` |
+| State directory | `PLAYER_ONE_STATE_DIR` when set, else `~/.1p` | The live config file, `agents/<id>/` (registration, sessions, transcripts), `credentials/`, `logs/`, the databases (`providers.db`, `routing.db`, the session stores) and `.env` |
+| Config home | `~/.1p` under the effective home (`PLAYER_ONE_HOME`, else `HOME`) | `workspaces/`, the synced `skills/` and `custom-skills/`, skill data, agent templates, extensions, and the canonical auth store at `agents/default/agent` |
 
 Neither root is derived from the other. On a container deployment the state directory is a mounted volume and the config home is under the process home, so a path that resolves correctly on one layout proves nothing about the other. Two production incidents came from exactly that: a component that resolved the home directory where the runtime read `PLAYER_ONE_STATE_DIR` put its database in a different tree, and a same-named config file written under a config home was never read by anything.
 
@@ -21,7 +21,7 @@ Neither root is derived from the other. On a container deployment the state dire
 
 ## The config file
 
-On a fresh install the live file is `<stateDir>/1p.json`. `1p config file` prints the active path, and it is also in the System paths block of an agent's system prompt.
+The live file is `<stateDir>/1p.json`, unless `PLAYER_ONE_CONFIG_PATH` names another. `1p config file` prints the active path, and it is also in the System paths block of an agent's system prompt.
 
 The format is JSON5, so comments and trailing commas are accepted, and `$schema` is allowed at the root for editor completion. Loading runs in this order.
 
@@ -94,7 +94,7 @@ The transaction in `runtime/src/config/io.ts` and `runtime/src/config/write-tran
 
 A writer takes its place in the in-process queue in the call itself, so the queue is first in, first out in call order (`withConfigWriteLease` in `write-transaction.ts`). Across processes the lease is a heartbeat-refreshed owner file beside the config, `<config>.write-lock` (`runtime/src/plugin-sdk/file-lock.ts`), reclaimed only when its owner is provably dead: a gone process on this host, or eight missed heartbeats from an owner on another host. A writer that names no wait of its own gives up after fifteen seconds (`DEFAULT_LOCK_TIMEOUT_MS`), and one refused in the queue is told who held the lock and for how long. Only the commit happens under the lock: the in-process refresh, which activates secrets and applies channel changes, runs after the release, still in commit order, and a refresh failure reaches the caller as written but not live (#879). At boot, `config-lock:sweep-candidates` removes the candidate files an acquirer killed mid-acquire left behind, again only when their owner is provably dead, and boot writers that usually have nothing to do check on an unlocked read first (`nothingToWrite` in `mutate.ts`), so on the common path they never queue for the lock.
 
-Agents are blocked at the tool layer. `runtime/src/gateway/easy-registrations/tool-deny.ts` registers a `before_tool_call` guard that intercepts `edit`, `write`, `workspace_write_file` and `workspace_edit_file` when the target path names a config file, and returns an error naming `site_admin` instead. It takes the filenames from the canon (`easy.json`, `openclaw.json` and the older spellings) and matches one only where it starts a path segment, so the rotated `easy.json.bak` is guarded and a workspace file that merely ends in the name is not. The same hook refuses any file-tool change to the permission files, and under a permission mode `exec` refuses a shell line that writes the config or one of them, while reads pass; see [Permission modes and command approvals](tools.md#permission-modes-and-command-approvals).
+Agents are blocked at the tool layer. `runtime/src/gateway/player-one-registrations/tool-deny.ts` registers a `before_tool_call` guard that intercepts `edit`, `write`, `workspace_write_file` and `workspace_edit_file` when the target path names a config file, and returns an error naming `site_admin` instead. It takes the filename from the canon (`1p.json`) and matches it only where it starts a path segment, so the rotated `1p.json.bak` is guarded and a workspace file that merely ends in the name is not. The same hook refuses any file-tool change to the permission files, and under a permission mode `exec` refuses a shell line that writes the config or one of them, while reads pass; see [Permission modes and command approvals](tools.md#permission-modes-and-command-approvals).
 
 ### Backups and the audit trail
 
@@ -113,7 +113,7 @@ Three variables are read by the path resolver itself, so they work on any layout
 | `PLAYER_ONE_CONFIG_PATH` | Overrides the live config file path outright |
 | `PLAYER_ONE_HOME` | Overrides the effective home the config home hangs off |
 
-Everything else that a deployment sets is named in `runtime/src/canon/env-names.ts`, which is the single owner of which names come in pairs. `applyPlayerOneEnvAliases` runs at boot and fills both spellings from whichever one carries a value, and `ops/deploy/start.sh` does the same for containers. The complete list is on [Environment variables](../reference/environment.md).
+Everything else that a deployment sets is read directly under its `PLAYER_ONE_*` name at the place that uses it. The complete list is on [Environment variables](../reference/environment.md).
 
 Values can also come from files and from the config itself, in this precedence.
 
@@ -126,18 +126,9 @@ Values can also come from files and from the config itself, in this precedence.
 
 ### Credentials and secrets
 
-Secrets are never written into the config as raw strings. The value is a `SecretRef` of the shape `{source, provider, id}`, where `source` is one of `vault`, `env`, `file` or `exec`; the native form is `{source: "vault", provider: "easy", id}` and the material sits in the encrypted store described on [Vault](../subsystems/vault.md). `config.get` redacts before it answers, and a redacted value sent back in a patch is restored from the snapshot rather than persisted as the redaction.
+Secrets are never written into the config as raw strings. The value is a `SecretRef` of the shape `{source, provider, id}`, where `source` is one of `vault`, `env`, `file` or `exec`; the native form is `{source: "vault", provider: "player-one", id}` and the material sits in the encrypted store described on [Vault](../subsystems/vault.md). `config.get` redacts before it answers, and a redacted value sent back in a patch is restored from the snapshot rather than persisted as the redaction.
 
 Credential roots are not one interchangeable directory. `resolveCredentialLayout` in `runtime/src/config/credential-paths.ts` returns `<stateDir>/credentials`, the OAuth directory (overridable, otherwise the same place), and the historical `<configHome>/credentials` with its `user-prompt` namespace below it. A managed deployment can split these across different mounts, so callers name the one they mean or walk `allCredentialDirs`.
-
-## Names on an upgraded install
-
-This is the only page that states the legacy names, and they are only relevant to an installation created before the rename.
-
-- A fresh install is born on `~/.1p` with `1p.json` inside it, and `PLAYER_ONE_*` environment variables.
-- An existing install never moves. External systems hold absolute paths into its tree, so first boot only adds the new names beside the real old ones as symlinks: `~/.easy` points at `.openclaw`, and `easy.json` points at `openclaw.json` in the same directory. The resolver prefers an existing old name wherever it finds one, so both spellings reach the same tree and the old one stays authoritative.
-- `OPENCLAW_*` variables remain working aliases. A read satisfied by the old spelling logs one `[deprecated-env]` line per name per boot, which is how a fleet operator finds the stragglers. The compatibility window ends by an explicit decision, not as a side effect of an upgrade.
-- The alias migration refuses to act where the state directory is a kernel mount point or its location is pinned by the environment. On those deployments the rename arrives through chart and environment updates instead.
 
 ## Checking a configuration
 

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { isGatewayPackageName } from "./canon/env-names.js";
+import { isPlayerOnePackageName } from "./canon/package-name.js";
 
 declare const __PLAYER_ONE_VERSION__: string | undefined;
 
@@ -26,7 +26,7 @@ function readVersionFromJsonCandidates(
         if (!version) {
           continue;
         }
-        if (opts.requirePackageName && !isGatewayPackageName(parsed.name)) {
+        if (opts.requirePackageName && !isPlayerOnePackageName(parsed.name)) {
           continue;
         }
         return version;
@@ -140,8 +140,12 @@ export function resolveRuntimeServiceVersion(
   const runtimeVersion = resolveUsableRuntimeVersion(VERSION);
 
   return (
-    firstNonEmpty(env["PLAYER_ONE_VERSION"], runtimeVersion, env["PLAYER_ONE_SERVICE_VERSION"], env["npm_package_version"]) ??
-    fallback
+    firstNonEmpty(
+      env["PLAYER_ONE_VERSION"],
+      runtimeVersion,
+      env["PLAYER_ONE_SERVICE_VERSION"],
+      env["npm_package_version"],
+    ) ?? fallback
   );
 }
 

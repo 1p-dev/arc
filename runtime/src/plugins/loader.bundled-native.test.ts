@@ -61,7 +61,7 @@ function writePluginDir(params: { dir: string; id: string; entry: string; body: 
       {
         name: `@player-one-test/${params.id}`,
         ...(params.esm ? { type: "module" } : {}),
-        openclaw: { extensions: [`./${params.entry}`] },
+        "player-one": { extensions: [`./${params.entry}`] },
       },
       null,
       2,

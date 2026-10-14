@@ -23,7 +23,7 @@ That tile is a live in-memory gauge. Its one-hour and 24-hour figures only reach
 
 Player One exposes an OpenAI-compatible HTTP endpoint (`POST /v1/chat/completions`). It lets outside tools use Player One's configured language models instead of storing separate credentials. A request runs as a plain single-turn completion without agent tools.
 
-`GET /v1/models` lists what this surface accepts, behind the same bearer token as the POSTs, in OpenAI's list shape. It answers with what the endpoint will actually admit rather than with the configured set -- the two differ, and a model absent from `easy models list` can still be servable. Agent selectors appear in the same list as `openclaw:<id>`, marked `owned_by: "openclaw"`, because they are valid values for the same `model` field.
+`GET /v1/models` lists what this surface accepts, behind the same bearer token as the POSTs, in OpenAI's list shape. It answers with what the endpoint will actually admit rather than with the configured set -- the two differ, and a model absent from `1p models list` can still be servable. Agent selectors appear in the same list as `player-one:<id>`, marked `owned_by: "player-one"`, because they are valid values for the same `model` field.
 
 It is off by default and is an operator-level private-network surface.
 

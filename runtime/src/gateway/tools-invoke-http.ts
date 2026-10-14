@@ -346,7 +346,7 @@ export async function handleToolsInvokeHttpRequest(
   const sessionKey = !rawSessionKey || rawSessionKey === "main" ? resolveMainSessionKey(cfg) : rawSessionKey;
 
   // Resolve message channel/account hints (optional headers) for policy
-  // inheritance. Names and both spellings come from `canon/wire-headers`.
+  // inheritance. Names come from `canon/wire-headers`.
   const readHeader = wireHeaderReader(req);
   const messageChannel = normalizeMessageChannel(readWireHeader(readHeader, MESSAGE_CHANNEL_HEADER) ?? "");
   const accountId = readWireHeader(readHeader, ACCOUNT_ID_HEADER);

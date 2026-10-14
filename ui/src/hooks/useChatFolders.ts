@@ -104,7 +104,7 @@ const EMPTY: ChatFoldersState = {
 };
 const PREFS_KEY = "chatFolders";
 const ALL_PROJECTS_VIEW_PREFS_KEY = "chatFoldersView:allProjects";
-const CHANGE_EVENT = "easy:chat-folders-changed";
+const CHANGE_EVENT = "player-one:chat-folders-changed";
 const UI_PREFS_SOURCE_ID = (() => {
   try {
     return crypto.randomUUID();

@@ -42,7 +42,7 @@ The installation's shared credential is refused here by construction (`allowGate
 
 Failed authentications are counted per client IP under a scope of their own, ten in a minute before a five minute lockout, with loopback exempt. A lockout answers 429 with `Retry-After` in seconds. A successful authentication resets the counter.
 
-After the key is accepted, a request carrying any header beginning `x-easy-` or `x-openclaw-` is rejected with 400. Those are internal routing headers and are never accepted from outside.
+After the key is accepted, a request carrying any header beginning `x-player-one-` is rejected with 400. Those are internal routing headers and are never accepted from outside.
 
 Key creation and revocation are on Admin > API keys (`/admin/api-keys`), under Security, and are deliberately operator-only: no agent tool issues or revokes a key, so the assistant can take you to the page (`page.navigate`) but cannot make one for you. The lifecycle, the scopes and how the three kinds of caller differ are on [Auth, devices and API keys](../runtime/auth.md).
 
@@ -207,7 +207,7 @@ Errors are OpenAI-shaped throughout, whichever layer produced them.
 
 | Status | `type` | Raised by |
 |---|---|---|
-| 400 | `invalid_request_error` | Body not a JSON object, a model that is not an exact qualified id, an unsupported role, content part or item type, a remote image URL, a file input, a malformed tool or tool choice, `n` other than 1, `store: true`, `previous_response_id`, `max_tool_calls`, or an `x-easy-` or `x-openclaw-` header |
+| 400 | `invalid_request_error` | Body not a JSON object, a model that is not an exact qualified id, an unsupported role, content part or item type, a remote image URL, a file input, a malformed tool or tool choice, `n` other than 1, `store: true`, `previous_response_id`, `max_tool_calls`, or an `x-player-one-` header |
 | 401 | `invalid_request_error` | No key, an unknown, expired or revoked key, a key without the `completions` scope, or the installation's shared credential |
 | 404 | `not_found_error` | An unknown path under the prefix, or a model the endpoint cannot serve |
 | 405 | `invalid_request_error` | Wrong method for the path. `Allow` names the right one |
@@ -397,7 +397,7 @@ The runtime also serves `POST /v1/chat/completions`, `POST /v1/responses` and `G
 | Config | `gateway.http.endpoints.proxy` | `gateway.http.endpoints.chatCompletions`, `gateway.http.endpoints.responses` |
 | Authentication | A scoped `ek_` key only | The installation's shared credential |
 | What it addresses | A raw model | An agent, through the agent stack, or a model override on one |
-| Model field | A qualified `provider/model-id` | The same, or `easy:<agent id>` to address an agent and let routing choose (`openclaw:<agent id>` stays accepted) |
+| Model field | A qualified `provider/model-id` | The same, or `player-one:<agent id>` to address an agent and let routing choose |
 
 Admin > LLM Endpoints advertises the proxy paths alone, and the customer guide points at the base URL of the proxy. Treat `/v1` as an internal route.
 

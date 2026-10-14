@@ -101,7 +101,7 @@ describe("checkUserPromptAnswer", () => {
         revision: 2,
         values: {
           "answers/target": "production",
-          "__vault/token": { source: "vault", provider: "easy", id: "item-1" },
+          "__vault/token": { source: "vault", provider: "player-one", id: "item-1" },
         },
       }).text,
     ];

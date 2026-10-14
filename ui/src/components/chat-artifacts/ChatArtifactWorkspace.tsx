@@ -156,7 +156,7 @@ interface InitialHydration {
 }
 
 /** Whether a chat had tabs when this browser last read them, so it paints at its final width before the runtime answers. */
-const PANELS_SEEN_PREFIX = "easy:panels-seen:";
+const PANELS_SEEN_PREFIX = "player-one:panels-seen:";
 
 function readTabsSeen(sessionKey: string | undefined): boolean {
   if (!sessionKey) return false;
@@ -178,7 +178,7 @@ function writeTabsSeen(sessionKey: string | undefined, seen: boolean): void {
 }
 
 /** Whether a chat's tab stack is collapsed by the flap, per chat in this browser. */
-const PANELS_COLLAPSED_PREFIX = "easy:panels-collapsed:";
+const PANELS_COLLAPSED_PREFIX = "player-one:panels-collapsed:";
 
 function readPanelsCollapsed(sessionKey: string | undefined): boolean {
   if (!sessionKey) return false;

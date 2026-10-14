@@ -18,10 +18,10 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { PlayerOneConfig } from "../config/config.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { resolveExecApprovalsPath, type ExecApprovalsFile } from "../infra/exec-approvals.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { captureEnv } from "../test-utils/env.js";
 import {
   EXEC_PERMISSION_MODES_MIGRATION_ID,
   createExecPermissionModesMigration,
@@ -197,7 +197,7 @@ describe("agents with their own exec settings", () => {
 
   it("an agent whose commands go to the paired computer gets no mode: Sidekick's access level governs it", () => {
     const stamp = decideExecPermissionStamp({
-      config: config({ agents: { list: [agent("main"), agent("rider", { tools: { exec: { host: "node" } } })] } }),
+      config: config({ agents: { list: [agent("main"), agent("sidekick", { tools: { exec: { host: "node" } } })] } }),
       approvals: EMPTY_APPROVALS,
       used: true,
     });
@@ -244,10 +244,10 @@ describe("at boot, through the common runner", () => {
     "PLAYER_ONE_STATE_DIR",
     "PLAYER_ONE_CONFIG_PATH",
     "PLAYER_ONE_DISABLE_CONFIG_CACHE",
-    ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
-    ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
-    ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
-    ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
+    "PLAYER_ONE_HOME",
+    "PLAYER_ONE_CONFIG_DIR",
+    "PLAYER_ONE_TEST_FAST",
+    "PLAYER_ONE_AGENT_FILES",
   ];
   let envSnapshot: ReturnType<typeof captureEnv>;
   let root: string;
@@ -450,12 +450,10 @@ describe("at boot, through the common runner", () => {
     expect(marked()).toBe(false);
   });
 
-  it("stamps a fresh install under the Player One name where it lives, and grows no ~/.1p", () => {
-    // The store resolves the file under the config home, so a home with
-    // neither spelling gets ~/.1p, the name a fresh install has (the
-    // 171-jump fresh-install pin holds the same for the whole boot).
+  it("stamps a fresh install under ~/.1p", () => {
+    // The store resolves the file under the config home, so a fresh home gets
+    // ~/.1p (the 171-jump fresh-install pin holds the same for the whole boot).
     writeConfig({ agents: { defaults: {} } });
-    fs.rmSync(path.join(home, ".1p"), { recursive: true, force: true });
     fs.rmSync(path.join(home, ".1p"), { recursive: true, force: true });
 
     const summary = boot();
@@ -463,7 +461,6 @@ describe("at boot, through the common runner", () => {
     expect(summary.results.map((result) => result.outcome)).toEqual(["ran"]);
     expect(resolveExecApprovalsPath()).toBe(path.join(home, ".1p", "exec-approvals.json"));
     expect(stored().defaults?.mode).toBe("most-things");
-    expect(fs.existsSync(path.join(home, ".1p"))).toBe(false);
   });
 
   it("decides from the config it is given, so the decision and the boot cannot drift apart", () => {

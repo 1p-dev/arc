@@ -2,10 +2,7 @@
  * The key our own settings sit under in a shipped file's `metadata:` block.
  *
  * `skills_load` hands the model the whole SKILL.md, front matter included, so
- * this key is read by the model on every skill load. It says `easy:` in the
- * files we ship, and readers accept `openclaw:` for good: a skill authored on
- * an install, imported from the upstream project or written against an older
- * build must not go dark because we renamed our own half.
+ * this key is read by the model on every skill load.
  *
  * The cases below drive the REAL readers over both front-matter shapes the
  * shipped tree actually uses (a nested YAML block and an inline JSON one),
@@ -19,12 +16,7 @@ import {
   resolvePlayerOneMetadata as resolveHookMetadata,
   parseFrontmatter as parseHookFrontmatter,
 } from "../hooks/frontmatter.js";
-import {
-  FRONTMATTER_METADATA_KEY,
-  FRONTMATTER_METADATA_KEYS,
-  LEGACY_FRONTMATTER_METADATA_KEYS,
-  readFrontmatterMetadataBlock,
-} from "./frontmatter-metadata-key.js";
+import { FRONTMATTER_METADATA_KEY, readFrontmatterMetadataBlock } from "./frontmatter-metadata-key.js";
 
 const nested = (key: string) =>
   [
@@ -55,43 +47,37 @@ const inline = (key: string) =>
   ].join("\n");
 
 describe("the metadata key the canon owns", () => {
-  it("emits Player One and accepts the legacy spelling, in that order", () => {
-    expect(FRONTMATTER_METADATA_KEY).toBe("easy");
-    expect([...LEGACY_FRONTMATTER_METADATA_KEYS]).toEqual(["openclaw"]);
-    expect([...FRONTMATTER_METADATA_KEYS]).toEqual(["easy", "openclaw"]);
+  it("is player-one", () => {
+    expect(FRONTMATTER_METADATA_KEY).toBe("player-one");
   });
 
-  it("prefers the Player One block when a file carries both, and answers for neither", () => {
-    expect(readFrontmatterMetadataBlock({ easy: { emoji: "A" }, openclaw: { emoji: "B" } })?.emoji).toBe("A");
-    expect(readFrontmatterMetadataBlock({ openclaw: { emoji: "B" } })?.emoji).toBe("B");
-    // The controls: nothing to read, and a value that is not a block.
+  it("reads our block and nothing else", () => {
+    expect(readFrontmatterMetadataBlock({ "player-one": { emoji: "A" } })?.emoji).toBe("A");
+    // The controls: a block under another key, a value that is not a block,
+    // and nothing to read.
     expect(readFrontmatterMetadataBlock({ something: { emoji: "C" } })).toBeUndefined();
-    expect(readFrontmatterMetadataBlock({ easy: true })).toBeUndefined();
+    expect(readFrontmatterMetadataBlock({ "player-one": true })).toBeUndefined();
     expect(readFrontmatterMetadataBlock(undefined)).toBeUndefined();
   });
 });
 
 describe("the skill reader, over both shapes the shipped tree uses", () => {
-  // Spelled out rather than derived from the canon: a loop over the canon list
-  // would iterate one name twice if a reader lost the other, and pass.
-  for (const key of ["easy", "openclaw"]) {
-    it(`reads a nested \`${key}:\` block`, () => {
-      const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(nested(key)));
-      expect(`${key}: ${meta?.emoji} ${meta?.always}`).toBe(`${key}: 🔍 true`);
-    });
+  it("reads a nested block", () => {
+    const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(nested(FRONTMATTER_METADATA_KEY)));
+    expect(`${meta?.emoji} ${meta?.always}`).toBe("🔍 true");
+  });
 
-    it(`reads an inline {"${key}": ...} block`, () => {
-      const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(inline(key)));
-      expect(`${key}: ${meta?.emoji} ${meta?.always}`).toBe(`${key}: ⚖️ true`);
-    });
-  }
+  it("reads an inline block", () => {
+    const meta = resolvePlayerOneMetadata(parseSkillFrontmatter(inline(FRONTMATTER_METADATA_KEY)));
+    expect(`${meta?.emoji} ${meta?.always}`).toBe("⚖️ true");
+  });
 
   it("control: a block under some other key is not ours to read", () => {
     expect(resolvePlayerOneMetadata(parseSkillFrontmatter(nested("someoneelse")))).toBeUndefined();
   });
 });
 
-describe("the hook reader shares the pair", () => {
+describe("the hook reader shares the key", () => {
   const hook = (key: string) =>
     [
       "---",
@@ -105,12 +91,10 @@ describe("the hook reader shares the pair", () => {
       "",
     ].join("\n");
 
-  for (const key of ["easy", "openclaw"]) {
-    it(`reads a hook's \`${key}\` block`, () => {
-      const meta = resolveHookMetadata(parseHookFrontmatter(hook(key)));
-      expect(`${key}: ${meta?.emoji} ${meta?.events?.join(",")}`).toBe(`${key}: 💾 command:new`);
-    });
-  }
+  it("reads a hook's block", () => {
+    const meta = resolveHookMetadata(parseHookFrontmatter(hook(FRONTMATTER_METADATA_KEY)));
+    expect(`${meta?.emoji} ${meta?.events?.join(",")}`).toBe("💾 command:new");
+  });
 });
 
 describe("the build script that writes the bundled index", () => {
@@ -119,12 +103,11 @@ describe("the build script that writes the bundled index", () => {
     "utf8",
   );
 
-  it("reads the key through this module rather than copying the list", () => {
-    // It carried its own `["easy", "openclaw"]` while it ran under plain node.
-    // It runs under tsx now and imports the reader, so the canon reaches it
-    // with no copy to keep in step -- which is what #697 was about.
+  it("reads the key through this module rather than copying it", () => {
+    // It runs under tsx and imports the reader, so the canon reaches it with no
+    // copy to keep in step -- which is what #697 was about.
     expect(source).toMatch(/from\s+"\.\.\/src\/agents\/skills\/frontmatter\.js"/);
-    expect(source).not.toMatch(/const\s+FRONTMATTER_METADATA_KEYS\s*=/);
+    expect(source).not.toMatch(/const\s+FRONTMATTER_METADATA_KEY\s*=/);
   });
 
   it("is invoked with the loader that import needs", () => {
@@ -154,9 +137,5 @@ describe("the build script that writes the bundled index", () => {
       "utf8",
     );
     expect(artefacts).toMatch(/cd "\$ROOT\/runtime" && node --import tsx scripts\/build-skills-index\.mjs/);
-  });
-
-  it("keeps the same keys in view for the canon list itself", () => {
-    expect([...FRONTMATTER_METADATA_KEYS]).toEqual(["easy", "openclaw"]);
   });
 });

@@ -62,13 +62,11 @@ export type CronServiceDeps = {
   /**
    * Delay in ms between missed job executions on startup.
    * Prevents overwhelming the runtime when many jobs are overdue.
-   * See: https://github.com/openclaw/openclaw/issues/18892
    */
   missedJobStaggerMs?: number;
   /**
    * Maximum number of missed jobs to run immediately on startup.
    * Additional missed jobs will be rescheduled to fire gradually.
-   * See: https://github.com/openclaw/openclaw/issues/18892
    */
   maxMissedJobsPerRestart?: number;
   enqueueSystemEvent: (text: string, opts?: { agentId?: string; sessionKey?: string; contextKey?: string }) => void;
@@ -107,8 +105,7 @@ export type CronServiceDeps = {
       ownerAssumed?: { provider: string; senderId: string };
       /**
        * `true` when the isolated run already delivered its output to the target
-       * channel (including matching messaging-tool sends). See:
-       * https://github.com/openclaw/openclaw/issues/15692
+       * channel (including matching messaging-tool sends).
        */
       delivered?: boolean;
       /**

@@ -23,22 +23,22 @@
  *
  * So the marker is read by PRESENCE and never by value. That is not a widening
  * to be generous: it is how the rest of the tree already spells it (`if
- * (process.env.VITEST)` at a dozen sites, and `env-names.ts`'s own boot guard
- * says why in as many words), and a reader that disagreed with those would be
- * the same defect wearing a different number. Both spellings a caller might
- * write, `"true"` and `"1"`, mean the same thing here.
+ * (process.env.VITEST)` at a dozen sites), and a reader that disagreed with
+ * those would be the same defect wearing a different number. Both values a
+ * caller might write, `"true"` and `"1"`, mean the same thing here.
  *
  * Nothing outside a test run can turn the minimal boot on: the opt-in alone is
  * not enough, so a stray `PLAYER_ONE_TEST_MINIMAL_GATEWAY` in a tenant's environment
  * cannot quietly deliver a gateway with its safety systems missing.
  */
 
-import { readPlayerOneEnv, requirePlayerOneEnvAlias } from "./env-names.js";
-
-/** The opt-in's canonical name. Paired with `PLAYER_ONE_TEST_MINIMAL_GATEWAY` in `env-names.ts`. */
+/** The opt-in's name. */
 export const MINIMAL_TEST_GATEWAY_ENV = "PLAYER_ONE_TEST_MINIMAL_GATEWAY";
 
-const MINIMAL_TEST_GATEWAY_ALIAS = requirePlayerOneEnvAlias(MINIMAL_TEST_GATEWAY_ENV);
+function readMinimalTestGatewayFlag(env: NodeJS.ProcessEnv): string | undefined {
+  const raw = env[MINIMAL_TEST_GATEWAY_ENV]?.trim();
+  return raw ? raw : undefined;
+}
 
 /** The spellings that mean "off" for a flag whose presence would otherwise mean "on". */
 const DISABLED_VALUES = new Set(["0", "false", "off", "no"]);
@@ -63,13 +63,13 @@ export function isVitestRun(env: NodeJS.ProcessEnv = process.env): boolean {
  * to be distinguishable from "unset", because the suites opt themselves in.
  */
 export function isMinimalTestGatewayDisabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = readPlayerOneEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
+  const raw = readMinimalTestGatewayFlag(env);
   return raw !== undefined && DISABLED_VALUES.has(raw.toLowerCase());
 }
 
 /** Has a caller asked for the minimal boot? The opt-in on its own, without the marker. */
 export function isMinimalTestGatewayRequested(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = readPlayerOneEnv(env, MINIMAL_TEST_GATEWAY_ALIAS);
+  const raw = readMinimalTestGatewayFlag(env);
   return raw !== undefined && !DISABLED_VALUES.has(raw.toLowerCase());
 }
 

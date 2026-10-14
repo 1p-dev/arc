@@ -9,7 +9,7 @@ export type ExtensionPackageJson = {
   version?: string;
   dependencies?: Record<string, string>;
   optionalDependencies?: Record<string, string>;
-  openclaw?: {
+  "player-one"?: {
     install?: unknown;
   };
 };
@@ -20,7 +20,7 @@ export function collectBundledExtensionManifestErrors(extensions: BundledExtensi
   const errors: string[] = [];
 
   for (const extension of extensions) {
-    const install = extension.packageJson.openclaw?.install;
+    const install = extension.packageJson["player-one"]?.install;
     if (install !== undefined && !isRecord(install)) {
       errors.push(`bundled extension '${extension.id}' manifest invalid | player-one.install must be an object`);
       continue;

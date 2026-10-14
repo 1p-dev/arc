@@ -42,7 +42,7 @@ const GOOGLE_WORKSPACE_SERVICES = ["calendar", "docs", "drive", "gmail", "sheets
 const VaultRefSchema = Type.Object(
   {
     source: Type.Literal("vault"),
-    provider: Type.Literal("easy"),
+    provider: Type.Literal("player-one"),
     id: Type.String({ minLength: 1, maxLength: 200 }),
   },
   {
@@ -55,7 +55,7 @@ const VaultRefSchema = Type.Object(
 const ConnectionRefSchema = Type.Object(
   {
     source: Type.Literal("connection"),
-    provider: Type.Literal("easy"),
+    provider: Type.Literal("player-one"),
     adapter: Type.String({ minLength: 1, maxLength: 64, pattern: "^[a-z0-9][a-z0-9-]*$" }),
     id: Type.String({ minLength: 1, maxLength: 200 }),
   },
@@ -141,14 +141,14 @@ function vaultRef(value: unknown): VaultRef | undefined {
   const record = value as Record<string, unknown>;
   if (
     record.source !== "vault" ||
-    record.provider !== "easy" ||
+    record.provider !== "player-one" ||
     typeof record.id !== "string" ||
     !record.id.trim() ||
     record.id.trim().length > 200
   ) {
     return undefined;
   }
-  return { source: "vault", provider: "easy", id: record.id.trim() };
+  return { source: "vault", provider: "player-one", id: record.id.trim() };
 }
 
 function connectionRef(value: unknown): ConnectionRef | undefined {
@@ -158,7 +158,7 @@ function connectionRef(value: unknown): ConnectionRef | undefined {
   const record = value as Record<string, unknown>;
   if (
     record.source !== "connection" ||
-    record.provider !== "easy" ||
+    record.provider !== "player-one" ||
     typeof record.adapter !== "string" ||
     !/^[a-z0-9][a-z0-9-]{0,63}$/u.test(record.adapter) ||
     typeof record.id !== "string" ||
@@ -169,7 +169,7 @@ function connectionRef(value: unknown): ConnectionRef | undefined {
   }
   return {
     source: "connection",
-    provider: "easy",
+    provider: "player-one",
     adapter: record.adapter,
     id: record.id.trim(),
   };
@@ -245,7 +245,7 @@ export function createConnectionsTool(
       const adapter = requestedAdapter || semanticRef?.adapter || "";
       const credentialRef =
         vaultRef(params.credentialRef) ??
-        (semanticRef ? { source: "vault" as const, provider: "easy" as const, id: semanticRef.id } : undefined);
+        (semanticRef ? { source: "vault" as const, provider: "player-one" as const, id: semanticRef.id } : undefined);
 
       try {
         if (action === "catalogue") {

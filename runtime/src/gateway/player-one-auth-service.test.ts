@@ -22,7 +22,7 @@ vi.mock("../logger.js", async (importOriginal) => ({
 
 const VERIFIER = "sidekick-verifier-that-is-long-enough-for-pkce-1";
 
-describe("easy auth service", () => {
+describe("Player One auth service", () => {
   it("prefers canonical environment names and accepts legacy aliases", () => {
     expect(
       resolvePlayerOneAuthEnvironment({
@@ -293,7 +293,7 @@ describe("easy auth service", () => {
  * on a per-device token of its own, and the person found out when something
  * asked the auth API and was answered 401.
  */
-describe("easy auth sessions across a restart", () => {
+describe("Player One auth sessions across a restart", () => {
   const SEED = { seedUsername: "admin", seedPassword: "admin-password" } as const;
 
   function sessionsPath(baseDir: string): string {

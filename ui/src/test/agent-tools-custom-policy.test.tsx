@@ -46,9 +46,9 @@ vi.mock("@/monitors/hooks", () => ({
       ],
       tools: [
         { name: "context_search", label: null, description: "Search context", source: "plugin" },
-        { name: "web_search", label: null, description: "Search the web", source: "openclaw" },
-        { name: "web_fetch", label: null, description: "Fetch a page", source: "openclaw" },
-        { name: "teammate", label: null, description: "Message an agent", source: "openclaw" },
+        { name: "web_search", label: null, description: "Search the web", source: "player-one" },
+        { name: "web_fetch", label: null, description: "Fetch a page", source: "player-one" },
+        { name: "teammate", label: null, description: "Message an agent", source: "player-one" },
         { name: "tools_load", label: null, description: "Load tools", source: "plugin" },
       ],
     },

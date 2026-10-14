@@ -99,7 +99,7 @@ function makeProfile(): ResolvedBrowserProfile {
     cdpIsLoopback: true,
     userDataDir,
     color: "#FF4500",
-    driver: "openclaw",
+    driver: "player-one",
     attachOnly: false,
   };
 }

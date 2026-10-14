@@ -135,7 +135,7 @@ const baseParams = () => ({
   replyToMode: "off" as const,
   slashCommand: {
     enabled: false,
-    name: "openclaw",
+    name: "player-one",
     sessionPrefix: "slack:slash",
     ephemeral: true,
   },

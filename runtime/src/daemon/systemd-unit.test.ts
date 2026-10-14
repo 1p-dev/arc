@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { buildSystemdUnit } from "./systemd-unit.js";
 
 describe("buildSystemdUnit", () => {
@@ -38,25 +37,6 @@ describe("buildSystemdUnit", () => {
   });
 
   it("never persists raw vault key material in a unit", () => {
-    const unit = buildSystemdUnit({
-      description: "Player One Gateway",
-      programArguments: ["/usr/bin/player-one", "gateway"],
-      environment: {
-        // The legacy spelling, composed from the canon: written out as a
-        // literal it degenerates into a duplicate of the case below under a
-        // mechanical flip, and the legacy coverage vanishes while both cases
-        // still pass (r2-envs, 2026-09-03).
-        [requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY").legacy]: "raw-key-material",
-        PLAYER_ONE_VAULT_KEY_FILE: "/run/credentials/player-one-vault",
-      },
-    });
-    expect(unit).not.toContain("raw-key-material");
-    expect(unit).toContain("PLAYER_ONE_VAULT_KEY_FILE=/run/credentials/player-one-vault");
-  });
-
-  it("never persists raw vault key material under the PLAYER_ONE spelling either", () => {
-    // The canon pair means the boot-time alias mapping copies a KEK supplied
-    // under one spelling into the other, so the unit writer sees both.
     const unit = buildSystemdUnit({
       description: "Player One Gateway",
       programArguments: ["/usr/bin/player-one", "gateway"],

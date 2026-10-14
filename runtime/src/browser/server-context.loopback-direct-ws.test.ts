@@ -18,14 +18,14 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
         throw new Error("tab list unavailable");
       }),
     );
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     const ctx = createBrowserRouteContext({ getState: () => state });
 
     const profiles = await ctx.listProfiles();
 
     expect(profiles).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: "openclaw", running: true, tabCount: null }),
+        expect.objectContaining({ name: "player-one", running: true, tabCount: null }),
         expect.objectContaining({ name: "remote", running: true, tabCount: null }),
       ]),
     );
@@ -52,15 +52,15 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
-    state.resolved.profiles.openclaw = {
+    const state = makeState("player-one");
+    state.resolved.profiles["player-one"] = {
       cdpUrl: "ws://127.0.0.1:18800/devtools/browser/SESSION?token=abc",
       color: "#FF4500",
     };
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    const opened = await player-one.openTab("http://127.0.0.1:8080");
+    const opened = await managed.openTab("http://127.0.0.1:8080");
     expect(opened.targetId).toBe("CREATED");
     expect(createTargetViaCdp).toHaveBeenCalledWith({
       cdpUrl: "ws://127.0.0.1:18800/devtools/browser/SESSION?token=abc",
@@ -96,16 +96,16 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
-    state.resolved.profiles.openclaw = {
+    const state = makeState("player-one");
+    state.resolved.profiles["player-one"] = {
       cdpUrl: "ws://127.0.0.1:18800/devtools/browser/SESSION?token=abc",
       color: "#FF4500",
     };
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    await player-one.focusTab("T1");
-    await player-one.closeTab("T1");
+    await managed.focusTab("T1");
+    await managed.closeTab("T1");
 
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:18800/json/activate/T1?token=abc", expect.any(Object));
     expect(fetchMock).toHaveBeenCalledWith("http://127.0.0.1:18800/json/close/T1?token=abc", expect.any(Object));
@@ -138,18 +138,18 @@ describe("browser server-context loopback direct WebSocket profiles", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
-    state.resolved.profiles.openclaw = {
+    const state = makeState("player-one");
+    state.resolved.profiles["player-one"] = {
       cdpUrl: "wss://127.0.0.1:18800/cdp?token=abc",
       color: "#FF4500",
     };
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    const tabs = await player-one.listTabs();
+    const tabs = await managed.listTabs();
     expect(tabs.map((tab) => tab.targetId)).toEqual(["T2"]);
 
-    await player-one.focusTab("T2");
-    await player-one.closeTab("T2");
+    await managed.focusTab("T2");
+    await managed.closeTab("T2");
   });
 });

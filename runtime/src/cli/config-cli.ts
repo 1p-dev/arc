@@ -31,8 +31,6 @@ import {
 } from "../secrets/ref-contract.js";
 import { resolveSecretRefValue } from "../secrets/resolve.js";
 import { discoverConfigSecretTargets, resolveConfigSecretTargetByPath } from "../secrets/target-registry.js";
-import { formatDocsLink } from "../terminal/links.js";
-import { theme } from "../terminal/theme.js";
 import { shortenHomePath } from "../utils.js";
 import { formatCliCommand } from "./command-format.js";
 import type { ConfigSetDryRunError, ConfigSetDryRunInputMode, ConfigSetDryRunResult } from "./config-set-dryrun.js";
@@ -1170,10 +1168,6 @@ export function registerConfigCli(program: Command) {
     .command("config")
     .description(
       "Non-interactive config helpers (get/set/unset/file/validate). Run without subcommand for guided setup.",
-    )
-    .addHelpText(
-      "after",
-      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/config", "docs.openclaw.ai/cli/config")}\n`,
     )
     .option(
       "--section <section>",

@@ -91,7 +91,7 @@ vi.mock("./reauth.js", async (importOriginal) => {
 // project scopes reach only project members and refuse global types, which is
 // why a full backup needs a scope of its own.
 
-const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
+const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
 let root = "";
 let state = "";

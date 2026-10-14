@@ -4,7 +4,7 @@ This page explains what is inside the product described in [What Player One is](
 
 A Player One installation is a handful of processes running on the customer's own machine or cluster. One of them, the runtime, does nearly all of the work. The others exist because they need a different language, a different security boundary or a different release cycle.
 
-The runtime is a fork of an open-source agent runtime and no longer tracks it; the upstream licence notice travels with the code and with every published image, as [Licensing](../licensing.md) records.
+The runtime is our own source and tracks no upstream; the MIT licence notice for the code it was derived from travels with the code and with every published image, as [Licensing](../licensing.md) records.
 
 ## The components
 

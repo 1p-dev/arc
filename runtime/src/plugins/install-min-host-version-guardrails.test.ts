@@ -27,7 +27,7 @@ const PLUGIN_MANIFEST_PATHS_REQUIRING_MIN_HOST_VERSION = [
 ] as const;
 
 type PackageJsonLike = {
-  openclaw?: {
+  "player-one"?: {
     install?: {
       minHostVersion?: string;
     };
@@ -44,7 +44,7 @@ describe("install minHostVersion guardrails", () => {
 
     for (const relativePath of PLUGIN_MANIFEST_PATHS_REQUIRING_MIN_HOST_VERSION) {
       const manifest = JSON.parse(fs.readFileSync(path.resolve(relativePath), "utf-8")) as PackageJsonLike;
-      const requirement = parseMinHostVersionRequirement(manifest.openclaw?.install?.minHostVersion);
+      const requirement = parseMinHostVersionRequirement(manifest["player-one"]?.install?.minHostVersion);
 
       expect(requirement, `${relativePath} should declare player-one.install.minHostVersion`).not.toBeNull();
       if (!requirement) {

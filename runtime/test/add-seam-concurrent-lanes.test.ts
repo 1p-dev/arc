@@ -106,7 +106,7 @@ function fixture(seams: string[]): string {
     };
   }
   exports["./package.json"] = "./package.json";
-  put(root, "runtime/package.json", `${JSON.stringify({ name: "easy", exports }, null, 2)}\n`);
+  put(root, "runtime/package.json", `${JSON.stringify({ name: "player-one", exports }, null, 2)}\n`);
 
   put(
     root,
@@ -117,7 +117,7 @@ function fixture(seams: string[]): string {
       `    alias: [`,
       `      {`,
       `        // LAST RESORT, and it must stay last.`,
-      `        find: /^(?:easy|openclaw)\\/plugin-sdk\\/(.+)$/,`,
+      `        find: /^player-one\\/plugin-sdk\\/(.+)$/,`,
       `        replacement: resolve(__dirname, "../runtime/src/plugin-sdk/$1.ts"),`,
       `      },`,
       `    ],`,

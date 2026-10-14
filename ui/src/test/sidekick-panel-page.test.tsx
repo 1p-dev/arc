@@ -120,15 +120,15 @@ vi.mock("@/hooks/useChatFolders", async (importOriginal) => {
 });
 
 vi.mock("@/components/sidebar/recent-chats/SidebarRecentChats", () => ({
-  SidebarRecentChats: ({ rider }: { rider?: { agentId: string | null; activeKey: string | null; onOpen: (key: string) => void } }) => (
-    <div data-testid="sidebar-list" data-agent={rider?.agentId ?? ""} data-active={rider?.activeKey ?? ""}>
+  SidebarRecentChats: ({ sidekick }: { sidekick?: { agentId: string | null; activeKey: string | null; onOpen: (key: string) => void } }) => (
+    <div data-testid="sidebar-list" data-agent={sidekick?.agentId ?? ""} data-active={sidekick?.activeKey ?? ""}>
       <div>Pinned</div>
       {pinnedRows.map((r) => (
-        <button key={r.key} type="button" onClick={() => rider?.onOpen(r.key)}>{r.label}</button>
+        <button key={r.key} type="button" onClick={() => sidekick?.onOpen(r.key)}>{r.label}</button>
       ))}
       <div>Recent</div>
       {recentRows.map((r) => (
-        <button key={r.key} type="button" onClick={() => rider?.onOpen(r.key)}>{r.label}</button>
+        <button key={r.key} type="button" onClick={() => sidekick?.onOpen(r.key)}>{r.label}</button>
       ))}
     </div>
   ),

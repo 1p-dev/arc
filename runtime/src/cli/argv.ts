@@ -1,3 +1,4 @@
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { isBunRuntime, isNodeRuntime } from "../daemon/runtime-binary.js";
 import { consumeRootOptionToken, FLAG_TERMINATOR, isValueToken } from "../infra/cli-root-options.js";
 
@@ -275,7 +276,7 @@ export function buildParseArgv(params: {
   const normalizedArgv =
     programName && baseArgv[0] === programName
       ? baseArgv.slice(1)
-      : baseArgv[0]?.endsWith("openclaw")
+      : baseArgv[0]?.endsWith(CLI_COMMAND_NAME)
         ? baseArgv.slice(1)
         : baseArgv;
   const looksLikeNode =
@@ -283,7 +284,7 @@ export function buildParseArgv(params: {
   if (looksLikeNode) {
     return normalizedArgv;
   }
-  return ["node", programName || "openclaw", ...normalizedArgv];
+  return ["node", programName || CLI_COMMAND_NAME, ...normalizedArgv];
 }
 
 export function shouldMigrateStateFromPath(path: string[]): boolean {

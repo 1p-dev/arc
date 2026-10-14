@@ -3,7 +3,6 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it, vi } from "vitest";
-import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
 import { withEnv } from "../test-utils/env.js";
 import {
   buildPluginLoaderAliasMap,
@@ -79,12 +78,12 @@ function createPluginSdkAliasFixture(params?: {
   const trustedRootIndicatorMode =
     params?.trustedRootIndicatorMode ?? (params?.trustedRootIndicators === false ? "none" : "bin+marker");
   const packageJson: Record<string, unknown> = {
-    name: params?.packageName ?? "openclaw",
+    name: params?.packageName ?? "player-one",
     type: "module",
   };
   if (trustedRootIndicatorMode === "bin+marker") {
     packageJson.bin = {
-      openclaw: "1p.mjs",
+      "1p": "1p.mjs",
     };
   }
   if (params?.packageExports || trustedRootIndicatorMode === "cli-entry-only") {
@@ -113,7 +112,7 @@ function createExtensionApiAliasFixture(params?: { srcBody?: string; distBody?: 
   mkdirSafe(path.dirname(distFile));
   fs.writeFileSync(
     path.join(root, "package.json"),
-    JSON.stringify({ name: "openclaw", type: "module" }, null, 2),
+    JSON.stringify({ name: "player-one", type: "module" }, null, 2),
     "utf-8",
   );
   fs.writeFileSync(path.join(root, "1p.mjs"), "export {};\n", "utf-8");
@@ -130,7 +129,7 @@ function createPluginRuntimeAliasFixture(params?: { srcBody?: string; distBody?:
   mkdirSafe(path.dirname(distFile));
   fs.writeFileSync(
     path.join(root, "package.json"),
-    JSON.stringify({ name: "openclaw", type: "module" }, null, 2),
+    JSON.stringify({ name: "player-one", type: "module" }, null, 2),
     "utf-8",
   );
   fs.writeFileSync(srcFile, params?.srcBody ?? "export const createPluginRuntime = () => ({});\n", "utf-8");
@@ -322,7 +321,7 @@ describe("plugin sdk alias helpers", () => {
 
   it("derives plugin-sdk subpaths from nearest package exports even when package name is renamed", () => {
     const fixture = createPluginSdkAliasFixture({
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       packageExports: {
         "./plugin-sdk/core": { default: "./dist/plugin-sdk/core.js" },
         "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
@@ -337,7 +336,7 @@ describe("plugin sdk alias helpers", () => {
 
   it("derives plugin-sdk subpaths via cwd fallback when module path is a transpiler cache and package is renamed", () => {
     const fixture = createPluginSdkAliasFixture({
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       packageExports: {
         "./plugin-sdk/core": { default: "./dist/plugin-sdk/core.js" },
         "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
@@ -355,7 +354,7 @@ describe("plugin sdk alias helpers", () => {
     const fixture = createPluginSdkAliasFixture({
       srcFile: "channel-runtime.ts",
       distFile: "channel-runtime.js",
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       packageExports: {
         "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },
       },
@@ -374,7 +373,7 @@ describe("plugin sdk alias helpers", () => {
 
   it("does not derive plugin-sdk subpaths from cwd fallback when package root is not a Player One root", () => {
     const fixture = createPluginSdkAliasFixture({
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       trustedRootIndicators: false,
       packageExports: {
         "./plugin-sdk/core": { default: "./dist/plugin-sdk/core.js" },
@@ -391,7 +390,7 @@ describe("plugin sdk alias helpers", () => {
 
   it("derives plugin-sdk subpaths via cwd fallback when trusted root indicator is cli-entry export", () => {
     const fixture = createPluginSdkAliasFixture({
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       trustedRootIndicatorMode: "cli-entry-only",
       packageExports: {
         "./plugin-sdk/core": { default: "./dist/plugin-sdk/core.js" },
@@ -439,11 +438,7 @@ describe("plugin sdk alias helpers", () => {
     );
   });
 
-  it("emits every alias under both package names, pointing at one file (R1 step 4)", () => {
-    // `easy` is the package; `openclaw` is its name before the rename, kept
-    // for one release. A jiti-loaded plugin reaches the SDK through this map,
-    // so the two spellings must land on the SAME file: two files would be two
-    // evaluations of every SDK singleton. Canonical name first.
+  it("emits every alias under the package name", () => {
     const fixture = createPluginSdkAliasFixture({
       srcFile: "channel-runtime.ts",
       distFile: "channel-runtime.js",
@@ -459,35 +454,18 @@ describe("plugin sdk alias helpers", () => {
 
     const aliases = withEnv({ NODE_ENV: undefined }, () => buildPluginLoaderAliasMap(pluginEntry));
     const keys = Object.keys(aliases);
-    expect(GATEWAY_PACKAGE_NAMES).toEqual(["easy", "openclaw"]);
     expect(keys).toEqual(
       expect.arrayContaining([
         "player-one/extension-api",
-        "player-one/extension-api",
         "player-one/plugin-sdk",
-        "player-one/plugin-sdk",
-        "player-one/plugin-sdk/channel-runtime",
         "player-one/plugin-sdk/channel-runtime",
       ]),
     );
-    for (const key of keys) {
-      const [, ...suffix] = key.split("/");
-      for (const name of GATEWAY_PACKAGE_NAMES) {
-        const twin = [name, ...suffix].join("/");
-        expect(aliases[twin], `${key} vs ${twin}`).toBe(aliases[key]);
-      }
-    }
-    expect(keys.indexOf("player-one/plugin-sdk")).toBeLessThan(keys.indexOf("player-one/plugin-sdk"));
-    expect(keys.indexOf("player-one/plugin-sdk/channel-runtime")).toBeLessThan(
-      keys.indexOf("player-one/plugin-sdk/channel-runtime"),
-    );
   });
 
-  it("trusts a package root whose bin carries only the easy name", () => {
-    // Stage 3 drops the Player One bin; the trust check must already accept the
-    // package's own name on its own, without the 1p.mjs marker. (The
-    // no-indicator case is pinned above; asserting it here first would cache
-    // the untrusted answer for this root, which the helper keys by path.)
+  it("trusts a package root whose bin carries the command, without the launcher marker", () => {
+    // (The no-indicator case is pinned above; asserting it here first would
+    // cache the untrusted answer for this root, which the helper keys by path.)
     const fixture = createPluginSdkAliasFixture({
       trustedRootIndicatorMode: "none",
       packageExports: {
@@ -496,7 +474,7 @@ describe("plugin sdk alias helpers", () => {
     });
     const packageJsonPath = path.join(fixture.root, "package.json");
     const packageJson = JSON.parse(fs.readFileSync(packageJsonPath, "utf-8")) as Record<string, unknown>;
-    fs.writeFileSync(packageJsonPath, JSON.stringify({ ...packageJson, bin: { easy: "1p.mjs" } }, null, 2), "utf-8");
+    fs.writeFileSync(packageJsonPath, JSON.stringify({ ...packageJson, bin: { "1p": "1p.mjs" } }, null, 2), "utf-8");
     expect(listPluginSdkExportedSubpaths({ modulePath: fixture.srcFile })).toEqual(["channel-runtime"]);
   });
 
@@ -504,7 +482,7 @@ describe("plugin sdk alias helpers", () => {
     const fixture = createPluginSdkAliasFixture({
       srcFile: "channel-runtime.ts",
       distFile: "channel-runtime.js",
-      packageName: "moltbot",
+      packageName: "renamed-runtime",
       trustedRootIndicators: false,
       packageExports: {
         "./plugin-sdk/channel-runtime": { default: "./dist/plugin-sdk/channel-runtime.js" },

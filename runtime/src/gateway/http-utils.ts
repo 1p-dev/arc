@@ -12,7 +12,7 @@ import { normalizeMessageChannel } from "../utils/message-channel.js";
 
 /**
  * Agent an agent-less HTTP request falls back to. NEVER the main agent: a bare
- * completion (no `agent:<id>` / `easy:<id>` model and no agent-id
+ * completion (no `agent:<id>` / `player-one:<id>` model and no agent-id
  * header) must not inherit main's system prompt, tools, and memory. The
  * passthrough agent runs the runtime's default model with none of that
  * overhead -- the correct home for, e.g., Fold's blank-model "defer to the
@@ -46,18 +46,8 @@ export function wireHeaderReader(req: IncomingMessage): (name: string) => string
 }
 
 export function resolveAgentIdFromHeader(req: IncomingMessage): string | undefined {
-  // Both spellings of both names, from `canon/wire-headers`. The precedence is
-  // the one this endpoint has always had and is deliberately by SPELLING, not
-  // by name: the whole Player One family before the whole legacy family, so a caller
-  // that has migrated is never overruled by a stale legacy header it forgot to
-  // stop sending.
   const read = wireHeaderReader(req);
-  const raw =
-    read(AGENT_ID_HEADER.easy)?.trim() ||
-    read(AGENT_HEADER.easy)?.trim() ||
-    read(AGENT_ID_HEADER.legacy)?.trim() ||
-    read(AGENT_HEADER.legacy)?.trim() ||
-    "";
+  const raw = read(AGENT_ID_HEADER)?.trim() || read(AGENT_HEADER)?.trim() || "";
   if (!raw) {
     return undefined;
   }
@@ -70,14 +60,13 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
     return undefined;
   }
 
-  // Three spellings, one meaning. `easy:<id>` is what `GET /v1/models`
-  // advertises; `openclaw:<id>` is accepted for good, because this string lives
-  // in third-party client configuration that nobody is going to migrate, and
-  // `agent:<id>` is the internal form. The slash variants come with the colon
-  // ones deliberately -- see `resolveQualifiedModelOverride` below, which must
-  // never see `player-one/beta` and read it as provider "easy".
+  // Two spellings, one meaning. `player-one:<id>` is what `GET /v1/models`
+  // advertises and `agent:<id>` is the internal form. The slash variant comes
+  // with the colon one deliberately -- see `resolveQualifiedModelOverride`
+  // below, which must never see `player-one/beta` and read it as provider
+  // "player-one".
   const m =
-    raw.match(/^(?:easy|openclaw)[:/](?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i) ??
+    raw.match(/^player-one[:/](?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i) ??
     raw.match(/^agent:(?<agentId>[a-z0-9][a-z0-9_-]{0,63})$/i);
   const agentId = m?.groups?.agentId;
   if (!agentId) {
@@ -97,10 +86,10 @@ export function resolveAgentIdFromModel(model: string | undefined): string | und
  *
  * An agent selector wins, and that is the whole reason this is a function rather
  * than a slash split at each call site. `resolveAgentIdFromModel` accepts
- * `easy:beta` AND `easy/beta` (and the `openclaw` spellings it has always
- * taken), so the slash form names an AGENT while looking exactly like a
- * qualified model to anything that only reads the shape. Splitting first would
- * route agent beta to a provider called "easy".
+ * `player-one:beta` AND `player-one/beta`, so the slash form names an AGENT
+ * while looking exactly like a qualified model to anything that only reads the
+ * shape. Splitting first would route agent beta to a provider called
+ * "player-one".
  *
  * A bare name with no slash is not an override either. `<model>` names no provider,
  * so it keeps falling through to the default agent as it always has, which is

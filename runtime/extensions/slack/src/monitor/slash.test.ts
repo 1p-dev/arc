@@ -255,7 +255,7 @@ function createArgMenusHarness() {
     channelsConfig: undefined,
     slashCommand: {
       enabled: true,
-      name: "openclaw",
+      name: "player-one",
       ephemeral: true,
       sessionPrefix: "slack:slash",
     },
@@ -411,10 +411,6 @@ describe("Slack native command argument menus", () => {
     reportLongHandler = requireHandler(harness.commands, "/reportlong", "/reportlong");
     unsafeConfirmHandler = requireHandler(harness.commands, "/unsafeconfirm", "/unsafeconfirm");
     agentStatusHandler = requireHandler(harness.commands, "/agentstatus", "/agentstatus");
-    // Driven through the LEGACY id on purpose: every assertion in this file
-    // about what a menu click does is therefore also a proof that a menu posted
-    // before the R2 rename still works. The Player One id is registered beside it and
-    // pinned in "registers options handlers ..." below.
     argMenuHandler = requireHandler(harness.actions, "player_one_cmdarg", "arg-menu action");
     argMenuOptionsHandler = requireHandler(harness.options, "player_one_cmdarg", "arg-menu options");
   });
@@ -427,10 +423,6 @@ describe("Slack native command argument menus", () => {
     const testHarness = createArgMenusHarness();
     await registerCommands(testHarness.ctx, testHarness.account);
     expect(testHarness.commands.size).toBeGreaterThan(0);
-    // Both spellings, because Slack keeps the ephemeral message that carries
-    // the id: a menu rendered by an older build is picked from by this one.
-    expect(testHarness.actions.has("player_one_cmdarg")).toBe(true);
-    expect(testHarness.options.has("player_one_cmdarg")).toBe(true);
     expect(testHarness.actions.has("player_one_cmdarg")).toBe(true);
     expect(testHarness.options.has("player_one_cmdarg")).toBe(true);
     expect(testHarness.optionsReceiverContexts[0]).toBe(testHarness.app);
@@ -470,7 +462,7 @@ describe("Slack native command argument menus", () => {
       channelsConfig: undefined,
       slashCommand: {
         enabled: true,
-        name: "openclaw",
+        name: "player-one",
         ephemeral: true,
         sessionPrefix: "slack:slash",
       },
@@ -488,7 +480,6 @@ describe("Slack native command argument menus", () => {
     // Registration should not throw despite app.options() throwing
     await registerCommands(ctx, account);
     expect(commands.size).toBeGreaterThan(0);
-    expect(actions.has("player_one_cmdarg")).toBe(true);
     expect(actions.has("player_one_cmdarg")).toBe(true);
 
     // The /reportexternal command (140 choices) should fall back to static_select
@@ -733,7 +724,7 @@ function createPolicyHarness(overrides?: {
     channelsConfig: overrides?.channelsConfig,
     slashCommand: {
       enabled: true,
-      name: "openclaw",
+      name: "player-one",
       ephemeral: true,
       sessionPrefix: "slack:slash",
     },

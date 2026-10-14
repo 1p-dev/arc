@@ -1184,7 +1184,7 @@ async function startOwnedGatewayServer(port: number, opts: GatewayServerOptions)
     channelRuntimeEnvs,
     resolveChannelRuntime: getChannelRuntime,
   });
-  // [easy] In-process bridges so channel link/unlink paths work at runtime
+  // In-process bridges so channel link/unlink paths work at runtime
   // without a runtime restart. Channel plugins and the orchestration plugin
   // live behind the extension boundary and cannot import this manager
   // directly, so expose these the same way as the other __g1_* signals.

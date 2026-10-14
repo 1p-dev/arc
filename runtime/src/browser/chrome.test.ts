@@ -504,7 +504,7 @@ describe("browser chrome helpers", () => {
     const resolved = { ssrfPolicy: { dangerouslyAllowPrivateNetwork: true } } as never;
     const baseProfile = {
       name: "external",
-      driver: "openclaw",
+      driver: "player-one",
       attachOnly: false,
       cdpIsLoopback: true,
       cdpUrl: "http://127.0.0.1:18800",

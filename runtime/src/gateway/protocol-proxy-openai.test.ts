@@ -404,7 +404,7 @@ describe("raw OpenAI protocol translation", () => {
           type: "function_call",
           call_id: "call_lookup",
           name: "lookup",
-          arguments: '{"q":"easy"}',
+          arguments: '{"q":"player one"}',
         },
         {
           type: "function_call_output",

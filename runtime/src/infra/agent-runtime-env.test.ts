@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { buildAgentRuntimeBaseEnv } from "./agent-runtime-env.js";
 
 describe("agent runtime environment", () => {
@@ -157,9 +156,6 @@ describe("agent runtime environment", () => {
         GOOGLE_API_KEY: "platform-embedding-key", // secret-scan-ok
         CUSTOMER_SETTING: "kept",
         PLAYER_ONE_GATEWAY_TOKEN: "never-projected", // secret-scan-ok
-        // The legacy twin, composed from the canon pair: neither spelling of a
-        // platform token is ever projected into an agent runtime.
-        [requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy]: "never-projected", // secret-scan-ok
         PLAYER_ONE_ADMIN_INSTANCE_TOKEN: "never-projected", // secret-scan-ok
         PLAYER_ONE_VAULT_KEY: "never-projected", // secret-scan-ok
         PLAYER_ONE_VAULT_CAPABILITY: "never-projected", // secret-scan-ok

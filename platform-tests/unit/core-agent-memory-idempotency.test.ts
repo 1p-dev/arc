@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_HOME_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
 const mem = vi.hoisted(() => ({
   registered: new Map<string, unknown>(),
@@ -62,11 +61,10 @@ const log = { info: vi.fn(), warn: vi.fn() };
 
 beforeEach(() => {
   home = fs.mkdtempSync(path.join(os.tmpdir(), "core-memory-"));
-  for (const key of ["HOME", PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy, PLAYER_ONE_HOME_ENV.easy, PLAYER_ONE_HOME_ENV.legacy]) {
+  for (const key of ["HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_HOME"]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env[PLAYER_ONE_HOME_ENV.easy];
-  delete process.env[PLAYER_ONE_HOME_ENV.legacy];
+  delete process.env.PLAYER_ONE_HOME;
   process.env.HOME = home;
   process.env.PLAYER_ONE_STATE_DIR = path.join(home, ".1p");
   mem.config = {};

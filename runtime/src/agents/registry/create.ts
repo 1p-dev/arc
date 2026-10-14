@@ -660,7 +660,7 @@ export function createAgentCreateTool(
           },
         };
         // `title` (structural role label like "Coder" / "Writer") lives in
-        // plugin-state.json, NOT openclaw.json -- Easy's strict schema
+        // plugin-state.json, NOT 1p.json -- the config's strict schema
         // rejects unknown keys on agent entries. See agent-title.ts.
         if (title) {
           try {

@@ -357,7 +357,7 @@ export interface ToolInfo {
   name: string;
   label: string | null;
   description: string;
-  source: "plugin" | "openclaw";
+  source: "plugin" | "player-one";
 }
 
 /**

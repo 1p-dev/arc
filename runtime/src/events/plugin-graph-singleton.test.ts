@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { getReindexSchedulerStats, initializePluginEvents, resetPluginEventsForTests } from "./init.js";
@@ -36,14 +35,7 @@ type PluginSdkSearch = typeof import("./init.js");
 let pluginGraph: PluginSdkSearch;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = [
-  PLAYER_ONE_CONFIG_PATH_ENV.easy,
-  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
-  "HOME",
-  "SEARCH_INDEXER_URL",
-] as const;
+const ENV_KEYS = ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR", "HOME", "SEARCH_INDEXER_URL"] as const;
 
 const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() };
 const api = { logger } as never;
@@ -57,9 +49,6 @@ beforeAll(async () => {
   // not about the watchers, and neither watcher can be cleaned up from here.
   process.env.HOME = stateDir;
   process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "absent", "1p.json");
-  // Both graphs must agree whichever spelling a rung reads (legacy composed
-  // from the canon pair).
-  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   await writeFile(path.join(stateDir, ".keep"), "", "utf8");
 

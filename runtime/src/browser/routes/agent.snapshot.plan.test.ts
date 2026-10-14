@@ -24,7 +24,7 @@ describe("resolveSnapshotPlan", () => {
 
   it("keeps ai snapshots for managed browsers when Playwright is available", () => {
     const resolved = resolveBrowserConfig({});
-    const profile = resolveProfile(resolved, "openclaw");
+    const profile = resolveProfile(resolved, "player-one");
     expect(profile).toBeTruthy();
 
     const plan = resolveSnapshotPlan({
@@ -38,7 +38,7 @@ describe("resolveSnapshotPlan", () => {
 
   it("normalises refs requested with raw aria format to an actionable ai snapshot", () => {
     const resolved = resolveBrowserConfig({});
-    const profile = resolveProfile(resolved, "openclaw");
+    const profile = resolveProfile(resolved, "player-one");
     expect(profile).toBeTruthy();
 
     const plan = resolveSnapshotPlan({

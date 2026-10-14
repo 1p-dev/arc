@@ -61,7 +61,7 @@ describe("collectBundledExtensionManifestErrors", () => {
         {
           id: "broken",
           packageJson: {
-            openclaw: {
+            "player-one": {
               install: { npmSpec: "   " },
             },
           },
@@ -76,7 +76,7 @@ describe("collectBundledExtensionManifestErrors", () => {
         {
           id: "broken",
           packageJson: {
-            openclaw: {
+            "player-one": {
               install: { npmSpec: "@1p-dev/broken", minHostVersion: "2026.3.14" },
             },
           },
@@ -93,7 +93,7 @@ describe("collectBundledExtensionManifestErrors", () => {
         {
           id: "irc",
           packageJson: {
-            openclaw: {
+            "player-one": {
               install: { minHostVersion: ">=2026.3.14" },
             },
           },
@@ -108,7 +108,7 @@ describe("collectBundledExtensionManifestErrors", () => {
         {
           id: "broken",
           packageJson: {
-            openclaw: {
+            "player-one": {
               install: 123,
             },
           },

@@ -4,7 +4,7 @@ This document describes how the Player One ACP (Agent Client Protocol) bridge wo
 
 ## Overview
 
-`openclaw acp` exposes an ACP agent over stdio and forwards prompts to a running Easy Runtime over WebSocket. It keeps ACP session ids mapped to Runtime session keys so IDEs can reconnect to the same agent transcript or reset it on request.
+`1p acp` exposes an ACP agent over stdio and forwards prompts to a running Player One Runtime over WebSocket. It keeps ACP session ids mapped to Runtime session keys so IDEs can reconnect to the same agent transcript or reset it on request.
 
 Key goals:
 
@@ -15,7 +15,7 @@ Key goals:
 
 ## Bridge Scope
 
-`openclaw acp` is a Gateway-backed ACP bridge, not a full ACP-native editor runtime. It is designed to route IDE prompts into an existing Easy Runtime session with predictable session mapping and basic streaming updates.
+`1p acp` is a Gateway-backed ACP bridge, not a full ACP-native editor runtime. It is designed to route IDE prompts into an existing Player One Runtime session with predictable session mapping and basic streaming updates.
 
 ## Compatibility Matrix
 
@@ -88,7 +88,7 @@ Add a custom ACP agent in `~/.config/zed/settings.json`:
   "agent_servers": {
     "Player One ACP": {
       "type": "custom",
-      "command": "openclaw",
+      "command": "1p",
       "args": ["acp"],
       "env": {}
     }
@@ -103,7 +103,7 @@ To target a specific Runtime or agent:
   "agent_servers": {
     "Player One ACP": {
       "type": "custom",
-      "command": "openclaw",
+      "command": "1p",
       "args": ["acp", "--url", "wss://gateway-host:18789", "--token", "<token>", "--session", "agent:design:main"],
       "env": {}
     }

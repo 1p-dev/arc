@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import { isPermissionMode, programNameOf, type PermissionMode } from "../canon/exec-permission-modes.js";
-import { configHomeFileCandidates, resolveConfigHomeFile } from "../canon/paths.js";
+import { resolveConfigHomeFile } from "../canon/paths.js";
 import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 import { expandHomePrefix } from "./home-dir.js";
 import { writeTextFileAtomicSync } from "./json-file.js";
@@ -216,17 +216,11 @@ function hashExecApprovalsRaw(raw: string | null): string {
 type HomeOptions = { env?: NodeJS.ProcessEnv; homedir?: () => string };
 
 /**
- * The approvals file: under the config home, or where it already is under the
- * other spelling (`resolveConfigHomeFile`). `env` and `homedir` resolve another
+ * The approvals file, under the config home. `env` and `homedir` resolve another
  * home than this process's, as the file tools' path policy does.
  */
 export function resolveExecApprovalsPath(opts: HomeOptions = {}): string {
   return resolveConfigHomeFile(APPROVALS_FILE_NAME, opts.env, opts.homedir);
-}
-
-/** Every place the approvals file may be, for the guards that keep agents off it. */
-export function execApprovalsPathCandidates(opts: HomeOptions = {}): string[] {
-  return configHomeFileCandidates(APPROVALS_FILE_NAME, opts.env, opts.homedir);
 }
 
 export function resolveExecApprovalsSocketPath(opts: HomeOptions = {}): string {

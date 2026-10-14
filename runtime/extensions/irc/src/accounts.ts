@@ -161,7 +161,7 @@ export function resolveIrcAccount(params: { cfg: CoreConfig; accountId?: string 
       merged.username?.trim() ||
       (accountId === DEFAULT_ACCOUNT_ID ? process.env.IRC_USERNAME?.trim() : "") ||
       nick ||
-      "openclaw"
+      "player-one"
     ).trim();
     const realname = (
       merged.realname?.trim() ||

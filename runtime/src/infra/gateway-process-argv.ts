@@ -1,4 +1,4 @@
-import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
 
 function normalizeProcArg(arg: string): string {
   return arg.replaceAll("\\", "/").toLowerCase();
@@ -20,7 +20,7 @@ export function isGatewayArgv(args: string[], opts?: { allowGatewayBinary?: bool
   const entryCandidates = [
     "dist/index.js",
     "dist/entry.js",
-    ...CLI_LAUNCHER_BASENAMES,
+    PLAYER_ONE_CLI_LAUNCHER,
     "scripts/run-node.mjs",
     "src/entry.ts",
     "src/index.ts",
@@ -31,8 +31,8 @@ export function isGatewayArgv(args: string[], opts?: { allowGatewayBinary?: bool
 
   const exe = (normalized[0] ?? "").replace(/\.(bat|cmd|exe)$/i, "");
   return (
-    exe.endsWith("/player-one") ||
-    exe === "openclaw" ||
+    exe.endsWith(`/${CLI_COMMAND_NAME}`) ||
+    exe === CLI_COMMAND_NAME ||
     (opts?.allowGatewayBinary === true && exe.endsWith("/player-one-gateway"))
   );
 }

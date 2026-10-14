@@ -47,7 +47,7 @@ describe("parsePresentation", () => {
       "sidekick-browser",
     );
     // A URL cannot register the window as the panel, a channel or a typo.
-    for (const surface of ["site-assist", "webchat", "telegram", "rider", ""]) {
+    for (const surface of ["site-assist", "webchat", "telegram", "sidekick", ""]) {
       expect(
         parsePresentation("/chat/main", `?presentation=compact&surface=${surface}`).surface,
       ).toBeNull();
@@ -129,7 +129,7 @@ describe("parsePresentation, the side panel", () => {
   it("applies to the panel's page and to nothing else", () => {
     // The panel draws a header, a chat list and the pickers AROUND the chat;
     // the flag on a chat route or on Admin would mean nothing there.
-    for (const pathname of ["/chat/main", "/chat", "/", "/admin/gateway", "/riders/mai"]) {
+    for (const pathname of ["/chat/main", "/chat", "/", "/admin/gateway", "/sidekicks/mai"]) {
       expect(parsePresentation(pathname, "?presentation=sidebar").sidebar).toBe(false);
     }
     // And the compact flag does not strip the shell off the panel's page.

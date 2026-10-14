@@ -139,7 +139,7 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
        "title": "Player One Slack bot token",
        "description": "Workspace bot credential used by Player One's default Slack connection.",
        "kind": "api-key",
-       "tags": ["easy", "slack", "channel", "bot"],
+       "tags": ["player-one", "slack", "channel", "bot"],
        "aliases": ["Slack xoxb token", "Slack bot token"],
        "default": true
      }},
@@ -151,7 +151,7 @@ Never accept either token in plaintext chat. If the operator pastes one into cha
        "title": "Player One Slack Socket Mode token",
        "description": "App-level Socket Mode credential used by Player One's default Slack connection.",
        "kind": "api-key",
-       "tags": ["easy", "slack", "channel", "socket-mode"],
+       "tags": ["player-one", "slack", "channel", "socket-mode"],
        "aliases": ["Slack xapp token", "Slack app token"],
        "default": true
      }}
@@ -168,8 +168,8 @@ Read the current `channels` section with `site_admin(action="get_config", sectio
 {
   "enabled": true,
   "mode": "socket",
-  "botToken": { "source": "vault", "provider": "easy", "id": "<persisted bot item id>" },
-  "appToken": { "source": "vault", "provider": "easy", "id": "<persisted app item id>" }
+  "botToken": { "source": "vault", "provider": "player-one", "id": "<persisted bot item id>" },
+  "appToken": { "source": "vault", "provider": "player-one", "id": "<persisted app item id>" }
 }
 ```
 
@@ -265,4 +265,4 @@ Refresh Slack status, then ask the operator to send a normal inbound DM and veri
 
 Player One's runtime also supports manual HTTP Events API mode with a bot token, signing secret, unique webhook path and public HTTPS endpoint. The guided setup does not configure it. Treat HTTP mode as deployment-dependent advanced setup, not an alternative step in the normal Socket Mode wizard.
 
-The generated manifest reserves `/openclaw`, but Easy's dedicated Slack slash-command handler is off by default. Only promise that command after `channels.slack.slashCommand.enabled` has been deliberately enabled.
+The generated manifest reserves `/player-one`, but Player One's dedicated Slack slash-command handler is off by default. Only promise that command after `channels.slack.slashCommand.enabled` has been deliberately enabled.

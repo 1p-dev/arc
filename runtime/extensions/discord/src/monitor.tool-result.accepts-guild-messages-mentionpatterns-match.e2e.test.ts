@@ -237,7 +237,7 @@ describe("discord tool result dispatch", () => {
     const cfg = createMentionRequiredGuildConfig({
       messages: {
         inbound: { debounceMs: 0 },
-        groupChat: { mentionPatterns: ["\\bopenclaw\\b"] },
+        groupChat: { mentionPatterns: ["\\b1p\\b"] },
       },
     } as Partial<Config>);
 

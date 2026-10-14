@@ -61,7 +61,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
       }
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "[openclaw] FATAL unhandled rejection:",
+        "[player-one] FATAL unhandled rejection:",
         expect.stringContaining("Out of memory"),
       );
     });
@@ -79,7 +79,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
       }
 
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "[openclaw] CONFIGURATION ERROR - requires fix:",
+        "[player-one] CONFIGURATION ERROR - requires fix:",
         expect.stringContaining("Invalid config"),
       );
     });
@@ -120,7 +120,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
       }
 
       expect(consoleWarnSpy).toHaveBeenCalledWith(
-        "[openclaw] Non-fatal unhandled rejection (continuing):",
+        "[player-one] Non-fatal unhandled rejection (continuing):",
         expect.stringContaining("fetch failed"),
       );
     });
@@ -130,7 +130,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
 
       expectExitCodeFromUnhandled(genericErr, [1]);
       expect(consoleErrorSpy).toHaveBeenCalledWith(
-        "[openclaw] Unhandled promise rejection:",
+        "[player-one] Unhandled promise rejection:",
         expect.stringContaining("Something went wrong"),
       );
     });
@@ -172,7 +172,7 @@ describe("installUnhandledRejectionHandler - fatal detection", () => {
 
       expectExitCodeFromUnhandled(abortErr, []);
       expect(consoleWarnSpy).toHaveBeenCalledWith(
-        "[openclaw] Suppressed AbortError:",
+        "[player-one] Suppressed AbortError:",
         expect.stringContaining("This operation was aborted"),
       );
     });
@@ -225,7 +225,7 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   it("does NOT exit on a transient socket ECONNRESET (the email/IMAP crash)", () => {
     expectExitCodeFromUncaught(Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" }), []);
     expect(consoleWarnSpy).toHaveBeenCalledWith(
-      "[openclaw] Non-fatal uncaught exception (continuing):",
+      "[player-one] Non-fatal uncaught exception (continuing):",
       expect.stringContaining("ECONNRESET"),
     );
   });
@@ -237,7 +237,7 @@ describe("installUncaughtExceptionHandler - transient leniency", () => {
   it("still exits on generic errors without a code", () => {
     expectExitCodeFromUncaught(new Error("Something went wrong"), [1]);
     expect(consoleErrorSpy).toHaveBeenCalledWith(
-      "[openclaw] Uncaught exception:",
+      "[player-one] Uncaught exception:",
       expect.stringContaining("Something went wrong"),
     );
   });

@@ -135,7 +135,9 @@ export type PlayerOnePluginToolContext = {
   sandboxed?: boolean;
 };
 
-export type PlayerOnePluginToolFactory = (ctx: PlayerOnePluginToolContext) => AnyAgentTool | AnyAgentTool[] | null | undefined;
+export type PlayerOnePluginToolFactory = (
+  ctx: PlayerOnePluginToolContext,
+) => AnyAgentTool | AnyAgentTool[] | null | undefined;
 
 export type PlayerOnePluginToolOptions = {
   name?: string;
@@ -1372,7 +1374,7 @@ export type PlayerOnePluginApi = {
 
 export type PluginOrigin = "bundled" | "global" | "workspace" | "config";
 
-export type PluginFormat = "openclaw" | "bundle";
+export type PluginFormat = "player-one" | "bundle";
 
 export type PluginBundleFormat = "codex" | "claude" | "cursor";
 

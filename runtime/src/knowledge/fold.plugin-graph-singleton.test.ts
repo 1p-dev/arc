@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { FoldClient, getFoldBaseUrl, isFoldConfigured } from "./fold-client.js";
@@ -43,7 +42,7 @@ let pluginGraph: PluginSdkFold;
 let stateDir: string;
 let configPath: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = ["FOLD_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy] as const;
+const ENV_KEYS = ["FOLD_URL", "PLAYER_ONE_CONFIG_PATH"] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {
@@ -111,7 +110,10 @@ describe("the Fold layer across the plugin loader's second graph", () => {
     // The plugin graph has evaluated the module, so the record exists. Asking
     // for it again must hand back that record rather than build the sentinel.
     const sentinel = { migrationPromise: null, mutationQueue: Promise.resolve(), sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-source-credentials.state"), () => sentinel);
+    const record = resolveGlobalSingleton(
+      Symbol.for("player-one.knowledge.fold-source-credentials.state"),
+      () => sentinel,
+    );
 
     expect(record, "a second graph built its own credential-store state").not.toBe(sentinel);
 
@@ -124,7 +126,10 @@ describe("the Fold layer across the plugin loader's second graph", () => {
 
   it("holds the endpoint migration guard and its report in one record", () => {
     const sentinel = { migrationPromise: null, latestReport: null, sentinel: true };
-    const record = resolveGlobalSingleton(Symbol.for("player-one.knowledge.fold-endpoint-credentials.state"), () => sentinel);
+    const record = resolveGlobalSingleton(
+      Symbol.for("player-one.knowledge.fold-endpoint-credentials.state"),
+      () => sentinel,
+    );
 
     expect(record, "a second graph built its own endpoint-migration state").not.toBe(sentinel);
   });

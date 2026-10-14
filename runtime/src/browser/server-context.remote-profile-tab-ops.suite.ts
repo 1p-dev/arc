@@ -29,9 +29,9 @@ afterEach(() => {
 
 describe("browser server-context remote profile tab operations", () => {
   it("uses profile-level attachOnly when global attachOnly is false", async () => {
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     state.resolved.attachOnly = false;
-    state.resolved.profiles.openclaw = {
+    state.resolved.profiles["player-one"] = {
       cdpPort: 18800,
       attachOnly: true,
       color: "#FF4500",
@@ -41,15 +41,15 @@ describe("browser server-context remote profile tab operations", () => {
     const launchMock = vi.mocked(chromeModule.launchPlayerOneChrome);
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await expect(ctx.forProfile("openclaw").ensureBrowserAvailable()).rejects.toThrow(/attachOnly is enabled/i);
+    await expect(ctx.forProfile("player-one").ensureBrowserAvailable()).rejects.toThrow(/attachOnly is enabled/i);
     expect(reachableMock).toHaveBeenCalled();
     expect(launchMock).not.toHaveBeenCalled();
   });
 
   it("keeps attachOnly websocket failures off the loopback ownership error path", async () => {
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     state.resolved.attachOnly = false;
-    state.resolved.profiles.openclaw = {
+    state.resolved.profiles["player-one"] = {
       cdpPort: 18800,
       attachOnly: true,
       color: "#FF4500",
@@ -60,7 +60,7 @@ describe("browser server-context remote profile tab operations", () => {
     const launchMock = vi.mocked(chromeModule.launchPlayerOneChrome);
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await expect(ctx.forProfile("openclaw").ensureBrowserAvailable()).rejects.toThrow(
+    await expect(ctx.forProfile("player-one").ensureBrowserAvailable()).rejects.toThrow(
       /attachOnly is enabled and CDP websocket/i,
     );
     expect(httpReachableMock).toHaveBeenCalled();
@@ -248,7 +248,7 @@ describe("browser server-context remote profile tab operations", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("does not enforce managed tab cap for remote openclaw profiles", async () => {
+  it("does not enforce managed tab cap for remote CDP profiles", async () => {
     const listPagesViaPlaywright = vi
       .fn()
       .mockResolvedValueOnce([{ targetId: "T1", title: "1", url: "https://1.example", type: "page" }])

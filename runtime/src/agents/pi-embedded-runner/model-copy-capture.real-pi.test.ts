@@ -28,7 +28,6 @@ import { createAgentSession } from "@earendil-works/pi-coding-agent/core/sdk";
 import { SessionManager } from "@earendil-works/pi-coding-agent/core/session-manager";
 import { SettingsManager } from "@earendil-works/pi-coding-agent/core/settings-manager";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_STATE_DIR_ENV } from "../../canon/env-names.js";
 import {
   createModelCopyCapture,
   listModelCopyCaptures,
@@ -141,11 +140,10 @@ const previousEnv: Record<string, string | undefined> = {};
 
 beforeAll(() => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "model-copy-real-pi-"));
-  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR"]) {
     previousEnv[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
   fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 });
 

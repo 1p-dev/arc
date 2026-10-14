@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { shouldBuildBundledCluster } from "./optional-bundled-clusters.mjs";
-import { resolvePluginManifestFilenameIn, resolvePluginManifestPathIn } from "./plugin-manifest-filenames.mjs";
+import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME, resolvePluginManifestPathIn } from "./plugin-manifest-filenames.mjs";
 
 const TOP_LEVEL_PUBLIC_SURFACE_EXTENSIONS = new Set([".ts", ".js", ".mts", ".cts", ".mjs", ".cjs"]);
 
@@ -17,12 +17,12 @@ function readBundledPluginPackageJson(packageJsonPath) {
 }
 
 function collectPluginSourceEntries(packageJson) {
-  let packageEntries = Array.isArray(packageJson?.openclaw?.extensions)
-    ? packageJson.openclaw.extensions.filter((entry) => typeof entry === "string" && entry.trim().length > 0)
+  let packageEntries = Array.isArray(packageJson?.["player-one"]?.extensions)
+    ? packageJson["player-one"].extensions.filter((entry) => typeof entry === "string" && entry.trim().length > 0)
     : [];
   const setupEntry =
-    typeof packageJson?.openclaw?.setupEntry === "string" && packageJson.openclaw.setupEntry.trim().length > 0
-      ? packageJson.openclaw.setupEntry
+    typeof packageJson?.["player-one"]?.setupEntry === "string" && packageJson["player-one"].setupEntry.trim().length > 0
+      ? packageJson["player-one"].setupEntry
       : undefined;
   if (setupEntry) {
     packageEntries = Array.from(new Set([...packageEntries, setupEntry]));
@@ -80,7 +80,6 @@ export function collectBundledPluginBuildEntries(params = {}) {
     }
 
     const pluginDir = path.join(extensionsRoot, dirent.name);
-    // Either spelling of the manifest pair marks a bundled extension.
     const manifestPath = resolvePluginManifestPathIn(pluginDir);
     if (!fs.existsSync(manifestPath)) {
       continue;
@@ -94,7 +93,6 @@ export function collectBundledPluginBuildEntries(params = {}) {
 
     entries.push({
       id: dirent.name,
-      manifestFilename: resolvePluginManifestFilenameIn(pluginDir),
       hasPackageJson: packageJson !== null,
       packageJson,
       sourceEntries: Array.from(
@@ -122,8 +120,8 @@ export function listBundledPluginPackArtifacts(params = {}) {
   const entries = collectBundledPluginBuildEntries(params);
   const artifacts = new Set();
 
-  for (const { id, manifestFilename, hasPackageJson, sourceEntries } of entries) {
-    artifacts.add(`dist/extensions/${id}/${manifestFilename}`);
+  for (const { id, hasPackageJson, sourceEntries } of entries) {
+    artifacts.add(`dist/extensions/${id}/${PLAYER_ONE_PLUGIN_MANIFEST_FILENAME}`);
     if (hasPackageJson) {
       artifacts.add(`dist/extensions/${id}/package.json`);
     }

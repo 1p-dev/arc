@@ -3,7 +3,7 @@ kind: ConfigMap
 metadata:
   name: player-one-config
   labels:
-    app: openclaw
+    app: player-one
 data:
   1p.json: |
     {

@@ -73,7 +73,7 @@ function makeMoonshotConfig(home: string, storePath: string) {
     agents: {
       defaults: {
         model: { primary: TEST_MODEL_REF },
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
         models: {
           [TEST_MODEL_REF]: {},
           [`moonshot/${KIMI}`]: {},
@@ -174,7 +174,7 @@ describe("directive behavior", () => {
             agents: {
               defaults: {
                 model: { primary: primary.ref },
-                workspace: path.join(home, "openclaw"),
+                workspace: path.join(home, "player-one"),
                 models: {
                   [primary.ref]: {},
                   [base.ref]: {},
@@ -215,7 +215,7 @@ describe("directive behavior", () => {
             agents: {
               defaults: {
                 model: { primary: primary.ref },
-                workspace: path.join(home, "openclaw"),
+                workspace: path.join(home, "player-one"),
                 models: {
                   [primary.ref]: {},
                   [base.ref]: {},
@@ -275,7 +275,7 @@ describe("directive behavior", () => {
           agents: {
             defaults: {
               model: { primary: TEST_MODEL_REF },
-              workspace: path.join(home, "openclaw"),
+              workspace: path.join(home, "player-one"),
               models: {
                 [TEST_MODEL_REF]: {},
                 [`moonshot/${KIMI}`]: { alias: "Kimi" },

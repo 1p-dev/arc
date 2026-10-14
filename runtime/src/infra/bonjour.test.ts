@@ -417,9 +417,9 @@ describe("gateway bonjour advertiser", () => {
     });
 
     const [gatewayCall] = createService.mock.calls as Array<[ServiceCall]>;
-    expect(gatewayCall?.[0]?.name).toBe("openclaw (Player One)");
+    expect(gatewayCall?.[0]?.name).toBe("player-one (Player One)");
     expect(gatewayCall?.[0]?.domain).toBe("local");
-    expect(gatewayCall?.[0]?.hostname).toBe("openclaw");
+    expect(gatewayCall?.[0]?.hostname).toBe("player-one");
     expect((gatewayCall?.[0]?.txt as Record<string, string>)?.lanHost).toBe("player-one.local");
 
     await started.stop();

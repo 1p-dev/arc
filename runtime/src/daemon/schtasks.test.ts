@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import {
   buildTaskScript,
   deriveScheduledTaskRuntimeStatus,
@@ -13,23 +12,6 @@ import {
 
 describe("scheduled task service environment", () => {
   it("never persists raw vault key material", () => {
-    const script = buildTaskScript({
-      description: "Player One Gateway",
-      programArguments: ["1p", "gateway"],
-      environment: {
-        // The legacy spelling, composed from the canon: written out as a
-        // literal it degenerates into a duplicate of the case below under a
-        // mechanical flip, and the legacy coverage vanishes while both cases
-        // still pass (r2-envs, 2026-09-03).
-        [requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY").legacy]: "raw-key-material",
-        PLAYER_ONE_VAULT_KEY_FILE: "C:\\ProgramData\\PlayerOne\\vault-keyring.json",
-      },
-    });
-    expect(script).not.toContain("raw-key-material");
-    expect(script).toContain("PLAYER_ONE_VAULT_KEY_FILE");
-  });
-
-  it("never persists raw vault key material under the PLAYER_ONE spelling either", () => {
     const script = buildTaskScript({
       description: "Player One Gateway",
       programArguments: ["1p", "gateway"],
@@ -46,7 +28,7 @@ describe("scheduled task service environment", () => {
 describe("schtasks runtime parsing", () => {
   it.each(["Ready", "Running"])("parses %s status", (status) => {
     const output = [
-      "TaskName: \\PlayerOne Gateway",
+      "TaskName: \\Player One Gateway",
       `Status: ${status}`,
       "Last Run Time: 1/8/2026 1:23:45 AM",
       "Last Run Result: 0x0",
@@ -60,7 +42,7 @@ describe("schtasks runtime parsing", () => {
 
   it("parses 'Last Result' key variant (without 'Run') (#47726)", () => {
     const output = [
-      "TaskName: \\PlayerOne Gateway",
+      "TaskName: \\Player One Gateway",
       "Status: Running",
       "Last Run Time: 2026/3/16 8:34:15",
       "Last Result: 267009",
@@ -167,16 +149,16 @@ describe("resolveTaskScriptPath", () => {
     {
       name: "uses profile-specific path when PLAYER_ONE_PROFILE is set to a custom value",
       env: { USERPROFILE: "C:\\Users\\test", PLAYER_ONE_PROFILE: "jbphoenix" },
-      expected: path.join("C:\\Users\\test", ".player-one-jbphoenix", "gateway.cmd"),
+      expected: path.join("C:\\Users\\test", ".1p-jbphoenix", "gateway.cmd"),
     },
     {
       name: "prefers PLAYER_ONE_STATE_DIR over profile-derived defaults",
       env: {
         USERPROFILE: "C:\\Users\\test",
         PLAYER_ONE_PROFILE: "rescue",
-        PLAYER_ONE_STATE_DIR: "C:\\State\\openclaw",
+        PLAYER_ONE_STATE_DIR: "C:\\State\\player-one",
       },
-      expected: path.join("C:\\State\\openclaw", "gateway.cmd"),
+      expected: path.join("C:\\State\\player-one", "gateway.cmd"),
     },
     {
       name: "falls back to HOME when USERPROFILE is not set",
@@ -251,7 +233,7 @@ describe("readScheduledTaskCommand", () => {
         scriptLines: [
           "@echo off",
           "rem Player One Gateway",
-          "cd /d C:\\Projects\\openclaw",
+          "cd /d C:\\Projects\\player-one",
           "set NODE_ENV=production",
           "set PLAYER_ONE_PORT=18789",
           "node gateway.js --verbose",
@@ -261,7 +243,7 @@ describe("readScheduledTaskCommand", () => {
         const result = await readScheduledTaskCommand(env);
         expect(result).toEqual({
           programArguments: ["node", "gateway.js", "--verbose"],
-          workingDirectory: "C:\\Projects\\openclaw",
+          workingDirectory: "C:\\Projects\\player-one",
           environment: {
             NODE_ENV: "production",
             PLAYER_ONE_PORT: "18789",
@@ -277,7 +259,7 @@ describe("readScheduledTaskCommand", () => {
       {
         scriptLines: [
           "@echo off",
-          '"C:\\Program Files\\nodejs\\node.exe" C:\\Users\\test\\AppData\\Roaming\\npm\\node_modules\\openclaw\\dist\\index.js gateway --port 18789',
+          '"C:\\Program Files\\nodejs\\node.exe" C:\\Users\\test\\AppData\\Roaming\\npm\\node_modules\\player-one\\dist\\index.js gateway --port 18789',
         ],
       },
       async (env) => {
@@ -285,7 +267,7 @@ describe("readScheduledTaskCommand", () => {
         expect(result).toEqual({
           programArguments: [
             "C:\\Program Files\\nodejs\\node.exe",
-            "C:\\Users\\test\\AppData\\Roaming\\npm\\node_modules\\openclaw\\dist\\index.js",
+            "C:\\Users\\test\\AppData\\Roaming\\npm\\node_modules\\player-one\\dist\\index.js",
             "gateway",
             "--port",
             "18789",

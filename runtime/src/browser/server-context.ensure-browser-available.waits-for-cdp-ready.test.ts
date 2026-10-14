@@ -46,9 +46,9 @@ function makeBrowserState(): BrowserServerState {
       noSandbox: false,
       attachOnly: false,
       ssrfPolicy: { allowPrivateNetwork: true },
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
       },
     },
     profiles: new Map(),
@@ -81,7 +81,7 @@ function setupEnsureBrowserAvailableHarness() {
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
-  const profile = ctx.forProfile("openclaw");
+  const profile = ctx.forProfile("player-one");
 
   return {
     launchPlayerOneChrome,
@@ -130,8 +130,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
     );
     // Two requests build two profile contexts, exactly as two tool calls do.
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const first = ctx.forProfile("openclaw").ensureBrowserAvailable();
-    const second = ctx.forProfile("openclaw").ensureBrowserAvailable();
+    const first = ctx.forProfile("player-one").ensureBrowserAvailable();
+    const second = ctx.forProfile("player-one").ensureBrowserAvailable();
     for (let i = 0; i < 50; i += 1) {
       await Promise.resolve();
     }
@@ -150,7 +150,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     await Promise.all([first, second]);
 
     expect(launchPlayerOneChrome).toHaveBeenCalledTimes(1);
-    expect(state.profiles.get("openclaw")?.running?.pid).toBe(700);
+    expect(state.profiles.get("player-one")?.running?.pid).toBe(700);
   });
 
   it("stops launched chrome when CDP readiness never arrives", async () => {
@@ -196,10 +196,10 @@ describe("browser server-context ensureBrowserAvailable", () => {
 
   it("never replaces an unreachable visible browser with the configured headless browser", async () => {
     const { launchPlayerOneChrome, profile } = setupEnsureBrowserAvailableHarness();
-    registerVisualBrowserBackend("openclaw", visualBackend);
+    registerVisualBrowserBackend("player-one", visualBackend);
 
     const rejected = expect(profile.ensureBrowserAvailable()).rejects.toThrow(
-      'Visible browser for profile "openclaw" is not reachable',
+      'Visible browser for profile "player-one" is not reachable',
     );
     await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
 
@@ -212,12 +212,12 @@ describe("browser server-context ensureBrowserAvailable", () => {
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
-    registerVisualBrowserBackend("openclaw", visualBackend);
+    registerVisualBrowserBackend("player-one", visualBackend);
     vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
     isChromeCdpReady.mockResolvedValue(false);
 
     const rejected = expect(profile.ensureBrowserAvailable()).rejects.toThrow(
-      'Visible browser for profile "openclaw" is not reachable',
+      'Visible browser for profile "player-one" is not reachable',
     );
     await vi.advanceTimersByTimeAsync(PROFILE_ATTACH_RETRY_TIMEOUT_MS);
 
@@ -231,7 +231,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
-    registerVisualBrowserBackend("openclaw", visualBackend);
+    registerVisualBrowserBackend("player-one", visualBackend);
 
     await expect(profile.stopRunningBrowser()).resolves.toEqual({ stopped: true });
 
@@ -243,7 +243,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     isChromeCdpReady.mockResolvedValue(true);
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
-    const runtime = state.profiles.get("openclaw");
+    const runtime = state.profiles.get("player-one");
     runtime!.reconcile = {
       previousProfile: runtime!.profile,
       reason: "profile invariants changed: headless",
@@ -269,7 +269,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     mockLaunchedChrome(launchPlayerOneChrome, 123);
     await profile.ensureBrowserAvailable();
 
-    const runtime = state.profiles.get("openclaw");
+    const runtime = state.profiles.get("player-one");
     expect(runtime?.running?.pid).toBe(123);
     runtime!.reconcile = {
       previousProfile: runtime!.profile,
@@ -303,7 +303,7 @@ describe("browser server-context ensureBrowserAvailable", () => {
     await Promise.resolve();
 
     expect(stopPlayerOneChrome).toHaveBeenCalledWith(running);
-    expect(state.profiles.get("openclaw")?.running).toBe(running);
+    expect(state.profiles.get("player-one")?.running).toBe(running);
   });
 
   it("reuses a pre-existing loopback browser after an initial short probe miss", async () => {
@@ -352,8 +352,8 @@ describe("browser server-context ensureBrowserAvailable", () => {
     expect(stopUntrackedPlayerOneChrome).toHaveBeenCalledWith(
       expect.objectContaining({ ssrfPolicy: { allowPrivateNetwork: true } }),
       expect.objectContaining({
-        name: "openclaw",
-        driver: "openclaw",
+        name: "player-one",
+        driver: "player-one",
         attachOnly: false,
         cdpIsLoopback: true,
       }),

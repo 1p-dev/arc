@@ -31,7 +31,7 @@ const vaultTokenConfig = {
     mode: "local",
     bind: "loopback",
     port: 18789,
-    auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-token-item" } },
+    auth: { mode: "token", token: { source: "vault", provider: "player-one", id: "gateway-token-item" } },
   },
 } as unknown as PlayerOneConfig;
 
@@ -43,7 +43,7 @@ describe("the exec-approval client's gateway credential", () => {
     // Inside the gateway process, as the systemd unit runs it.
     vi.stubEnv("PLAYER_ONE_SERVICE_KIND", "gateway");
     vi.stubEnv("PLAYER_ONE_GATEWAY_TOKEN", "env-token-from-the-unit");
-    for (const name of ["PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_PORT"]) {
+    for (const name of ["PLAYER_ONE_GATEWAY_LISTEN_URL", "PLAYER_ONE_GATEWAY_PORT"]) {
       vi.stubEnv(name, "");
     }
     ownership = claimGatewayProcessOwnership();

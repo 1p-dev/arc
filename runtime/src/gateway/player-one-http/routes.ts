@@ -547,7 +547,7 @@ export function createAgentAvatarHttpHandler(deps: { stateDir: string; logger: {
 
       if (!workspaceDir) {
         // HOME-relative on purpose: agent workspaces live under
-        // $HOME/.openclaw/workspaces even when EASY_STATE_DIR points
+        // $HOME/.1p/workspaces even when PLAYER_ONE_STATE_DIR points
         // elsewhere (k8s /data/state) — the provisioner writes avatar.webp
         // there (agent-provision copyAvatarToWorkspace) and the runtime
         // resolves workspaces from HOME, never the state dir. Joining

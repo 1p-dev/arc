@@ -111,7 +111,7 @@ describe("operator engagement index", () => {
     writeSession([
       {
         type: "custom",
-        customType: "openclaw:prompt-error",
+        customType: "player-one:prompt-error",
         timestamp: abortTs,
         data: { error: "aborted", abortReason: "unknown" },
       },
@@ -129,7 +129,7 @@ describe("operator engagement index", () => {
     writeSession([
       {
         type: "custom",
-        customType: "openclaw:prompt-error",
+        customType: "player-one:prompt-error",
         timestamp: abortTs,
         data: { error: "aborted", abortReason: "user_stop" },
       },
@@ -144,7 +144,7 @@ describe("operator engagement index", () => {
     writeSession([
       {
         type: "custom",
-        customType: "openclaw:prompt-error",
+        customType: "player-one:prompt-error",
         timestamp: abortTs,
         data: { error: "aborted", abortReason: "stop_command" },
       },
@@ -160,7 +160,7 @@ describe("operator engagement index", () => {
     writeSession([
       {
         type: "custom",
-        customType: "openclaw:prompt-error",
+        customType: "player-one:prompt-error",
         timestamp: abortTs,
         data: { error: "aborted" },
       },
@@ -175,7 +175,7 @@ describe("operator engagement index", () => {
     writeSession([
       {
         type: "custom",
-        customType: "openclaw:prompt-error",
+        customType: "player-one:prompt-error",
         timestamp: "2026-06-09T17:01:00.000Z",
         data: { error: "aborted" },
       },

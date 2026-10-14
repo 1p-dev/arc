@@ -1,7 +1,7 @@
 // An unanchored directory rule in .gitignore reaches the whole package.
 //
-// `Core/` sat in the Apple/Swift block of runtime/.gitignore, inherited whole
-// when the OpenClaw fork was de-submoduled. Unanchored it matched a `core/`
+// `Core/` sat in the Apple/Swift block of runtime/.gitignore, inherited with the
+// rest of that file. Unanchored it matched a `core/`
 // directory ANYWHERE under runtime -- and case-insensitively on any checkout
 // with core.ignorecase set, which is every Windows and WSL one. Chunk 15 lost a
 // whole new `src/jobs/core/` to it: git ignored the directory, and the commit

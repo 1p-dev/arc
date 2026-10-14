@@ -97,7 +97,7 @@ describe("vault state across plugin loader module graphs", () => {
         principalId: "provider:test",
         consumer: "provider:test",
         purpose: "plugin graph read-back",
-      })({ source: "vault", provider: "easy", id: item.id }),
+      })({ source: "vault", provider: "player-one", id: item.id }),
     ).rejects.toThrow();
 
     await coreService.grantItem(MANAGEMENT, {
@@ -112,7 +112,7 @@ describe("vault state across plugin loader module graphs", () => {
         principalId: "provider:test",
         consumer: "provider:test",
         purpose: "plugin graph read-back",
-      })({ source: "vault", provider: "easy", id: item.id }),
+      })({ source: "vault", provider: "player-one", id: item.id }),
     ).resolves.toBe("shared-material");
   });
 

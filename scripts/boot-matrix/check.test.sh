@@ -42,29 +42,18 @@ const INODE = "12345";
 const CONFIG = "/home/node/.1p/1p.json";
 const BYTES = "sha256:aaaa";
 const configText = JSON.stringify({ gateway: { mode: "local" }, plugins: { load: { paths: [] }, entries: {}, allow: [] } }, null, 2);
-const spellings = [
-  "/home/node/.1p/1p.json",
-  "/home/node/.1p/1p.json",
-  "/home/node/.1p/1p.json",
-  "/home/node/.1p/1p.json",
-];
 const entries = {
-  "/home/node/.1p": { path: "/home/node/.1p", kind: "symlink", linkTarget: ".1p", linkTargetIsRelative: true, inode: "999" },
   "/home/node/.1p": { path: "/home/node/.1p", kind: "dir", inode: "999" },
-  "/home/node/.1p/1p.json": { path: "/home/node/.1p/1p.json", kind: "symlink", linkTarget: "1p.json", linkTargetIsRelative: true, inode: INODE },
+  [CONFIG]: { path: CONFIG, kind: "file", inode: INODE },
 };
-for (const target of spellings) {
-  entries[target] = Object.assign({ path: target, kind: "file", inode: INODE }, entries[target] ?? {});
-}
 const probe = {
   home: "/home/node",
   resolvedStateDir: "/home/node/.1p",
   entries,
-  configBytes: { [CONFIG]: BYTES, "/home/node/.1p/1p.json": BYTES },
-  configText: { [CONFIG]: configText, "/home/node/.1p/1p.json": configText },
+  configBytes: { [CONFIG]: BYTES },
+  configText: { [CONFIG]: configText },
 };
 const before = JSON.parse(JSON.stringify(probe));
-before.resolvedStateDir = "/home/node/.1p";
 const snapshot = { "/home/node": { ".1p": "dir", ".1p/1p.json": "sha256:aaaa" } };
 fs.writeFileSync(`${dir}/probe-before.json`, JSON.stringify(before, null, 2));
 fs.writeFileSync(`${dir}/snapshot-before.json`, JSON.stringify(snapshot, null, 2));
@@ -88,8 +77,8 @@ run_check() {
 }
 
 # A complete, passing `tenant-fresh` evidence set: a brand-new k8s tenant whose
-# pre-flight seeded the Player One-named config into the env-pinned state dir, with
-# the chart's mountpoint left exactly as the chart named it.
+# pre-flight seeded the config into the env-pinned state dir, with the chart's
+# mountpoint left as the chart mounted it.
 seed_tenant_fresh() {
   local dir="$1"
   rm -rf "$dir"
@@ -110,11 +99,9 @@ const probe = {
   entries: {
     "/data/state": { path: "/data/state", kind: "dir", inode: "10" },
     "/data/state/1p.json": { path: CONFIG, kind: "file", inode: "11" },
-    "/data/state/1p.json": { path: "/data/state/1p.json", kind: "absent" },
     "/home/node/.1p": { path: "/home/node/.1p", kind: "dir", inode: "12" },
-    "/home/node/.1p": { path: "/home/node/.1p", kind: "absent" },
-    // The chart-owned compatibility path, linked at the live config by the
-    // state-tree merge. The search-indexer env hardcodes it.
+    // The home config path, linked at the live config by the state-tree
+    // merge. The chart hardcodes it in the search-indexer env.
     "/home/node/.1p/1p.json": {
       path: "/home/node/.1p/1p.json",
       kind: "symlink",
@@ -172,71 +159,50 @@ fs.writeFileSync(f,JSON.stringify(p,null,2));
 ' "$TMP/drift/baremetal/probe-after-boot3.json"
 expect "config bytes drifting on the last boot fails" 1 "$(run_check "$TMP/drift")"
 
-seed "$TMP/absolute"
+seed "$TMP/resolver"
 node -e '
 const fs=require("node:fs");const f=process.argv[1];
 const p=JSON.parse(fs.readFileSync(f,"utf8"));
-p.entries["/home/node/.1p"].linkTarget="/home/node/.1p";
-p.entries["/home/node/.1p"].linkTargetIsRelative=false;
+p.resolvedStateDir="/home/node/.other";
 fs.writeFileSync(f,JSON.stringify(p,null,2));
-' "$TMP/absolute/baremetal/probe-after-boot1.json"
-expect "an absolute alias link target fails" 1 "$(run_check "$TMP/absolute")"
-
-seed "$TMP/inode"
-node -e '
-const fs=require("node:fs");const f=process.argv[1];
-const p=JSON.parse(fs.readFileSync(f,"utf8"));
-p.entries["/home/node/.1p/1p.json"].inode="777";
-fs.writeFileSync(f,JSON.stringify(p,null,2));
-' "$TMP/inode/baremetal/probe-after-boot1.json"
-expect "a spelling resolving to a different inode fails" 1 "$(run_check "$TMP/inode")"
+' "$TMP/resolver/baremetal/probe-after-boot1.json"
+expect "a resolver answering another state dir fails" 1 "$(run_check "$TMP/resolver")"
 
 seed "$TMP/writer"
 printf 'Config overwrite: /home/node/.1p/1p.json (writer=some-new-writer, sha256 a -> b, backup=x)\n' \
   >> "$TMP/writer/baremetal/boot3.log"
 expect "an unknown writer on the last boot fails" 1 "$(run_check "$TMP/writer")"
 
-# 4. The fresh-tenant criterion, with its own control. This is the row that
-#    would have caught the hardcoded seed name: a tenant born on the legacy
-#    config name must FAIL, and the passing set proves the checker is not
-#    failing for its own reasons.
+# 4. The fresh-tenant criteria, with their own control.
 seed_tenant_fresh "$TMP/tenantfresh"
 expect "a fresh tenant born on the Player One name passes" 0 "$(run_check "$TMP/tenantfresh" tenant-fresh)"
 
-seed_tenant_fresh "$TMP/tenantlegacy"
+seed_tenant_fresh "$TMP/tenantnoconfig"
 node -e '
 const fs=require("node:fs");
 for (const n of [1,2,3]) {
   const f=`${process.argv[1]}/tenant-fresh/probe-after-boot${n}.json`;
   const p=JSON.parse(fs.readFileSync(f,"utf8"));
-  const text=p.configText["/data/state/1p.json"];
-  const bytes=p.configBytes["/data/state/1p.json"];
   p.entries["/data/state/1p.json"]={path:"/data/state/1p.json",kind:"absent"};
-  p.entries["/data/state/1p.json"]={path:"/data/state/1p.json",kind:"file",inode:"11"};
-  p.configText={"/data/state/1p.json":text};
-  p.configBytes={"/data/state/1p.json":bytes};
+  p.configText={};
+  p.configBytes={};
   fs.writeFileSync(f,JSON.stringify(p,null,2));
 }
-const s=`${process.argv[1]}/tenant-fresh/snapshot-after-boot3.json`;
-const snap=JSON.parse(fs.readFileSync(s,"utf8"));
-snap["/data/state"]={"1p.json":"sha256:cccc"};
-fs.writeFileSync(s,JSON.stringify(snap,null,2));
-' "$TMP/tenantlegacy"
-expect "a fresh tenant born on the legacy config name fails" 1 "$(run_check "$TMP/tenantlegacy" tenant-fresh)"
+' "$TMP/tenantnoconfig"
+expect "a fresh tenant with no config in the state dir fails" 1 "$(run_check "$TMP/tenantnoconfig" tenant-fresh)"
 
-seed_tenant_fresh "$TMP/tenantalias"
+seed_tenant_fresh "$TMP/tenantmount"
 node -e '
 const fs=require("node:fs");const f=process.argv[1];
 const p=JSON.parse(fs.readFileSync(f,"utf8"));
-p.entries["/home/node/.1p"]={path:"/home/node/.1p",kind:"symlink",linkTarget:".1p",linkTargetIsRelative:true,inode:"12"};
+p.entries["/home/node/.1p"]={path:"/home/node/.1p",kind:"symlink",linkTarget:"/data/state",linkTargetIsRelative:false,inode:"10"};
 fs.writeFileSync(f,JSON.stringify(p,null,2));
-' "$TMP/tenantalias/tenant-fresh/probe-after-boot1.json"
-expect "an alias link created beside a chart mountpoint fails" 1 "$(run_check "$TMP/tenantalias" tenant-fresh)"
+' "$TMP/tenantmount/tenant-fresh/probe-after-boot1.json"
+expect "a chart mountpoint replaced by a link fails" 1 "$(run_check "$TMP/tenantmount" tenant-fresh)"
 
-# The compatibility link is excused from the stray scan only while it IS a link
-# onto the Player One config. A REAL file at that path is a tenant born on the legacy
-# name in the home tree, and a MISSING one breaks the chart's hardcoded
-# search-indexer path. Both must fail, or the exception becomes a hole.
+# The home config path must be a link onto the live config. A REAL file there
+# is a second config that drifts, and a MISSING one breaks the chart's
+# hardcoded search-indexer path. Both must fail.
 seed_tenant_fresh "$TMP/tenantrealfile"
 node -e '
 const fs=require("node:fs");const d=process.argv[1]+"/tenant-fresh";
@@ -251,7 +217,7 @@ const snap=JSON.parse(fs.readFileSync(s,"utf8"));
 snap["/home/node/.1p"]["1p.json"]="sha256:dddd";
 fs.writeFileSync(s,JSON.stringify(snap,null,2));
 ' "$TMP/tenantrealfile"
-expect "a real legacy config file at the compatibility path fails" 1 "$(run_check "$TMP/tenantrealfile" tenant-fresh)"
+expect "a real config file at the home config path fails" 1 "$(run_check "$TMP/tenantrealfile" tenant-fresh)"
 
 seed_tenant_fresh "$TMP/tenantnolink"
 node -e '
@@ -267,7 +233,7 @@ const snap=JSON.parse(fs.readFileSync(s,"utf8"));
 delete snap["/home/node/.1p"]["1p.json"];
 fs.writeFileSync(s,JSON.stringify(snap,null,2));
 ' "$TMP/tenantnolink"
-expect "a missing compatibility link fails" 1 "$(run_check "$TMP/tenantnolink" tenant-fresh)"
+expect "a missing home config link fails" 1 "$(run_check "$TMP/tenantnolink" tenant-fresh)"
 
 printf '\n%s passed, %s failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

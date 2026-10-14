@@ -36,7 +36,7 @@ import { listTools } from "./catalog.js";
  */
 
 function measure() {
-  const mirror = listTools().filter((entry) => entry.source === "openclaw");
+  const mirror = listTools().filter((entry) => entry.source === "player-one");
   const core = listCoreToolSections().flatMap((section) => section.tools);
   const coreIds = new Set(core.map((tool) => tool.id));
   const mirrorByCanonicalName = new Map(mirror.map((entry) => [normalizeToolName(entry.name), entry]));

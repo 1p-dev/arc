@@ -103,8 +103,8 @@ const CASES: Array<{ name: string; mounts: DiskMountSample[]; attribution: DiskU
   },
   {
     name: "Windows separators and trailing slashes",
-    mounts: [mount("C:\\easy\\state\\", "state", 100, 50)],
-    attribution: [entry("sessions", "C:\\easy\\state\\agents", 10)],
+    mounts: [mount("C:\\player-one\\state\\", "state", 100, 50)],
+    attribution: [entry("sessions", "C:\\player-one\\state\\agents", 10)],
   },
   {
     name: "no attribution yet",

@@ -1,11 +1,10 @@
 import { useEffect, useState } from "react";
 
 /*
- * PlayerOneSwoosh -- the brand mark where the old swoosh used to sit: the Player One
- * app icon (a navy rounded square, a white "1P" and three bars), inline so the
- * three bars can draw in on the new-chat hero. The component keeps its old name
- * until the rename's identifier phase; the artwork is the same as
- * ui/public/icon.svg and the mark in lib/player-one-mark.ts.
+ * PlayerOneSwoosh -- the brand mark: the Player One app icon (a navy rounded
+ * square, a white "1P" and three bars), inline so the three bars can draw in on
+ * the new-chat hero. The artwork is the same as ui/public/icon.svg and the mark
+ * in lib/player-one-mark.ts.
  */
 
 /** The three bars' top edges, in the icon's 512 x 512 box. */

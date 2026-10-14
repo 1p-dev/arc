@@ -272,7 +272,7 @@ async function expectApiKeyProfile(params: {
     expect(profile.provider).toBe(params.provider);
     // Never inline plaintext, always a native Player One VaultRef.
     expect(profile.key).toBeUndefined();
-    expect(profile.keyRef).toMatchObject({ source: "vault", provider: "easy" });
+    expect(profile.keyRef).toMatchObject({ source: "vault", provider: "player-one" });
     expect(
       await resolveStoredSecret({
         value: profile.key,

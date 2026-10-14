@@ -255,7 +255,7 @@ describe("restoreRedactedValues", () => {
   // mirror the redaction: a ref-shaped node carrying the sentinel gets its id
   // back from the original at the same path, whatever the parent is called.
   describe("secret references (issue #441)", () => {
-    const ref = (id: string) => ({ source: "vault", provider: "easy", id });
+    const ref = (id: string) => ({ source: "vault", provider: "player-one", id });
     const hints: ConfigUiHints = {
       "channels.telegram.accounts.*.botToken": { sensitive: true },
       "channels.slack.botToken": { sensitive: true },

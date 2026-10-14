@@ -29,7 +29,7 @@ const tunnelState = voiceTunnelSlot();
  * plugin's HTTP handler.
  */
 export function resolveVoiceTunnelGatewayToken(): string | undefined {
-  const fromEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() || process.env.CLAWDBOT_GATEWAY_TOKEN?.trim();
+  const fromEnv = process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim();
   if (fromEnv) {
     return fromEnv;
   }

@@ -40,7 +40,7 @@ vi.mock("@/contexts/ProjectContext", () => ({
   }),
 }));
 
-const VAULT_REF = { source: "vault", provider: "easy", id: "captured-item" };
+const VAULT_REF = { source: "vault", provider: "player-one", id: "captured-item" };
 
 vi.mock("@/gateway/vaultApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/gateway/vaultApi")>()),

@@ -15,8 +15,8 @@ import { DEFAULT_AGENT_ID } from "../routing/session-key.js";
 
 const BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION = 26;
 const MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION = BROWSER_PROFILE_BINDINGS_SCHEMA_VERSION + 1;
-const PLAYER_ONE_BROWSER_PROFILE_RENAME_SCHEMA_VERSION = MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
-const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = PLAYER_ONE_BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
+const BROWSER_PROFILE_RENAME_SCHEMA_VERSION = MEMORY_SPACE_BASELINE_MAINTENANCE_SCHEMA_VERSION + 1;
+const SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION = BROWSER_PROFILE_RENAME_SCHEMA_VERSION + 1;
 const SESSION_ARCHIVED_SCHEMA_VERSION = SESSION_EXTERNAL_USER_AT_SCHEMA_VERSION + 1;
 const UI_PREFERENCES_SCHEMA_VERSION = SESSION_ARCHIVED_SCHEMA_VERSION + 1;
 const SESSION_LOCATOR_SCHEMA_VERSION = UI_PREFERENCES_SCHEMA_VERSION + 1;
@@ -2633,29 +2633,6 @@ export function migratePlayerOneDb(db: DatabaseSync): void {
   }
   db.exec("BEGIN IMMEDIATE");
   try {
-    // Re-read after taking the write lock so two rolling processes cannot
-    // both apply a one-time reset around an intervening operator edit.
-    const lockedVersionRow = db.prepare("SELECT value FROM player_one_meta WHERE key = 'schema_version'").get() as
-      | { value: string }
-      | undefined;
-    const lockedSchemaVersion = Number(lockedVersionRow?.value ?? 0);
-    if (!Number.isFinite(lockedSchemaVersion) || lockedSchemaVersion < PLAYER_ONE_BROWSER_PROFILE_RENAME_SCHEMA_VERSION) {
-      db.exec(`
-        DELETE FROM project_browser_profiles
-         WHERE lower(trim(profile_name)) = 'easy'
-           AND EXISTS (
-             SELECT 1
-               FROM project_browser_profiles AS legacy
-              WHERE legacy.project_id = project_browser_profiles.project_id
-                AND lower(trim(legacy.profile_name)) = 'openclaw'
-           );
-      `);
-      db.prepare(
-        `UPDATE project_browser_profiles
-            SET profile_name = 'easy', updated_at = ?
-          WHERE lower(trim(profile_name)) = 'openclaw'`,
-      ).run(now);
-    }
     db.prepare(
       `INSERT INTO player_one_meta (key, value) VALUES ('schema_version', ?)
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,

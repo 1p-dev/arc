@@ -472,7 +472,7 @@ export function resolveOpenAiRequestExecutionContext(params: {
   const legacyProxyModel = params.requestedModel ? isProxyModel(params.requestedModel) : false;
   // #562: one derivation, shared with /v1/responses. The bare slash split this
   // replaces also mis-read `player-one/beta`, which names an AGENT, as provider
-  // "openclaw" model "beta".
+  // "player-one" model "beta".
   const qualified = legacyProxyModel ? undefined : resolveQualifiedModelOverride(params.requestedModel);
   const qualifiedProvider = qualified?.provider;
   const qualifiedModel = qualified?.model;

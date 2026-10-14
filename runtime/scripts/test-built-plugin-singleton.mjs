@@ -81,7 +81,7 @@ fs.writeFileSync(
     {
       name: "@1p-dev/build-smoke-plugin",
       type: "module",
-      openclaw: {
+      "player-one": {
         extensions: ["./index.js"],
       },
     },

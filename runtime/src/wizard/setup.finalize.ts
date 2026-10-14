@@ -217,12 +217,6 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       await healthCommand({ json: false, timeoutMs: 10_000 }, runtime);
     } catch (err) {
       runtime.error(formatHealthCheckFailure(err));
-      await prompter.note(
-        ["Docs:", "https://docs.openclaw.ai/gateway/health", "https://docs.openclaw.ai/gateway/troubleshooting"].join(
-          "\n",
-        ),
-        "Health check help",
-      );
     }
   }
 
@@ -288,7 +282,6 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
       settings.authMode === "token" && settings.gatewayToken ? `Web UI (with token): ${authedUrl}` : undefined,
       `Gateway WS: ${links.wsUrl}`,
       gatewayStatusLine,
-      "Docs: https://docs.openclaw.ai/web/control-ui",
     ]
       .filter(Boolean)
       .join("\n"),
@@ -384,13 +377,10 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
     await prompter.note("Skipping Control UI/TUI prompts.", "Control UI");
   }
 
-  await prompter.note(
-    ["Back up your agent workspace.", "Docs: https://docs.openclaw.ai/concepts/agent-workspace"].join("\n"),
-    "Workspace backup",
-  );
+  await prompter.note("Back up your agent workspace.", "Workspace backup");
 
   await prompter.note(
-    "Running agents on your computer is risky — harden your setup: https://docs.openclaw.ai/security",
+    `Running agents on your computer is risky — harden your setup: ${formatCliCommand("1p security audit --deep")}`,
     "Security",
   );
 
@@ -455,8 +445,6 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
           `Web search provider ${label} is selected but unavailable under the current plugin policy.`,
           "web_search will not work until the provider is re-enabled or a different provider is selected.",
           `  ${formatCliCommand("1p configure --section web")}`,
-          "",
-          "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
         "Web search",
       );
@@ -467,7 +455,6 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
           "",
           `Provider: ${label}`,
           ...(keySource ? [keySource] : []),
-          "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
         "Web search",
       );
@@ -478,8 +465,7 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
           "web_search will not work until a key is added.",
           `  ${formatCliCommand("1p configure --section web")}`,
           "",
-          `Get your key at: ${entry?.signupUrl ?? "https://docs.openclaw.ai/tools/web"}`,
-          "Docs: https://docs.openclaw.ai/tools/web",
+          ...(entry?.signupUrl ? [`Get your key at: ${entry.signupUrl}`] : []),
         ].join("\n"),
         "Web search",
       );
@@ -488,8 +474,6 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
         [
           `Web search (${label}) is configured but disabled.`,
           `Re-enable: ${formatCliCommand("1p configure --section web")}`,
-          "",
-          "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
         "Web search",
       );
@@ -500,27 +484,17 @@ export async function finalizeSetupWizard(options: FinalizeOnboardingOptions): P
     const { hasExistingKey, hasKeyInEnv } = await import("../commands/onboard-search.js");
     const legacyDetected = configuredSearchProviders.find((e) => hasExistingKey(nextConfig, e.id) || hasKeyInEnv(e));
     if (legacyDetected) {
-      await prompter.note(
-        [
-          `Web search is available via ${legacyDetected.label} (auto-detected).`,
-          "Docs: https://docs.openclaw.ai/tools/web",
-        ].join("\n"),
-        "Web search",
-      );
+      await prompter.note(`Web search is available via ${legacyDetected.label} (auto-detected).`, "Web search");
     } else {
       await prompter.note(
         [
           "Web search was skipped. You can enable it later:",
           `  ${formatCliCommand("1p configure --section web")}`,
-          "",
-          "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
         "Web search",
       );
     }
   }
-
-  await prompter.note('What now: https://openclaw.ai/showcase ("What People Are Building").', "What now");
 
   await prompter.outro(
     controlUiOpened

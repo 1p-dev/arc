@@ -2,8 +2,8 @@
 #
 # The boot rehearsal matrix: prove in Docker that an existing tenant updates
 # to this commit seamlessly, that a fresh install -- a k8s tenant or a
-# home-default box -- is born on the Player One names, and that a migrated bare-metal
-# host keeps working through both spellings.
+# home-default box -- is born on the Player One names, and that a bare-metal
+# host keeps working.
 #
 #   bash scripts/boot-matrix/run.sh
 #
@@ -89,8 +89,7 @@ shape_setup() {
     tenant171)
       # The k8s tenant layout: the PVC home and the chart-pinned state dir are
       # two mounts, and the state dir is env-pinned by the image itself
-      # (ENV PLAYER_ONE_STATE_DIR=/data/state), so the Player One-name step is refused on
-      # BOTH of its independent conditions.
+      # (ENV PLAYER_ONE_STATE_DIR=/data/state).
       MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.1p")
       ENVS=(-e "PLAYER_ONE_CONFIG_DIR=/home/node/.1p")
       ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
@@ -101,8 +100,7 @@ shape_setup() {
       # empty. The container pre-flight seeds the config here before the runtime
       # runs, so this is the shape that proves which NAME a fresh tenant is born
       # with. The state dir is env-pinned by the image and the home is a
-      # mountpoint, so the Player One-name alias step is refused on both of its
-      # independent conditions -- as it is on a real tenant.
+      # mountpoint, as on a real tenant.
       MOUNTS=(-v "$fx/state:/data/state" -v "$fx/home:/home/node/.1p")
       ENVS=(-e "PLAYER_ONE_CONFIG_DIR=/home/node/.1p")
       ENTRY=()  # the shipped CMD: sh /app/deploy/start.sh
@@ -117,10 +115,10 @@ shape_setup() {
       # fresh-install default.
       MOUNTS=(-v "$fx/home:/home/node")
       ENVS=(
-        -e "PLAYER_ONE_STATE_DIR=" -e "PLAYER_ONE_STATE_DIR="
-        -e "PLAYER_ONE_CONFIG_DIR=" -e "PLAYER_ONE_CONFIG_DIR="
-        -e "PLAYER_ONE_CONFIG_PATH=" -e "PLAYER_ONE_CONFIG_PATH="
-        -e "PLAYER_ONE_HOME=" -e "PLAYER_ONE_HOME="
+        -e "PLAYER_ONE_STATE_DIR="
+        -e "PLAYER_ONE_CONFIG_DIR="
+        -e "PLAYER_ONE_CONFIG_PATH="
+        -e "PLAYER_ONE_HOME="
         -e "NODE_COMPILE_CACHE=/tmp/node-compile-cache"
         -e "PLAYER_ONE_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
       )
@@ -129,16 +127,16 @@ shape_setup() {
       ROOTS=(/home/node)
       ;;
     baremetal)
-      # A migrated bare-metal host: no path env at all, no mountpoint under the
+      # A bare-metal host: no path env at all, no mountpoint under the
       # home, and no bundled-plugin root (a bare-metal box has no /app), so the
       # container shaping does not qualify -- the same fixture condition the
       # shipped unit spec uses for its bare-metal case.
       MOUNTS=(-v "$fx/home:/home/node")
       ENVS=(
-        -e "PLAYER_ONE_STATE_DIR=" -e "PLAYER_ONE_STATE_DIR="
-        -e "PLAYER_ONE_CONFIG_DIR=" -e "PLAYER_ONE_CONFIG_DIR="
-        -e "PLAYER_ONE_CONFIG_PATH=" -e "PLAYER_ONE_CONFIG_PATH="
-        -e "PLAYER_ONE_HOME=" -e "PLAYER_ONE_HOME="
+        -e "PLAYER_ONE_STATE_DIR="
+        -e "PLAYER_ONE_CONFIG_DIR="
+        -e "PLAYER_ONE_CONFIG_PATH="
+        -e "PLAYER_ONE_HOME="
         -e "NODE_COMPILE_CACHE=/tmp/node-compile-cache"
         -e "PLAYER_ONE_BUNDLED_PLUGIN_ROOT=/opt/empty-app"
       )

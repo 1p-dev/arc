@@ -45,7 +45,7 @@ export function vaultCommandRef(ref: VaultRef): string {
 }
 
 export function vaultRefFromItemId(id: string): VaultRef {
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 const COMMAND_REF_RE = /^vault:\{([^{}\s]+)\}$/;

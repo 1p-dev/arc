@@ -115,7 +115,7 @@ export const BrowserToolSchema = Type.Object({
   color: Type.Optional(Type.String()),
   cdpUrl: Type.Optional(Type.String()),
   userDataDir: Type.Optional(Type.String()),
-  driver: optionalStringEnum(["openclaw", "existing-session"] as const),
+  driver: optionalStringEnum(["player-one", "existing-session"] as const),
   makeDefault: Type.Optional(Type.Boolean()),
   startUrl: Type.Optional(Type.String()),
   resumeAutomation: Type.Optional(Type.Boolean()),

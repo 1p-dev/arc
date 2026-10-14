@@ -4,7 +4,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { clearContextConnectionsServiceForTests, getContextConnectionsService } from "./default-service.js";
@@ -33,12 +32,7 @@ type DefaultServiceModule = typeof import("./default-service.js");
 let pluginGraph: DefaultServiceModule;
 let stateDir: string;
 const savedEnv: Record<string, string | undefined> = {};
-const ENV_KEYS = [
-  PLAYER_ONE_CONFIG_PATH_ENV.easy,
-  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
-] as const;
+const ENV_KEYS = ["PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_STATE_DIR"] as const;
 
 beforeAll(async () => {
   for (const key of ENV_KEYS) {

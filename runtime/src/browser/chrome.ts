@@ -878,7 +878,7 @@ export async function stopUntrackedPlayerOneChrome(
   profile: ResolvedBrowserProfile,
   timeoutMs = CHROME_STOP_TIMEOUT_MS,
 ): Promise<boolean> {
-  if (profile.driver !== "openclaw" || profile.attachOnly || !profile.cdpIsLoopback) {
+  if (profile.driver !== "player-one" || profile.attachOnly || !profile.cdpIsLoopback) {
     return false;
   }
   return await closeOwnedChromeByCdp({

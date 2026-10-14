@@ -159,7 +159,7 @@ describe("secure vault agent tools", () => {
       format: "base64url",
       length: 48,
     });
-    expect(created.ref).toMatchObject({ source: "vault", provider: "easy" });
+    expect(created.ref).toMatchObject({ source: "vault", provider: "player-one" });
     expect(created.commandRef).toBe(`vault:{${created.ref.id}}`);
     expect(created.value).toBeUndefined();
 
@@ -377,7 +377,7 @@ describe("secure vault agent tools", () => {
         material,
       })
       .finally(() => material.fill(0));
-    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+    const ref = { source: "vault", provider: "player-one", id: item.id } as const;
 
     // THE CALL THE SHAKEDOWN MADE.
     const booleanConfirm = payload(
@@ -388,7 +388,7 @@ describe("secure vault agent tools", () => {
 
     const noRef = payload((await manage.execute("no-ref", { action: "delete" })) as ToolResult);
     expect(noRef).toMatchObject({ ok: false, error: "invalid_request", field: "ref" });
-    expect(noRef.message).toContain('{source:"vault", provider:"easy", id:"<item-id>"}');
+    expect(noRef.message).toContain('{source:"vault", provider:"player-one", id:"<item-id>"}');
 
     // The two verbs the driver guessed, and the empty body it probed with.
     for (const body of [{ action: "revoke_item" }, { action: "remove" }, {}]) {
@@ -468,7 +468,7 @@ describe("secure vault agent tools", () => {
         responseMode: "metadata",
       },
     });
-    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+    const ref = { source: "vault", provider: "player-one", id: item.id } as const;
 
     const preflight = payload(
       (await manage.execute("references", { action: "references", ref })) as ToolResult,
@@ -551,7 +551,7 @@ describe("secure vault agent tools", () => {
       .finally(() => material.fill(0));
     const created = {
       item: {
-        ref: { source: "vault" as const, provider: "easy" as const, id: createdItem.id },
+        ref: { source: "vault" as const, provider: "player-one" as const, id: createdItem.id },
         projectId: createdItem.projectId,
       },
     };
@@ -661,7 +661,7 @@ describe("secure vault agent tools", () => {
       total: 1,
       items: [
         expect.objectContaining({
-          ref: { source: "vault", provider: "easy", id: migratedItem.id },
+          ref: { source: "vault", provider: "player-one", id: migratedItem.id },
           commandRef: `vault:{${migratedItem.id}}`,
           provenance: expect.objectContaining({ provider: "elevenlabs" }),
           match: expect.objectContaining({ fields: expect.arrayContaining(["alias"]) }),
@@ -999,7 +999,7 @@ describe("secure vault agent tools", () => {
         material: Buffer.from("recipient-validation-secret"),
       },
     );
-    const ref = { source: "vault", provider: "easy", id: item.id } as const;
+    const ref = { source: "vault", provider: "player-one", id: item.id } as const;
     const notifyOperator = vi.fn(async () => ({
       requestId: "recipient-validation-notification",
       deduplicated: false,

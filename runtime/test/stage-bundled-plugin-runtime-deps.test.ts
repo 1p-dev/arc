@@ -13,9 +13,7 @@ import {
  * dist/extensions/<id>/node_modules, the extension's link to the runtime has to
  * go: npm understands neither `workspace:*` nor the peer range, and the runtime
  * is resolved at runtime through the image's node_modules links, never
- * installed. The gateway is `easy` since the rename (R1 step 4) and was
- * `openclaw` before; the strip must recognise both, because the first image
- * build after the rename failed exactly here.
+ * installed. The gateway's package name is `player-one`.
  */
 
 const tempDirs: string[] = [];
@@ -38,41 +36,22 @@ function readManifest(dir: string): Record<string, unknown> {
 }
 
 describe("sanitizeBundledManifestForRuntimeInstall", () => {
-  for (const name of ["easy", "openclaw"]) {
-    it(`strips the gateway link named ${name} from every section and keeps the rest`, () => {
-      const dir = manifestDir({
-        name: "@1p-dev/discord",
-        dependencies: { "discord-api-types": "^0.38.0" },
-        devDependencies: { [name]: "workspace:*", vitest: "^3.0.0" },
-        peerDependencies: { [name]: ">=2026.3.22", zod: "^4.0.0" },
-        peerDependenciesMeta: { [name]: { optional: true } },
-      });
-
-      sanitizeBundledManifestForRuntimeInstall(dir);
-
-      expect(readManifest(dir)).toEqual({
-        name: "@1p-dev/discord",
-        dependencies: { "discord-api-types": "^0.38.0" },
-        devDependencies: { vitest: "^3.0.0" },
-        peerDependencies: { zod: "^4.0.0" },
-      });
-    });
-  }
-
-  it("strips both names when a manifest carries both", () => {
+  it("strips the gateway link from every section and keeps the rest", () => {
     const dir = manifestDir({
-      name: "@1p-dev/matrix",
-      dependencies: { "matrix-js-sdk": "^1.0.0" },
-      devDependencies: { easy: "workspace:*", openclaw: "workspace:*" },
-      peerDependencies: { easy: ">=2026.3.22", openclaw: ">=2026.3.22" },
-      peerDependenciesMeta: { easy: { optional: true }, openclaw: { optional: true } },
+      name: "@1p-dev/discord",
+      dependencies: { "discord-api-types": "^0.38.0" },
+      devDependencies: { "player-one": "workspace:*", vitest: "^3.0.0" },
+      peerDependencies: { "player-one": ">=2026.3.22", zod: "^4.0.0" },
+      peerDependenciesMeta: { "player-one": { optional: true } },
     });
 
     sanitizeBundledManifestForRuntimeInstall(dir);
 
     expect(readManifest(dir)).toEqual({
-      name: "@1p-dev/matrix",
-      dependencies: { "matrix-js-sdk": "^1.0.0" },
+      name: "@1p-dev/discord",
+      dependencies: { "discord-api-types": "^0.38.0" },
+      devDependencies: { vitest: "^3.0.0" },
+      peerDependencies: { zod: "^4.0.0" },
     });
   });
 
@@ -126,8 +105,8 @@ function stagedManifest(id: string, dependencies: Record<string, string>): Recor
     name: `@1p-dev/${id}`,
     version: "2026.3.22",
     dependencies,
-    devDependencies: { easy: "workspace:*" },
-    openclaw: { bundle: { stageRuntimeDependencies: true } },
+    devDependencies: { "player-one": "workspace:*" },
+    "player-one": { bundle: { stageRuntimeDependencies: true } },
   };
 }
 
@@ -206,7 +185,7 @@ describe("stageBundledPluginRuntimeDeps", () => {
     });
     const noDeps = writeDistExtension(repoRoot, "diffs", {
       name: "@1p-dev/diffs",
-      openclaw: { bundle: { stageRuntimeDependencies: true } },
+      "player-one": { bundle: { stageRuntimeDependencies: true } },
     });
     writeDistExtension(repoRoot, "acpx", stagedManifest("acpx", { acpx: "^1.0.0" }));
     fs.mkdirSync(path.join(optedOut, "node_modules", "stale"), { recursive: true });

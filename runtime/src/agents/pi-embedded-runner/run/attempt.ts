@@ -4271,7 +4271,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
         // Previously this was before the prompt, which caused a custom entry to be
         // inserted between compaction and the next prompt — breaking the
         // prepareCompaction() guard that checks the last entry type, leading to
-        // double-compaction. See: https://github.com/openclaw/openclaw/issues/9282
+        // double-compaction.
         // Skip when timed out during compaction — session state may be inconsistent.
         // Also skip when compaction ran this attempt — appending a custom entry
         // after compaction would break the guard again. See: #28491
@@ -4325,7 +4325,7 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
             // the error would return "unknown" for a genuine user stop too --
             // which would break the case this predicate exists to catch.
             const abortReason = readAbortReason(runAbortController.signal.reason);
-            sessionManager.appendCustomEntry("openclaw:prompt-error", {
+            sessionManager.appendCustomEntry("player-one:prompt-error", {
               timestamp: Date.now(),
               runId: params.runId,
               sessionId: params.sessionId,
@@ -4564,7 +4564,6 @@ export async function runEmbeddedAttempt(params: EmbeddedRunAttemptParams): Prom
       // *before* tool execution completes in the retried agent loop. Without this wait,
       // flushPendingToolResults() fires while tools are still executing, inserting
       // synthetic "missing tool result" errors and causing silent agent failures.
-      // See: https://github.com/openclaw/openclaw/issues/8643
       removeReplyTimeContext?.();
       removeTrailingModelContext?.();
       removeToolResultContextGuard?.();

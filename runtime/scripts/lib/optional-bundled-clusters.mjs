@@ -30,8 +30,8 @@ export function shouldIncludeOptionalBundledClusters(env = process.env) {
 
 export function hasReleasedBundledInstall(packageJson) {
   return (
-    typeof packageJson?.openclaw?.install?.npmSpec === "string" &&
-    packageJson.openclaw.install.npmSpec.trim().length > 0
+    typeof packageJson?.["player-one"]?.install?.npmSpec === "string" &&
+    packageJson["player-one"].install.npmSpec.trim().length > 0
   );
 }
 

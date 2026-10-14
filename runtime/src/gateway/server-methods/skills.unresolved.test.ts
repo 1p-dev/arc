@@ -69,9 +69,7 @@ function enterTenant() {
   }
   vi.stubEnv("HOME", home);
   vi.stubEnv("PLAYER_ONE_HOME", "");
-  vi.stubEnv("PLAYER_ONE_HOME", "");
   vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
-  vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
   vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", path.join(root, "bundled"));
   vi.stubEnv("PLAYER_ONE_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
   writeSkill(managedDir, "job-worker");
@@ -107,7 +105,6 @@ function enterTenant() {
   const configPath = path.join(stateDir, "1p.json");
   fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`);
   vi.stubEnv("PLAYER_ONE_CONFIG_PATH", configPath);
-  vi.stubEnv("PLAYER_ONE_CONFIG_PATH", "");
   setRuntimeConfigSnapshot(config as unknown as PlayerOneConfig);
 }
 

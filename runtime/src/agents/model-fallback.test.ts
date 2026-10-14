@@ -475,7 +475,7 @@ describe("run-level fallback failure event", () => {
 
     const failure = data?.modelFailure as { availableProviders?: unknown[] } | undefined;
     expect(failure?.availableProviders ?? []).toEqual([]);
-    expect(String(data?.error)).not.toMatch(/player-one-voice|easy provider/i);
+    expect(String(data?.error)).not.toMatch(/player-one-voice|player one provider/i);
   });
 
   it("never falls back to Player One Provider, even when a chain names it", async () => {
@@ -660,8 +660,7 @@ const OPENAI_RATE_LIMIT_MESSAGE =
 // Anthropic overloaded_error example shape: https://docs.anthropic.com/en/api/errors
 const ANTHROPIC_OVERLOADED_PAYLOAD =
   '{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"},"request_id":"req_test"}';
-// Issue-backed Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400:
-// https://github.com/openclaw/openclaw/issues/23440
+// Anthropic/OpenAI-compatible insufficient_quota payload under HTTP 400.
 const INSUFFICIENT_QUOTA_PAYLOAD =
   '{"type":"error","error":{"type":"insufficient_quota","message":"Your account has insufficient quota balance to run this request."}}';
 // Internal Player One compatibility marker, not a provider API contract.

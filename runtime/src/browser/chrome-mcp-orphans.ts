@@ -5,9 +5,9 @@ import { isWithin } from "../canon/paths.js";
 /**
  * Reap Chromium left behind by the `chrome-devtools-mcp` path.
  *
- * `reapUntrackedBrowserProfiles` already does this for the `openclaw` driver,
+ * `reapUntrackedBrowserProfiles` already does this for the `player-one` driver,
  * but it delegates to `stopUntrackedPlayerOneChrome`, which returns immediately
- * unless `profile.driver === "openclaw"`. Chrome-MCP profiles are exactly the
+ * unless `profile.driver === "player-one"`. Chrome-MCP profiles are exactly the
  * ones with `driver === "existing-session"`, so that reaper has never touched
  * them: their Chromium is never cleaned up, at boot or otherwise (#273, #335).
  *
@@ -146,11 +146,9 @@ export function extractBrowserUserDataDir(cmdline: string[]): string | null {
  * mistaken for a child.
  */
 export function isInsideDirectory(root: string, candidate: string): boolean {
-  // Through the canon API: the managed root is derived
-  // (`<configHome>/browser`) while `userDataDir` is PERSISTED in the browser
-  // profile and, for any install created before the 2026-09-02 spelling flip,
-  // carries the old name. Raw, the sweeper stopped recognising its own
-  // browsers and left every orphaned Chrome running.
+  // Through the canon API, which also compares by realpath: the managed root
+  // is derived (`<configHome>/browser`) while `userDataDir` is PERSISTED in the
+  // browser profile, so the two can reach one directory by different paths.
   return isWithin(root, candidate);
 }
 

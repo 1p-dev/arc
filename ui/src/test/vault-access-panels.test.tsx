@@ -77,7 +77,7 @@ function renderWithProviders(node: React.ReactNode) {
 
 beforeEach(() => {
   mocks.item.mockReset().mockResolvedValue({
-    ref: { source: "vault", provider: "easy", id: "item-1" },
+    ref: { source: "vault", provider: "player-one", id: "item-1" },
     metadata: { title: "Production API key" },
   });
   mocks.accessHistory.mockReset().mockResolvedValue([]);

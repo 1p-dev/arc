@@ -12,7 +12,7 @@
 #       can log an ERROR line and post the operator card.
 #
 # Why NotifyAccess=all, not main: the unit's MainPID is the CLI respawn wrapper
-# (process title "openclaw"); the runtime whose event loop can wedge is its
+# (process title "1p"); the runtime whose event loop can wedge is its
 # child, and the heartbeat is sent by systemd-notify from its own pid. With
 # NotifyAccess=main systemd would discard every heartbeat and kill a healthy
 # runtime every window.

@@ -1,4 +1,5 @@
 import { spawnSync } from "node:child_process";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { resolveGatewayPort } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { resolveLsofCommandSync } from "./ports-lsof.js";
@@ -50,6 +51,12 @@ function sleepSync(ms: number): void {
   }
 }
 
+/** The runtime titles its process `1p`, and `1p-<command>` once a command runs. */
+function isPlayerOneCommandName(command: string): boolean {
+  const name = command.toLowerCase();
+  return name === CLI_COMMAND_NAME || name.startsWith(`${CLI_COMMAND_NAME}-`);
+}
+
 /**
  * Parse 1p gateway PIDs from lsof -Fpc stdout.
  * Pure function — no I/O. Excludes the current process.
@@ -60,7 +67,7 @@ function parsePidsFromLsofOutput(stdout: string): number[] {
   let currentCmd: string | undefined;
   for (const line of stdout.split(/\r?\n/).filter(Boolean)) {
     if (line.startsWith("p")) {
-      if (currentPid != null && currentCmd && currentCmd.toLowerCase().includes("openclaw")) {
+      if (currentPid != null && currentCmd && isPlayerOneCommandName(currentCmd)) {
         pids.push(currentPid);
       }
       const parsed = Number.parseInt(line.slice(1), 10);
@@ -70,7 +77,7 @@ function parsePidsFromLsofOutput(stdout: string): number[] {
       currentCmd = line.slice(1);
     }
   }
-  if (currentPid != null && currentCmd && currentCmd.toLowerCase().includes("openclaw")) {
+  if (currentPid != null && currentCmd && isPlayerOneCommandName(currentCmd)) {
     pids.push(currentPid);
   }
   // Deduplicate: dual-stack listeners (IPv4 + IPv6) cause lsof to emit the

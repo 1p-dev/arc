@@ -341,7 +341,7 @@ export function readBrowserResourceDiagnostics(
     const nativeProfileNamesByUserDataDir = new Map<string, string>();
     for (const profileName of Object.keys(resolvedBrowserConfig.profiles).toSorted()) {
       const profile = resolveProfile(resolvedBrowserConfig, profileName);
-      if (!profile || profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
+      if (!profile || profile.driver !== "player-one" || !profile.cdpIsLoopback) {
         continue;
       }
       const resolvedUserDataDir = path.resolve(resolvePlayerOneUserDataDir(profile.name, profile.userDataDir));

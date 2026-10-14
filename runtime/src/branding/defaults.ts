@@ -31,8 +31,8 @@ export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox
  */
 export const PRODUCT_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}</svg>`;
 
-/** Site names that mean the operator never named the site: the default, before and after the rename. */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One", "Player One"]);
+/** Site names that mean the operator never named the site. */
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One"]);
 
 /** True when the site still carries the product's own (default) name. */
 export function isDefaultSiteName(siteName: string | undefined): boolean {

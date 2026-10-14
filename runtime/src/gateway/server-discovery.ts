@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { getTailnetHostname } from "../infra/tailscale.js";
 import { runExec } from "../process/exec.js";
 
@@ -16,7 +17,7 @@ export function formatBonjourInstanceName(displayName: string) {
   if (!trimmed) {
     return "Player One";
   }
-  if (/player-one/i.test(trimmed)) {
+  if (/player one/i.test(trimmed)) {
     return trimmed;
   }
   return `${trimmed} (Player One)`;
@@ -40,7 +41,7 @@ export function resolveBonjourCliPath(opts: ResolveBonjourCliPathOptions = {}): 
 
   const execPath = opts.execPath ?? process.execPath;
   const execDir = path.dirname(execPath);
-  const siblingCli = path.join(execDir, "openclaw");
+  const siblingCli = path.join(execDir, CLI_COMMAND_NAME);
   if (isFile(siblingCli)) {
     return siblingCli;
   }
@@ -56,7 +57,7 @@ export function resolveBonjourCliPath(opts: ResolveBonjourCliPathOptions = {}): 
   if (isFile(distCli)) {
     return distCli;
   }
-  const binCli = path.join(cwd, "bin", "openclaw");
+  const binCli = path.join(cwd, "bin", CLI_COMMAND_NAME);
   if (isFile(binCli)) {
     return binCli;
   }

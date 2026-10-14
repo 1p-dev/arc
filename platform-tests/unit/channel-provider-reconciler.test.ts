@@ -14,7 +14,6 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -97,10 +96,10 @@ function metadataOf(row: FlowProvider | undefined): Record<string, unknown> {
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), "channel-reconciler-"));
   configPath = join(directory, "1p.json");
-  for (const key of [PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy]) {
+  for (const key of ["PLAYER_ONE_CONFIG_PATH"]) {
     savedEnv.set(key, process.env[key]);
   }
-  delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
+  delete process.env.PLAYER_ONE_CONFIG_PATH;
   process.env.PLAYER_ONE_CONFIG_PATH = configPath;
   setDbPathForTests(join(directory, "orchestration.db"));
 });

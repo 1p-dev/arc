@@ -65,7 +65,7 @@ async function withHome(
       vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
       seedReplyRouting(home);
       const cfg = {
-        agents: { defaults: { workspace: path.join(home, "openclaw") } },
+        agents: { defaults: { workspace: path.join(home, "player-one") } },
         session: { store: path.join(home, "sessions.json"), mainKey: "main" },
       } as unknown as PlayerOneConfig;
       const send = async (ctx: Record<string, unknown>): Promise<SeenRun> => {

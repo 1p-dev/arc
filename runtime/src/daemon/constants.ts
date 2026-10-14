@@ -1,18 +1,15 @@
-// Default service labels (canonical + legacy compatibility)
-export const GATEWAY_LAUNCH_AGENT_LABEL = "ai.openclaw.gateway";
+// Default service labels
+export const GATEWAY_LAUNCH_AGENT_LABEL = "ai.player-one.gateway";
 export const GATEWAY_SYSTEMD_SERVICE_NAME = "player-one-gateway";
 export const GATEWAY_WINDOWS_TASK_NAME = "Player One Gateway";
-export const GATEWAY_SERVICE_MARKER = "openclaw";
+export const GATEWAY_SERVICE_MARKER = "player-one";
 export const GATEWAY_SERVICE_KIND = "gateway";
-export const NODE_LAUNCH_AGENT_LABEL = "ai.openclaw.node";
+export const NODE_LAUNCH_AGENT_LABEL = "ai.player-one.node";
 export const NODE_SYSTEMD_SERVICE_NAME = "player-one-node";
 export const NODE_WINDOWS_TASK_NAME = "Player One Node";
-export const NODE_SERVICE_MARKER = "openclaw";
+export const NODE_SERVICE_MARKER = "player-one";
 export const NODE_SERVICE_KIND = "node";
 export const NODE_WINDOWS_TASK_SCRIPT_NAME = "node.cmd";
-export const LEGACY_GATEWAY_LAUNCH_AGENT_LABELS: string[] = [];
-export const LEGACY_GATEWAY_SYSTEMD_SERVICE_NAMES: string[] = ["clawdbot-gateway", "moltbot-gateway"];
-export const LEGACY_GATEWAY_WINDOWS_TASK_NAMES: string[] = [];
 
 export function normalizeGatewayProfile(profile?: string): string | null {
   const trimmed = profile?.trim();
@@ -33,11 +30,6 @@ export function resolveGatewayLaunchAgentLabel(profile?: string): string {
     return GATEWAY_LAUNCH_AGENT_LABEL;
   }
   return `ai.player-one.${normalized}`;
-}
-
-export function resolveLegacyGatewayLaunchAgentLabels(profile?: string): string[] {
-  void profile;
-  return [];
 }
 
 export function resolveGatewaySystemdServiceName(profile?: string): string {

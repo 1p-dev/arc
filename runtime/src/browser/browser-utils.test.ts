@@ -205,14 +205,14 @@ describe("fetchBrowserJson loopback auth (bridge auth registry)", () => {
 describe("browser server-context listKnownProfileNames", () => {
   it("includes configured and runtime-only profile names", () => {
     const resolved = resolveBrowserConfig({
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
       },
     });
-    const openclaw = resolveProfile(resolved, "openclaw");
-    if (!openclaw) {
-      throw new Error("expected openclaw profile");
+    const managed = resolveProfile(resolved, "player-one");
+    if (!managed) {
+      throw new Error("expected player-one profile");
     }
 
     const state: BrowserServerState = {
@@ -223,13 +223,13 @@ describe("browser server-context listKnownProfileNames", () => {
         [
           "stale-removed",
           {
-            profile: { ...openclaw, name: "stale-removed" },
+            profile: { ...managed, name: "stale-removed" },
             running: null,
           },
         ],
       ]),
     };
 
-    expect(listKnownProfileNames(state).toSorted()).toEqual(["easy", "stale-removed", "user"]);
+    expect(listKnownProfileNames(state).toSorted()).toEqual(["player-one", "stale-removed", "user"]);
   });
 });

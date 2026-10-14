@@ -84,7 +84,7 @@ describe("program routes", () => {
     await expect(
       route?.run([
         "node",
-        "openclaw",
+        "1p",
         "--profile",
         "work",
         "gateway",
@@ -187,9 +187,9 @@ describe("program routes", () => {
 
   it("passes config unset path correctly when root option values precede command", async () => {
     const route = expectRoute(["config", "unset"]);
-    await expect(
-      route?.run(["node", "1p", "--profile", "work", "config", "unset", "update.channel"]),
-    ).resolves.toBe(true);
+    await expect(route?.run(["node", "1p", "--profile", "work", "config", "unset", "update.channel"])).resolves.toBe(
+      true,
+    );
     expect(runConfigUnsetMock).toHaveBeenCalledWith({ path: "update.channel" });
   });
 
@@ -203,17 +203,14 @@ describe("program routes", () => {
 
   it("passes config unset path when root value options appear after subcommand", async () => {
     const route = expectRoute(["config", "unset"]);
-    await expect(
-      route?.run(["node", "1p", "config", "unset", "--profile", "work", "update.channel"]),
-    ).resolves.toBe(true);
+    await expect(route?.run(["node", "1p", "config", "unset", "--profile", "work", "update.channel"])).resolves.toBe(
+      true,
+    );
     expect(runConfigUnsetMock).toHaveBeenCalledWith({ path: "update.channel" });
   });
 
   it("returns false for config get route when unknown option appears", async () => {
-    await expectRunFalse(
-      ["config", "get"],
-      ["node", "1p", "config", "get", "--mystery", "value", "update.channel"],
-    );
+    await expectRunFalse(["config", "get"], ["node", "1p", "config", "get", "--mystery", "value", "update.channel"]);
   });
 
   it("returns false for memory status route when --agent value is missing", async () => {
@@ -244,7 +241,7 @@ describe("program routes", () => {
     await expect(
       route?.run([
         "node",
-        "openclaw",
+        "1p",
         "models",
         "status",
         "--probe-provider",

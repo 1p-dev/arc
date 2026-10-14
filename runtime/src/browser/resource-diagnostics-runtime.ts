@@ -110,7 +110,7 @@ export function mergeBrowserRuntimeProfileStatuses(
   const existingProfileNames = new Set(profiles.map((profile) => profile.profile));
   let hasUnmeasuredRunningProfile = false;
   const runningLocalProfiles = statuses.filter(
-    (status) => status.running && !status.isRemote && status.driver === "openclaw" && status.transport === "cdp",
+    (status) => status.running && !status.isRemote && status.driver === "player-one" && status.transport === "cdp",
   );
   const statusesByIdentity = new Map<string, ProfileStatus[]>();
   for (const status of runningLocalProfiles) {

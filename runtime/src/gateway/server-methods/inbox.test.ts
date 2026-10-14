@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { GatewayRequestContext } from "./types.js";
 
 /**
- * Easy to the harness, end to end in-process (planning/player-one-mcp/README.md).
+ * Player One to the harness, end to end in-process (planning/player-one-mcp/README.md).
  *
  * An agent sends with the real outbound pipeline (`runMessageAction`, the
  * `message` tool's own core) through the real `mcp` channel extension, whose

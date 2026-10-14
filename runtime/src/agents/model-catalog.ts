@@ -312,7 +312,7 @@ export function mergeConfiguredOptInProviderModels(params: {
   // written into `models.providers.*.models[]` (cloud-ollama, custom API-key
   // providers) bypassed every `suppressBuiltInModel` hook, so the plugin layer
   // could not prune them. The cloud-ollama setup writes 40 models with a flat
-  // 200k context (openclaw#70303); easy-models suppresses the raw entries and
+  // 200k context; player-one-models suppresses the raw entries and
   // re-supplies a corrected, pruned set via augmentModelCatalog. Optional so
   // callers/tests that don't pass it keep the prior merge-everything behaviour.
   shouldSuppress?: (p: { provider: string; id: string; config: PlayerOneConfig }) => boolean;

@@ -1,5 +1,4 @@
 import { randomBytes, randomUUID, scrypt, timingSafeEqual, type ScryptOptions } from "node:crypto";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV } from "../canon/env-names.js";
 import {
   hashSessionToken,
   loadAuthSessions,
@@ -231,10 +230,8 @@ const GATEWAY_URL_ENV_NAMES = [
   "SIDECAR_GATEWAYURL",
 ] as const;
 
-// The PUBLIC origin. The canon pair's legacy spelling is named through the
-// canon rather than as a literal, so the cut removes it in one place; the list
-// above it, GATEWAY_URL_ENV_NAMES, is the INTERNAL URL and shares no name with
-// this one on purpose.
+// The PUBLIC origin. The list above it, GATEWAY_URL_ENV_NAMES, is the
+// INTERNAL URL and shares no name with this one on purpose.
 /**
  * Where this instance says it can be reached from outside, in the order the
  * runtime already looks. Exported because the A2A ingress has to answer the
@@ -244,8 +241,7 @@ const GATEWAY_URL_ENV_NAMES = [
  */
 export const PUBLIC_GATEWAY_URL_ENV_NAMES = [
   "PLAYER_ONE_GATEWAY_PUBLIC_URL",
-  PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy,
-  PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.legacy,
+  "PLAYER_ONE_GATEWAY_LISTEN_URL",
   "PLAYER_ONE_PUBLIC_URL",
 ] as const;
 

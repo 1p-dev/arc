@@ -51,6 +51,7 @@
 import * as fs from "fs";
 import { createRequire } from "node:module";
 import * as nodePath from "path";
+import { PLAYER_ONE_PACKAGE_NAME, isPlayerOnePackageName } from "../canon/package-name.js";
 import { foldHealth, foldStatus } from "../knowledge/fold-manager.js";
 import type { PlayerOnePluginApi } from "../plugins/types.js";
 import { getSearchIndexerStatus } from "../search/search-indexer.js";
@@ -80,12 +81,15 @@ type ComponentVersionsState = {
   platformVersion: string | undefined;
 };
 
-const state = resolveGlobalSingleton<ComponentVersionsState>(Symbol.for("player-one.platform.component-versions"), () => ({
-  foldVersion: undefined,
-  searchVersion: undefined,
-  refreshTimer: null,
-  platformVersion: undefined,
-}));
+const state = resolveGlobalSingleton<ComponentVersionsState>(
+  Symbol.for("player-one.platform.component-versions"),
+  () => ({
+    foldVersion: undefined,
+    searchVersion: undefined,
+    refreshTimer: null,
+    platformVersion: undefined,
+  }),
+);
 
 /**
  * True only for a real release tag (e.g. "0.3.25" or "0.3.25-rc1"). Rejects the
@@ -128,14 +132,13 @@ function readPlayerOnePackageVersion(): string | undefined {
       pkgPath = require.resolve("player-one/package.json");
     } catch {
       try {
-        const mainPath = require.resolve("easy");
+        const mainPath = require.resolve(PLAYER_ONE_PACKAGE_NAME);
         let dir = nodePath.dirname(mainPath);
         for (let i = 0; i < 8; i++) {
           const candidate = nodePath.join(dir, "package.json");
           if (fs.existsSync(candidate)) {
             const raw = fs.readFileSync(candidate, "utf-8");
-            // The gateway under either of its names (runtime/src/canon/env-names.ts).
-            if (["easy", "openclaw"].includes(JSON.parse(raw)?.name)) {
+            if (isPlayerOnePackageName(JSON.parse(raw)?.name)) {
               pkgPath = candidate;
               break;
             }

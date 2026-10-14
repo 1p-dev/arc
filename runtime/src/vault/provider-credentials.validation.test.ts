@@ -64,7 +64,7 @@ describe("provider credential validation boundary", () => {
         {
           provider: "kimi",
           label: "default",
-          ref: { source: "vault", provider: "easy", id: captured.id },
+          ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-a",
         },
         async (credential) => {
@@ -114,7 +114,7 @@ describe("provider credential validation boundary", () => {
         {
           provider: "kimi",
           label: "default",
-          ref: { source: "vault", provider: "easy", id: captured.id },
+          ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-a",
         },
         async (credential) => {

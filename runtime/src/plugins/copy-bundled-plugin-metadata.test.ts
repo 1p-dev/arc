@@ -47,7 +47,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/acpx",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
 
     copyBundledPluginMetadata({ repoRoot });
@@ -62,8 +62,8 @@ describe("copyBundledPluginMetadata", () => {
     expect(bundledManifest.skills).toEqual(["./skills"]);
     const packageJson = JSON.parse(
       fs.readFileSync(path.join(repoRoot, "dist", "extensions", "acpx", "package.json"), "utf8"),
-    ) as { openclaw?: { extensions?: string[] } };
-    expect(packageJson.openclaw?.extensions).toEqual(["./index.js"]);
+    ) as { "player-one"?: { extensions?: string[] } };
+    expect(packageJson["player-one"]?.extensions).toEqual(["./index.js"]);
   });
 
   it("relocates node_modules-backed skill paths into bundled-skills and rewrites the manifest", () => {
@@ -95,7 +95,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/tlon",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
     const staleNodeModulesSkillDir = path.join(
       repoRoot,
@@ -144,7 +144,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/tlon",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
 
     copyBundledPluginMetadata({ repoRoot });
@@ -172,7 +172,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/tlon",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
     const staleBundledSkillDir = path.join(
       repoRoot,
@@ -210,7 +210,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/diffs",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
 
     const realCpSync = fs.cpSync.bind(fs);
@@ -301,7 +301,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/acpx-plugin",
-      openclaw: { extensions: ["./index.ts"] },
+      "player-one": { extensions: ["./index.ts"] },
     });
 
     copyBundledPluginMetadataWithEnv({ repoRoot, env: excludeOptionalEnv });
@@ -319,7 +319,7 @@ describe("copyBundledPluginMetadata", () => {
     });
     writeJson(path.join(pluginDir, "package.json"), {
       name: "@1p-dev/whatsapp",
-      openclaw: {
+      "player-one": {
         extensions: ["./index.ts"],
         install: { npmSpec: "@1p-dev/whatsapp" },
       },

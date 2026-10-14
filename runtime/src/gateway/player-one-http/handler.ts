@@ -185,7 +185,6 @@ function getGatewayToken(): string | undefined {
   // env var) can still serve /__jobs__/* uploads without manual env setup.
   return (
     process.env.PLAYER_ONE_GATEWAY_TOKEN?.trim() ||
-    process.env.CLAWDBOT_GATEWAY_TOKEN?.trim() ||
     readGatewayTokenFromConfig() ||
     undefined
   );
@@ -1314,14 +1313,9 @@ async function handleMediaFile(req: any, res: any, url: URL): Promise<void> {
     return;
   }
 
-  // Security: only allow files under the state dir's `media/`.
-  //
-  // Spelling-aware: the root is derived fresh from the resolver while the
-  // `path` query parameter is a PERSISTED absolute media path minted when a
-  // message was stored. Raw, every media URL written before the 2026-09-02
-  // spelling flip answers 403 and existing chat history stops rendering its
-  // images and audio. A path under neither spelling is still forbidden, and so
-  // is the root directory itself.
+  // Security: only allow files under the state dir's `media/`, and never the
+  // root directory itself. The `path` query parameter is a PERSISTED absolute
+  // media path minted when a message was stored.
   const mediaRoot = resolve(statePath("media"));
   const abs = resolve(filePath);
   if (abs === mediaRoot || !isWithin(mediaRoot, abs)) {
@@ -1884,7 +1878,7 @@ const CARD_STAGE_STATUS = {
 function captureReceipt(captureId: string, item: VaultStoredItem): Record<string, unknown> {
   return {
     id: captureId,
-    ref: { source: "vault", provider: "easy", id: item.id },
+    ref: { source: "vault", provider: "player-one", id: item.id },
     projectId: item.projectId,
     itemVersion: item.currentVersion,
     capturedAt: Date.now(),
@@ -1894,7 +1888,7 @@ function captureReceipt(captureId: string, item: VaultStoredItem): Record<string
 
 function capturePublicItem(item: VaultStoredItem): Record<string, unknown> {
   return {
-    ref: { source: "vault", provider: "easy", id: item.id },
+    ref: { source: "vault", provider: "player-one", id: item.id },
     projectId: item.projectId,
     accessMode: item.accessMode,
     creator: item.creator,

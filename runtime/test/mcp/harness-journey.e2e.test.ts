@@ -349,7 +349,7 @@ describe("a coding harness on Player One's MCP server", () => {
       const shipped = fs.readFileSync(SKILL_PATH, "utf8");
       const version = readHarnessSkillVersion(shipped);
       expect(version).toMatch(/^\d+\.\d+\.\d+$/);
-      expect(setup.structured.skill.name).toBe("easy");
+      expect(setup.structured.skill.name).toBe("player-one");
       expect(setup.structured.skill.text).toBe(shipped);
       expect(setup.structured.skill.version).toBe(version);
       expect(setup.text).toContain(shipped);

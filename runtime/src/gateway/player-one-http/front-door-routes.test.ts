@@ -25,7 +25,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../../canon/env-names.js";
 import { clearCoreHttpRoutesForTest, coreHttpRoutes, registerCoreHttpRoute } from "../../plugins/core-registrations.js";
 import { PROTOCOL_PROXY_ENDPOINTS } from "../protocol-proxy-endpoints.js";
 
@@ -76,10 +75,8 @@ const savedEnv = new Map<string, string | undefined>();
 const ENV_KEYS = [
   "HOME",
   "USERPROFILE",
-  PLAYER_ONE_CONFIG_PATH_ENV.easy,
-  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_STATE_DIR",
 ] as const;
 let served: string[];
 
@@ -93,9 +90,8 @@ beforeAll(async () => {
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
   process.env.HOME = root;
   process.env.USERPROFILE = root;
-  process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = configPath;
-  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = configPath;
-  process.env[PLAYER_ONE_STATE_DIR_ENV.easy] = join(root, "state");
+  process.env.PLAYER_ONE_CONFIG_PATH = configPath;
+  process.env.PLAYER_ONE_STATE_DIR = join(root, "state");
   // The registrar starts the hosted-app reconciler once per process; this
   // test wants the registrations, not the autostart.
   (globalThis as Record<string, unknown>).__hostAppReconcilerStarted = true;

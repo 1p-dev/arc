@@ -44,7 +44,7 @@ function integrationContext(provider: string): VaultAuthorizationContext {
 }
 
 function isNativeVaultRef(value: SecretRef | undefined): value is VaultRef {
-  return value?.source === "vault" && value.provider === "easy";
+  return value?.source === "vault" && value.provider === "player-one";
 }
 
 function nonEmptyString(value: unknown): string | undefined {
@@ -261,7 +261,7 @@ export async function storeOAuthCredential(params: {
       actions: ["use"],
     });
   }
-  const ref: VaultRef = { source: "vault", provider: "easy", id: item.id };
+  const ref: VaultRef = { source: "vault", provider: "player-one", id: item.id };
   return {
     item,
     ref,

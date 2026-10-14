@@ -49,7 +49,6 @@ if (!process.env[CHILD]) {
     HOME: path.join(scratch, "home"),
     TMPDIR: path.join(scratch, "tmp"),
     PLAYER_ONE_STATE_DIR: stateDir,
-    PLAYER_ONE_STATE_DIR: stateDir,
     NODE_ENV: "production",
     [CHILD]: "1",
   };

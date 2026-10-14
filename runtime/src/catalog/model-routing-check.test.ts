@@ -109,9 +109,8 @@ let previousConfigPath: string | undefined;
 beforeEach(() => {
   tmpDir = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "model-routing-check-"));
   configPath = nodePath.join(tmpDir, "1p.json");
-  // After the 2026-06-07 paths-central-resolver refactor, checkAndFixModelRouting
-  // resolves openclaw.json via getConfigPath() from the runtime canon (easy-paths seam),
-  // which prefers EASY_CONFIG_PATH over <stateDir>/openclaw.json. The test's
+  // checkAndFixModelRouting resolves 1p.json via getConfigPath() from the runtime
+  // canon, which prefers PLAYER_ONE_CONFIG_PATH over <stateDir>/1p.json. The test's
   // `stateDir` param is retained for logging only; we point the resolver at the
   // per-test tmp file by setting the env var here.
   previousConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
@@ -916,7 +915,9 @@ describe("checkAndFixModelRouting", () => {
     it("never touches a provider the catalogue does not curate", async () => {
       const input = {
         models: {
-          providers: { "player-one-operator-proxy": { ...connection, models: [entry(named().id), entry("own-model")] } },
+          providers: {
+            "player-one-operator-proxy": { ...connection, models: [entry(named().id), entry("own-model")] },
+          },
         },
       };
       writeConfig(input);

@@ -72,16 +72,12 @@ export async function assertLocalMediaAllowed(
     if (workspaceRoot) {
       // Both sides canonical, or the comparison is meaningless. `resolved` is a
       // realpath; the workspace root arrives from the path resolver, so on any
-      // install whose state directory is reached through a compatibility symlink
-      // (`~/.openclaw -> .easy`) the two are spelled differently, `path.relative`
-      // answers `../..`-something, and this rule -- the one that refuses a
-      // sibling per-agent `workspace-<agent>` tree -- is silently never applied.
-      // Identical behaviour where nothing is symlinked: realpath is a no-op there.
-      // Through the canon API now: this comment's own diagnosis -- the two
-      // sides are spelled differently on any install reached through the
-      // compatibility symlink, so the sibling `workspace-<agent>` refusal was
-      // silently never applied -- is the class the API exists for, and the
-      // hand-rolled realpath pairing is no longer the only defence.
+      // install whose state directory is reached through a symlink the two are
+      // spelled differently, `path.relative` answers `../..`-something, and this
+      // rule -- the one that refuses a sibling per-agent `workspace-<agent>` tree
+      // -- is silently never applied. Identical behaviour where nothing is
+      // symlinked: realpath is a no-op there. `relativeWithin` compares by
+      // realpath too, so the hand-rolled pairing is not the only defence.
       const stateDir = await realpathOrResolve(path.dirname(workspaceRoot));
       const rel = relativeWithin(stateDir, resolved);
       if (rel) {

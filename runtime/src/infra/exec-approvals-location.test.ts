@@ -4,9 +4,7 @@
  * section 7).
  *
  * - It sits under the config home like every other HOME-managed file
- *   (`canon/paths.ts`), not at a literal `~/.openclaw`: on a fresh `~/.easy`
- *   install the literal path created the old-named tree. A file that already
- *   exists at the other spelling is kept in use, never lost.
+ *   (`canon/paths.ts`).
  * - It is written whole or not at all (a temp file renamed over it), so a
  *   crash mid-write cannot leave an empty file, which would read as "no mode"
  *   and quietly undo the migration.
@@ -62,52 +60,7 @@ describe("where the approvals file lives", () => {
     expect(approvals.resolveExecApprovalsSocketPath({ env })).toBe(path.join(home, ".1p", "exec-approvals.sock"));
   });
 
-  it("stays under ~/.1p on an install that has only the old tree", () => {
-    const home = makeHome();
-    fs.mkdirSync(path.join(home, ".1p"));
-
-    expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(home) })).toBe(
-      path.join(home, ".1p", "exec-approvals.json"),
-    );
-  });
-
-  it("follows ~/.1p when it is the migration's link onto ~/.1p, which is the same file", () => {
-    const home = makeHome();
-    fs.mkdirSync(path.join(home, ".1p"));
-    fs.writeFileSync(path.join(home, ".1p", "exec-approvals.json"), "{}\n");
-    fs.symlinkSync(path.join(home, ".1p"), path.join(home, ".1p"));
-
-    const resolved = approvals.resolveExecApprovalsPath({ env: instanceEnv(home) });
-
-    expect(fs.realpathSync(resolved)).toBe(path.join(home, ".1p", "exec-approvals.json"));
-  });
-
-  it("keeps reading a file that already exists at the other spelling", () => {
-    // Two trees apart, and the file an older image or the node host left in
-    // ~/.1p: that file holds the modes, so it stays in use rather than
-    // being orphaned by a fresh one under the other spelling.
-    const home = makeHome();
-    fs.mkdirSync(path.join(home, ".1p"));
-    fs.mkdirSync(path.join(home, ".1p"));
-    fs.writeFileSync(path.join(home, ".1p", "exec-approvals.json"), "{}\n");
-
-    expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(home) })).toBe(
-      path.join(home, ".1p", "exec-approvals.json"),
-    );
-
-    // And the other way round: a file written under ~/.1p before an old
-    // tree appeared is still the one read.
-    const other = makeHome();
-    fs.mkdirSync(path.join(other, ".1p"));
-    fs.writeFileSync(path.join(other, ".1p", "exec-approvals.json"), "{}\n");
-    fs.mkdirSync(path.join(other, ".1p"));
-
-    expect(approvals.resolveExecApprovalsPath({ env: instanceEnv(other) })).toBe(
-      path.join(other, ".1p", "exec-approvals.json"),
-    );
-  });
-
-  it("is where a save on a fresh install puts it, and creates no old-named tree", () => {
+  it("is where a save on a fresh install puts it", () => {
     const home = makeHome();
     process.env.PLAYER_ONE_HOME = home;
     delete process.env.PLAYER_ONE_TEST_FAST;
@@ -115,7 +68,6 @@ describe("where the approvals file lives", () => {
     approvals.saveExecApprovals({ version: 1, defaults: { mode: "most-things" }, agents: {} });
 
     expect(fs.existsSync(path.join(home, ".1p", "exec-approvals.json"))).toBe(true);
-    expect(fs.existsSync(path.join(home, ".1p"))).toBe(false);
     expect(approvals.loadExecApprovals().defaults?.mode).toBe("most-things");
   });
 });

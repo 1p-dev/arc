@@ -33,7 +33,7 @@
  * whole change is about, pointed the other way.
  */
 
-/** The env the workflow sets. New name, so there is no legacy spelling. */
+/** The env the workflow sets. */
 export const TEST_TIMEOUT_SCALE_ENV = "PLAYER_ONE_TEST_TIMEOUT_SCALE";
 
 /**

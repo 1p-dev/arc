@@ -36,7 +36,7 @@ export type SecretAssignment = {
 };
 
 export function isNativePlayerOneVaultRef(ref: SecretRef): boolean {
-  return ref.source === "vault" && ref.provider === "easy";
+  return ref.source === "vault" && ref.provider === "player-one";
 }
 
 export type ResolverContext = {
@@ -50,7 +50,10 @@ export type ResolverContext = {
 
 export type SecretDefaults = NonNullable<PlayerOneConfig["secrets"]>["defaults"];
 
-export function createResolverContext(params: { sourceConfig: PlayerOneConfig; env: NodeJS.ProcessEnv }): ResolverContext {
+export function createResolverContext(params: {
+  sourceConfig: PlayerOneConfig;
+  env: NodeJS.ProcessEnv;
+}): ResolverContext {
   return {
     sourceConfig: params.sourceConfig,
     env: params.env,

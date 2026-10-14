@@ -23,7 +23,6 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
 import { buildPluginLoaderAliasMap, buildPluginLoaderJitiOptions } from "../plugins/sdk-alias.js";
@@ -49,13 +48,10 @@ async function seedSession(sessionKey: string, sessionId: string): Promise<void>
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "todos-two-graphs-"));
-  // Both spellings saved (legacy composed from the canon pair): the Player One
-  // name carries the fixture, the legacy twin is cleared.
-  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR"]) {
     previousEnv[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
   fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 
   const aliasMap = buildPluginLoaderAliasMap(fileURLToPath(import.meta.url));

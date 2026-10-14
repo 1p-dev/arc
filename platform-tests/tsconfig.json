@@ -38,12 +38,7 @@
     // unknown`. Every `api.registerGatewayMethod(...)` in plugin sources was
     // then TS18046 -- 227 of them. Pointing at the real source checks that code
     // against the SDK it actually receives.
-    // Both package names, one target: `easy` is the package and `openclaw` is
-    // the name it answered to before the rename, kept for one release (R1
-    // step 4).
     "paths": {
-      "player-one/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
-      "player-one/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"],
       "player-one/plugin-sdk": ["../runtime/src/plugin-sdk/index.ts"],
       "player-one/plugin-sdk/*": ["../runtime/src/plugin-sdk/*.ts"]
     }

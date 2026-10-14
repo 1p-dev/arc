@@ -8,11 +8,11 @@ const shouldWarnCompatImport =
 
 if (shouldWarnCompatImport) {
   process.emitWarning(
-    "player-one/plugin-sdk/compat is deprecated for new plugins. Migrate to focused player-one/plugin-sdk/<subpath> imports. See https://docs.openclaw.ai/plugins/sdk-migration",
+    "player-one/plugin-sdk/compat is deprecated for new plugins. Migrate to focused player-one/plugin-sdk/<subpath> imports.",
     {
       code: "PLAYER_ONE_PLUGIN_SDK_COMPAT_DEPRECATED",
       detail:
-        "Bundled plugins must use scoped plugin-sdk subpaths. External plugins may keep compat temporarily while migrating. Migration guide: https://docs.openclaw.ai/plugins/sdk-migration",
+        "Bundled plugins must use scoped plugin-sdk subpaths. External plugins may keep compat temporarily while migrating.",
     },
   );
 }

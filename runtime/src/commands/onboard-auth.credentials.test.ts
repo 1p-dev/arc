@@ -125,7 +125,7 @@ describe("onboard auth credentials secret refs", () => {
       }
       if (params.expectedMaterial !== undefined) {
         expect(profile?.key).toBeUndefined();
-        expect(profile?.keyRef).toMatchObject({ source: "vault", provider: "easy" });
+        expect(profile?.keyRef).toMatchObject({ source: "vault", provider: "player-one" });
         expect(await resolveVaultBackedKey(profile ?? {})).toBe(params.expectedMaterial);
       }
       for (const key of params.absent ?? []) {

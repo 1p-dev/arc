@@ -96,7 +96,7 @@ function isNativePlayerOneVaultRef(value: unknown, itemId: string): boolean {
   if (!isRecord(value)) {
     return false;
   }
-  return value.source === "vault" && value.provider === "easy" && value.id === itemId;
+  return value.source === "vault" && value.provider === "player-one" && value.id === itemId;
 }
 
 function appendPath(path: string, key: string, arrayIndex: boolean): string {

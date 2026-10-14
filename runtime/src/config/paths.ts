@@ -5,7 +5,7 @@ import { resolveHomeRelativePath, resolveRequiredHomeDir } from "../infra/home-d
 import type { PlayerOneConfig } from "./types.js";
 
 /**
- * The config-location fact (state dirnames, config filenames, resolution
+ * The config-location fact (state dirname, config filename, resolution
  * algorithm) is owned by ../canon/config-path.ts -- see canon.md ruling 16.
  * This module re-exports it unchanged and keeps only what is not that fact:
  * import-time constants, Nix mode, the runtime lock dir, OAuth paths, and the
@@ -16,9 +16,6 @@ export {
   resolveConfigPath,
   resolveConfigPathCandidate,
   resolveDefaultConfigCandidates,
-  resolveLegacyStateDir,
-  resolveLegacyStateDirs,
-  resolveNewStateDir,
   resolveStateDir,
 } from "../canon/config-path.js";
 
@@ -53,7 +50,7 @@ export const DEFAULT_GATEWAY_PORT = 18789;
 export function resolveGatewayLockDir(tmpdir: () => string = os.tmpdir): string {
   const base = tmpdir();
   const uid = typeof process.getuid === "function" ? process.getuid() : undefined;
-  const suffix = uid != null ? `player-one-${uid}` : "openclaw";
+  const suffix = uid != null ? `player-one-${uid}` : "player-one";
   return path.join(base, suffix);
 }
 

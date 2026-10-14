@@ -36,7 +36,7 @@ describe("saveAuthProfileStore", () => {
             access: "oauth-access",
             refresh: "oauth-refresh",
             expires: Date.now() + 60_000,
-            oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+            oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
             idToken: "oauth-id-token", // secret-scan-ok
             clientSecret: "oauth-client-secret", // secret-scan-ok
             accountId: "account-one",
@@ -80,7 +80,7 @@ describe("saveAuthProfileStore", () => {
 
       expect(parsed.profiles["anthropic:default"]?.key).toBe("sk-anthropic-plain");
       expect(parsed.profiles["openai-codex:default"]).toMatchObject({
-        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
         accountId: "account-one",
       });
       expect(parsed.profiles["openai-codex:default"]?.access).toBeUndefined();

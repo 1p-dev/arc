@@ -51,8 +51,6 @@ import {
 } from "../config/sessions.js";
 import * as sessionPathsModule from "../config/sessions/paths.js";
 import { ensureSessionTranscriptHeader } from "../config/sessions/transcript.js";
-import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { createEngramLaunchAdmission } from "../engram/admission.js";
 import { ENGRAM_EMBEDDED_RUNTIME_REQUIRED_ERROR } from "../engram/runtime-policy.js";
 import { claimNextEngram, enqueueEngram, importLegacyEngramSettings, prepareEngramLaunch } from "../engram/store.js";
@@ -72,6 +70,8 @@ import {
 import { buildOutboundSessionContext } from "../infra/outbound/session-context.js";
 import { enqueueSystemEvent, peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
 import { requireNodeSqlite } from "../memory/sqlite.js";
+import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { resetPluginRuntimeStateForTest, setActivePluginRegistry } from "../plugins/runtime.js";
 import { resolveProjectSkillLibraryRoot } from "../projects/skills-store.js";
 import { createProject, setSessionProjectId } from "../projects/store.js";
@@ -174,7 +174,7 @@ function mockConfig(
       defaults: {
         model: { primary: "anthropic/claude-test-opus-d" },
         models: { "anthropic/claude-test-opus-d": {} },
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
         ...agentOverrides,
       },
       list: agentsList,
@@ -459,7 +459,7 @@ describe("agentCommand", () => {
           defaults: {
             model: { primary: "anthropic/claude-test-opus-d" },
             models: { "anthropic/claude-test-opus-d": {} },
-            workspace: path.join(home, "openclaw"),
+            workspace: path.join(home, "player-one"),
           },
         },
         session: { store, mainKey: "main" },
@@ -1454,7 +1454,7 @@ describe("agentCommand", () => {
             updatedAt: Date.now(),
           }),
         });
-        return { dir: params?.dir ?? path.join(home, "openclaw") };
+        return { dir: params?.dir ?? path.join(home, "player-one") };
       });
 
       await expect(

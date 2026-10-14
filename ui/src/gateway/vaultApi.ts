@@ -30,7 +30,7 @@ export interface VaultActorRef {
 
 export interface VaultRef {
   source: "vault";
-  provider: "easy";
+  provider: "player-one";
   id: string;
 }
 

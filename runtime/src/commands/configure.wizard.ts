@@ -51,7 +51,11 @@ async function resolveGatewaySecretInputForWizard(params: {
   }
 }
 
-async function runGatewayHealthCheck(params: { cfg: PlayerOneConfig; runtime: RuntimeEnv; port: number }): Promise<void> {
+async function runGatewayHealthCheck(params: {
+  cfg: PlayerOneConfig;
+  runtime: RuntimeEnv;
+  port: number;
+}): Promise<void> {
   const localLinks = resolveControlUiLinks({
     bind: params.cfg.gateway?.bind ?? "loopback",
     port: params.port,
@@ -84,12 +88,6 @@ async function runGatewayHealthCheck(params: { cfg: PlayerOneConfig; runtime: Ru
     await healthCommand({ json: false, timeoutMs: 10_000 }, params.runtime);
   } catch (err) {
     params.runtime.error(formatHealthCheckFailure(err));
-    note(
-      ["Docs:", "https://docs.openclaw.ai/gateway/health", "https://docs.openclaw.ai/gateway/troubleshooting"].join(
-        "\n",
-      ),
-      "Health check help",
-    );
   }
 }
 
@@ -170,7 +168,6 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
     [
       "Web search lets your agent look things up online using the `web_search` tool.",
       "Choose a provider. Some providers need an API key, and some work key-free.",
-      "Docs: https://docs.openclaw.ai/tools/web",
     ].join("\n"),
     "Web search",
   );
@@ -195,7 +192,6 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
         [
           "No web search providers are currently available under this plugin policy.",
           "Enable plugins or remove deny rules, then rerun configure.",
-          "Docs: https://docs.openclaw.ai/tools/web",
         ].join("\n"),
         "Web search",
       );
@@ -244,7 +240,7 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
           [
             `${entry.label} works without an API key.`,
             "Player One enabled the plugin and selected it as your web_search provider.",
-            `Docs: ${entry.docsUrl ?? "https://docs.openclaw.ai/tools/web"}`,
+            ...(entry.docsUrl ? [`Docs: ${entry.docsUrl}`] : []),
           ].join("\n"),
           "Web search",
         );
@@ -277,7 +273,6 @@ async function promptWebToolsConfig(nextConfig: PlayerOneConfig, runtime: Runtim
               "No key stored yet — web_search won't work until a key is available.",
               `Store your ${credentialLabel} here or set ${envVarNames} in the Gateway environment.`,
               `Get your API key at: ${entry.signupUrl}`,
-              "Docs: https://docs.openclaw.ai/tools/web",
             ].join("\n"),
             "Web search",
           );
@@ -324,14 +319,7 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
       const title = snapshot.valid ? "Existing config detected" : "Invalid config";
       note(summarizeExistingConfig(baseConfig), title);
       if (!snapshot.valid && snapshot.issues.length > 0) {
-        note(
-          [
-            ...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`),
-            "",
-            "Docs: https://docs.openclaw.ai/gateway/configuration",
-          ].join("\n"),
-          "Config issues",
-        );
+        note([...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`)].join("\n"), "Config issues");
       }
       if (!snapshot.valid) {
         outro("Config invalid. Fix the reported issues, then re-run configure.");
@@ -667,15 +655,7 @@ export async function runConfigureWizard(opts: ConfigureWizardParams, runtime: R
       ? "Gateway: reachable"
       : `Gateway: not detected${gatewayProbe.detail ? ` (${gatewayProbe.detail})` : ""}`;
 
-    note(
-      [
-        `Web UI: ${links.httpUrl}`,
-        `Gateway WS: ${links.wsUrl}`,
-        gatewayStatusLine,
-        "Docs: https://docs.openclaw.ai/web/control-ui",
-      ].join("\n"),
-      "Control UI",
-    );
+    note([`Web UI: ${links.httpUrl}`, `Gateway WS: ${links.wsUrl}`, gatewayStatusLine].join("\n"), "Control UI");
 
     outro("Configure complete.");
   } catch (err) {

@@ -27,7 +27,7 @@ function runtime() {
       status: "ready" as const,
       connectionRef: {
         source: "connection" as const,
-        provider: "easy" as const,
+        provider: "player-one" as const,
         adapter: "google-workspace",
         id: "connection-1",
       },

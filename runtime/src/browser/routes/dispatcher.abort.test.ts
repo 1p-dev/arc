@@ -84,9 +84,9 @@ describe("browser route dispatcher (abort)", () => {
       }
       return {
         profile: {
-          name: profileName ?? "easy",
+          name: profileName ?? "player-one",
           cdpUrl: "http://127.0.0.1:18800",
-          driver: "openclaw",
+          driver: "player-one",
         },
       };
     });

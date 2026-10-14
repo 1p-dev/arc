@@ -30,8 +30,9 @@ describe("isGatewayArgv", () => {
     expect(isGatewayArgv(["tsx", "/srv/player-one/src/index.ts", "gateway"])).toBe(true);
   });
 
-  it("matches the openclaw executable but gates the gateway binary behind the opt-in flag", () => {
-    expect(isGatewayArgv(["C:\\bin\\player-one.cmd", "gateway"])).toBe(true);
+  it("matches the 1p executable but gates the gateway binary behind the opt-in flag", () => {
+    expect(isGatewayArgv(["C:\\bin\\1p.cmd", "gateway"])).toBe(true);
+    expect(isGatewayArgv(["/usr/local/bin/1p", "gateway"])).toBe(true);
     expect(isGatewayArgv(["/usr/local/bin/player-one-gateway", "gateway"])).toBe(false);
     expect(
       isGatewayArgv(["/usr/local/bin/player-one-gateway", "gateway"], {

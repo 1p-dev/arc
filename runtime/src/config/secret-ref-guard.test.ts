@@ -9,7 +9,7 @@ import { restoreRedactedSecretRefs } from "./secret-ref-guard.js";
  * Slack tokens and the runtime auth token -- and every channel that needed them
  * came up `not configured`.
  */
-const redactedRef = () => ({ source: "vault", provider: "easy", id: REDACTED_SENTINEL });
+const redactedRef = () => ({ source: "vault", provider: "player-one", id: REDACTED_SENTINEL });
 
 describe("restoreRedactedSecretRefs", () => {
   it("repairs a round-tripped snapshot from the config on disk", () => {
@@ -17,18 +17,18 @@ describe("restoreRedactedSecretRefs", () => {
       channels: {
         telegram: {
           accounts: {
-            main: { botToken: { source: "vault", provider: "easy", id: "2ac84e78-real" } },
+            main: { botToken: { source: "vault", provider: "player-one", id: "2ac84e78-real" } },
             "frank-mai-test": {
-              botToken: { source: "vault", provider: "easy", id: "41a72368-real" },
+              botToken: { source: "vault", provider: "player-one", id: "41a72368-real" },
             },
           },
         },
         slack: {
-          botToken: { source: "vault", provider: "easy", id: "a20b6890-real" },
-          appToken: { source: "vault", provider: "easy", id: "b5448dc9-real" },
+          botToken: { source: "vault", provider: "player-one", id: "a20b6890-real" },
+          appToken: { source: "vault", provider: "player-one", id: "b5448dc9-real" },
         },
       },
-      gateway: { auth: { token: { source: "vault", provider: "easy", id: "33b2b9fd-real" } } },
+      gateway: { auth: { token: { source: "vault", provider: "player-one", id: "33b2b9fd-real" } } },
     };
     const next = {
       channels: {
@@ -63,10 +63,10 @@ describe("restoreRedactedSecretRefs", () => {
 
   it("leaves an honest write untouched", () => {
     const next = {
-      channels: { slack: { botToken: { source: "vault", provider: "easy", id: "new-id" } } },
+      channels: { slack: { botToken: { source: "vault", provider: "player-one", id: "new-id" } } },
     };
     const result = restoreRedactedSecretRefs(next, {
-      channels: { slack: { botToken: { source: "vault", provider: "easy", id: "old-id" } } },
+      channels: { slack: { botToken: { source: "vault", provider: "player-one", id: "old-id" } } },
     });
     expect(result).toEqual({ restored: [], unrecoverable: [] });
     // Rotating a secret to a genuinely different id must still work.
@@ -77,8 +77,8 @@ describe("restoreRedactedSecretRefs", () => {
     const next = { accounts: [{ token: redactedRef() }, { token: redactedRef() }] };
     const previous = {
       accounts: [
-        { token: { source: "vault", provider: "easy", id: "first" } },
-        { token: { source: "vault", provider: "easy", id: "second" } },
+        { token: { source: "vault", provider: "player-one", id: "first" } },
+        { token: { source: "vault", provider: "player-one", id: "second" } },
       ],
     };
     const result = restoreRedactedSecretRefs(next, previous);

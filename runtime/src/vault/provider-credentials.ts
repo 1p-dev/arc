@@ -29,10 +29,10 @@ export function parseProviderVaultRef(value: unknown): VaultRef {
     throw new ProviderVaultCredentialInputError("credentialRef must contain only source, provider, and id");
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+  if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id || id.length > 200) {
     throw new ProviderVaultCredentialInputError("credentialRef must be a native Player One VaultRef object");
   }
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 function normalizeProvider(provider: string): string {
@@ -437,7 +437,7 @@ export async function storeProviderVaultCredential(
 
   return {
     sourceId,
-    ref: { source: "vault", provider: "easy", id: item.id },
+    ref: { source: "vault", provider: "player-one", id: item.id },
     item,
   };
 }

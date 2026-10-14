@@ -1,8 +1,8 @@
 ---
 name: config-safety
-description: "MANDATORY before any write to openclaw.json, whether by agent file-edit, easy config set, the runtime config.patch or config.apply RPC, or any other path that mutates the config file. The schema is strict zod on every section, so one unknown key or one wrong enum value stops the runtime starting on the next restart and takes the platform offline until someone with shell access edits the file by hand. Read this and the relevant config-section child skill before the write."
+description: "MANDATORY before any write to 1p.json, whether by agent file-edit, 1p config set, the runtime config.patch or config.apply RPC, or any other path that mutates the config file. The schema is strict zod on every section, so one unknown key or one wrong enum value stops the runtime starting on the next restart and takes the platform offline until someone with shell access edits the file by hand. Read this and the relevant config-section child skill before the write."
 tier: deferred
-tags: [config, openclaw, schema, validation, safety, providers, models]
+tags: [config, player-one, schema, validation, safety, providers, models]
 metadata:
   player-one:
     emoji: "\U0001F6E1"
@@ -38,7 +38,7 @@ This is GitHub issue [#63](https://github.com/agency-agent/agency-agent/issues/6
 
 The sanctioned general config writer is `site_admin`. It takes a per-request lock, validates against the strict schema, snapshots the live file into `config-backups/<ts>.bak.json`, atomically rewrites the target (resolving the state-dir symlink), and returns the before -> after diff. Per-agent tool policy is the exception: operators manage it in **Agents > Advanced > Tools** through `agent.tools.set`, and `site_admin` rejects agent `tools` and `tools.*` fields. **Direct file writes to `1p.json` are blocked** at the tool layer (since v0.2.29).
 
-The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`EASY_STATE_DIR/openclaw.json`) and bare-metal installs (`~/.openclaw/openclaw.json`). Use `site_admin` actions and the runtime looks the file up correctly.
+The actual config file path is shown in the System paths block of your system prompt -- you don't need to hardcode it, and it differs between k8s tenants (`PLAYER_ONE_STATE_DIR/1p.json`) and bare-metal installs (`~/.1p/1p.json`). Use `site_admin` actions and the runtime looks the file up correctly.
 
 | Surface | When | Validation | Notes |
 |---|---|---|---|
@@ -197,7 +197,6 @@ If this skill or its children disagree with the actual schema, the schema wins. 
 - [player-one/src/config/zod-schema.agent-runtime.ts](../../../player-one/src/config/zod-schema.agent-runtime.ts) -- tools, agent runtime, heartbeat
 - [player-one/src/config/types.player-one.ts](../../../player-one/src/config/types.player-one.ts) -- root TypeScript type with the 35 top-level sections
 - [player-one/src/config/schema.help.ts](../../../player-one/src/config/schema.help.ts) -- per-field human-readable help (1639 entries)
-- [openclaw/docs/cli/config.md](../../../openclaw/docs/cli/config.md) -- full CLI reference for `easy config get/set/unset/validate`
 - [player-one/docs/gateway/configuration.md](../../../player-one/docs/gateway/configuration.md) -- hot reload and `config.patch`/`config.apply` RPC docs
 
 ## Recovery -- if it's already broken

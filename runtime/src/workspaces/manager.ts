@@ -3,7 +3,6 @@ import * as fs from "fs/promises";
 import * as nodePath from "path";
 import { ENGRAM_AGENT_ID } from "../agents/policy/system-agents.js";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
-import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import {
   emitWorkspaceDeleted,
   emitWorkspaceFilesUpdated,
@@ -13,6 +12,7 @@ import { isFoldConfigured } from "../knowledge/fold-client.js";
 import { foldDetach } from "../knowledge/fold-manager.js";
 import { listMemorySystems, type MemorySystemRow } from "../knowledge/memory-systems.js";
 import { SyncDirection, SyncOperationStatus, Workspace, WorkspaceMountPoint } from "../orchestration/types.js";
+import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
 import { ensureProjectEntityLinked } from "../projects/entity-links.js";
 import { deleteLinksForEntity, listProjects, resolveProjectIdByIdOrName } from "../projects/store.js";
 import { resolveWorkspaceBase } from "./files.js";
@@ -85,10 +85,9 @@ function normaliseLocalPath(localPath: string): string {
  * Do two `workspaces.localPath` values name the same directory?
  *
  * Through the canon API, because one side is routinely a PERSISTED row and the
- * other a freshly DERIVED path. After the 2026-09-02 spelling flip a derived
- * path says `~/.easy/workspaces/<id>` while the row says `~/.openclaw/...`,
- * for the same directory -- so the lookup missed and the caller minted a
- * SECOND row for a workspace that already had one.
+ * other a freshly DERIVED path, and the two can reach the same directory by
+ * different routes (a symlink) -- compared raw, the lookup missed and the
+ * caller minted a SECOND row for a workspace that already had one.
  */
 function sameLocalPath(left: string, right: string): boolean {
   return isSamePath(left, right);

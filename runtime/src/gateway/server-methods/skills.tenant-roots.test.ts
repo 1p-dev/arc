@@ -97,9 +97,7 @@ describe("skills.status on a container tenant", () => {
     }
     vi.stubEnv("HOME", home);
     vi.stubEnv("PLAYER_ONE_HOME", "");
-    vi.stubEnv("PLAYER_ONE_HOME", "");
     vi.stubEnv("PLAYER_ONE_STATE_DIR", stateDir);
-    vi.stubEnv("PLAYER_ONE_STATE_DIR", "");
     vi.stubEnv("PLAYER_ONE_BUNDLED_SKILLS_DIR", makeTempRoot("skills-status-bundled-"));
     vi.stubEnv("PLAYER_ONE_BUNDLED_PLUGINS_DIR", path.join(stateDir, "no-such-bundled-plugins"));
     setRuntimeConfigSnapshot({ agents: { defaults: { workspace: workspaceDir } } } as unknown as PlayerOneConfig);

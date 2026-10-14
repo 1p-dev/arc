@@ -51,7 +51,7 @@ export interface OpenFolder {
 /**
  * Opens a folder without following a link and checks it is the one listed
  * (`listed`, from lstat). With `listed` null it opens a root the caller has
- * already resolved, whose own path may be a link (`~/.openclaw` to `~/.easy`).
+ * already resolved, whose own path may be a link.
  * Null when it is gone, is no longer a folder, or is not the folder listed.
  */
 export async function openFolder(path: string, listed: Identity | null): Promise<OpenFolder | null> {

@@ -70,24 +70,9 @@ function parse(result: { content: Array<{ type: string; text?: string }> }): any
 
 beforeAll(() => {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "site-admin-result-"));
-  // The fixture deliberately models a legacy-pinned host (today's real
-  // installs): the R1/D1 both-spellings test below depends on the LEGACY
-  // config-path pin being the ambient one, with the Player One spelling absent.
-  // This suite is tool-excluded (env-pair-authority) for exactly that reason.
-  //
-  // The agent-files gate is the one key that must carry the PLAYER_ONE spelling
-  // here, and the asymmetry is the canon's, not an oversight. Only the three
-  // PATH pairs are `resolvedByCanon` -- `canon/config-path.ts` reads those
-  // through `readPlayerOneEnv`, so a legacy pin reaches them with no boot mapping.
-  // Every other pair, `PLAYER_ONE_AGENT_FILES` included, reaches its read site
-  // because `applyPlayerOneEnvAliases` maps it at module evaluation, and that
-  // mapping is deliberately skipped under vitest so suites own their own
-  // environments. A legacy-only `PLAYER_ONE_AGENT_FILES` pin is therefore read
-  // by nothing here: the mode falls back to the vitest default "off", the
-  // per-agent files stop composing into `agents.list`, and every update_agent
-  // assertion in this file reds with `agent_not_found`. See
-  // `runtime/src/config/agent-files.env-spelling.test.ts` for the pin on both
-  // halves of that.
+  // The agent-files gate must be pinned here: under vitest its default is
+  // "off", the per-agent files stop composing into `agents.list`, and every
+  // update_agent assertion in this file reds with `agent_not_found`.
   for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES"]) {
     savedEnv[key] = process.env[key];
   }
@@ -457,45 +442,25 @@ describe("site_admin persisted write results", () => {
     expect(readAgent("main").name).toBe("Main");
   });
 
-  it("pins the validation temp path under both spellings and restores both (R1/D1)", async () => {
-    // The validator's env window pinned only the LEGACY spelling, so the
-    // canon's own read fired a false [deprecated-env] notice and, on a host
-    // with PLAYER_ONE_CONFIG_PATH set, the temp pin silently LOST to it and the
-    // validator judged the live file instead of the candidate. Both spellings
-    // now carry the temp path for the window, and both are restored after.
-    const savedPlayerOne = process.env.PLAYER_ONE_CONFIG_PATH;
-    delete process.env.PLAYER_ONE_CONFIG_PATH;
-    try {
-      let windowPlayerOne: string | undefined;
-      let windowLegacy: string | undefined;
-      runtime.onValidate = () => {
-        windowPlayerOne = process.env.PLAYER_ONE_CONFIG_PATH;
-        windowLegacy = process.env.PLAYER_ONE_CONFIG_PATH;
-      };
+  it("pins the validation temp path and restores it", async () => {
+    // A temp pin that lost to the host's config path would have the validator
+    // judge the live file instead of the candidate.
+    let windowConfigPath: string | undefined;
+    runtime.onValidate = () => {
+      windowConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    };
 
-      const result = parse(
-        await createSiteAdminTool().execute("test", {
-          action: "update_config",
-          section: "gateway",
-          updates: { port: 18790 },
-        }),
-      );
+    const result = parse(
+      await createSiteAdminTool().execute("test", {
+        action: "update_config",
+        section: "gateway",
+        updates: { port: 18790 },
+      }),
+    );
 
-      expect(result.error).toBeUndefined();
-      const tmpPath = `${runtime.configPath}.validate-tmp`;
-      expect(windowPlayerOne).toBe(tmpPath);
-      expect(windowLegacy).toBe(tmpPath);
-      // Restored: the legacy spelling back to the fixture's pin, the Easy
-      // spelling back to absent -- leaving it set would mask the host env.
-      expect(process.env.PLAYER_ONE_CONFIG_PATH).toBe(runtime.configPath);
-      expect(process.env.PLAYER_ONE_CONFIG_PATH).toBeUndefined();
-    } finally {
-      if (savedPlayerOne === undefined) {
-        delete process.env.PLAYER_ONE_CONFIG_PATH;
-      } else {
-        process.env.PLAYER_ONE_CONFIG_PATH = savedPlayerOne;
-      }
-    }
+    expect(result.error).toBeUndefined();
+    expect(windowConfigPath).toBe(`${runtime.configPath}.validate-tmp`);
+    expect(process.env.PLAYER_ONE_CONFIG_PATH).toBe(runtime.configPath);
   });
 
   it("returns both landed root changes and missing agent changes after a partial batch", async () => {

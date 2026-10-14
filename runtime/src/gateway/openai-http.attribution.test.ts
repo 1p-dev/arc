@@ -31,8 +31,8 @@ type Surface = "/v1/chat/completions" | "/v1/responses";
 
 function bodyFor(surface: Surface, extra: Record<string, unknown> = {}, text = "hello from a script"): unknown {
   return surface === "/v1/chat/completions"
-    ? { model: "easy:main", messages: [{ role: "user", content: text }], ...extra }
-    : { model: "easy:main", input: text, ...extra };
+    ? { model: "player-one:main", messages: [{ role: "user", content: text }], ...extra }
+    : { model: "player-one:main", input: text, ...extra };
 }
 
 let harness: Awaited<ReturnType<typeof createGatewaySuiteHarness>>;

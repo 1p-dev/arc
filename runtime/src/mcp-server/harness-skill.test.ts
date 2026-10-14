@@ -73,17 +73,19 @@ describe("the shipped Player One skill", () => {
 
 describe("reading the version", () => {
   it("takes metadata.version from the front matter and nothing else", () => {
-    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe("2.3.4");
-    expect(readHarnessSkillVersion("---\nname: easy\nmetadata:\n  version: 2.3.4\n---\n")).toBe("2.3.4");
+    expect(readHarnessSkillVersion('---\nname: player-one\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe(
+      "2.3.4",
+    );
+    expect(readHarnessSkillVersion("---\nname: player-one\nmetadata:\n  version: 2.3.4\n---\n")).toBe("2.3.4");
     // A top-level version is not where the version lives.
-    expect(readHarnessSkillVersion("---\nname: easy\nversion: 2.3.4\n---\n")).toBeNull();
+    expect(readHarnessSkillVersion("---\nname: player-one\nversion: 2.3.4\n---\n")).toBeNull();
     // Nor is a version in the body.
-    expect(readHarnessSkillVersion("---\nname: easy\n---\nmetadata:\n  version: 9.9.9\n")).toBeNull();
+    expect(readHarnessSkillVersion("---\nname: player-one\n---\nmetadata:\n  version: 9.9.9\n")).toBeNull();
     expect(readHarnessSkillVersion("# no front matter\n")).toBeNull();
   });
 
   it("refuses a skill with no version rather than serving one", () => {
-    expect(() => buildHarnessSkill("---\nname: easy\n---\n# PlayerOne\n")).toThrow(/metadata\.version/);
+    expect(() => buildHarnessSkill("---\nname: player-one\n---\n# PlayerOne\n")).toThrow(/metadata\.version/);
   });
 
   it("hashes the text into a short content check", () => {

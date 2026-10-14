@@ -11,7 +11,7 @@ import { useState } from "react";
  * time, so each reads the saved position on mount; there's no need for live
  * cross-instance sync.
  */
-const KEY = "easy:preview-pill-pos:v2";
+const KEY = "player-one:preview-pill-pos:v2";
 
 export interface PillPos {
   right: number;

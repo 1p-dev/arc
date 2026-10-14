@@ -179,17 +179,17 @@ describe("the flap that collapses the tabs", () => {
     fireEvent.click(screen.getByRole("button", { name: "Hide the tabs" }));
     expect(screen.queryByTestId("panel-host")).toBeNull();
     expect(screen.getByRole("button", { name: "Show the tabs (2)" })).toHaveAttribute("aria-expanded", "false");
-    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBe("1");
+    expect(localStorage.getItem(`player-one:panels-collapsed:${CHAT}`)).toBe("1");
     // The tabs stay with the chat: collapsing closes none of them.
     expect(mocks.gateway.request).not.toHaveBeenCalledWith("panels.close", expect.anything());
 
     fireEvent.click(screen.getByRole("button", { name: "Show the tabs (2)" }));
     expect(screen.getByTestId("panel-host")).toBeTruthy();
-    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+    expect(localStorage.getItem(`player-one:panels-collapsed:${CHAT}`)).toBeNull();
   });
 
   it("stays collapsed on reload, and a tab the agent opens brings the stack back", async () => {
-    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    localStorage.setItem(`player-one:panels-collapsed:${CHAT}`, "1");
     const view = render(workspace());
     await act(async () => {});
     expect(screen.queryByTestId("panel-host")).toBeNull();
@@ -201,7 +201,7 @@ describe("the flap that collapses the tabs", () => {
   });
 
   it("paints at the width this browser last saw while the runtime's answer is on its way, and remembers the answer (ruling 30)", async () => {
-    localStorage.setItem(`easy:panels-seen:${CHAT}`, "1");
+    localStorage.setItem(`player-one:panels-seen:${CHAT}`, "1");
     mocks.panelsState = { tabs: [], activeTabId: null, rev: 0 };
     mocks.panelsLoaded = false;
     try {
@@ -217,14 +217,14 @@ describe("the flap that collapses the tabs", () => {
       view.rerender(workspace());
       await act(async () => {});
       expect(mocks.threadProps.at(-1)?.squeezed).toBe(false);
-      expect(localStorage.getItem(`easy:panels-seen:${CHAT}`)).toBeNull();
+      expect(localStorage.getItem(`player-one:panels-seen:${CHAT}`)).toBeNull();
     } finally {
       mocks.panelsLoaded = true;
     }
   });
 
   it("brings a collapsed stack back when the person asks for the files, even with the Files tab already there", async () => {
-    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    localStorage.setItem(`player-one:panels-collapsed:${CHAT}`, "1");
     mocks.panelsState = { tabs: [{ ...tab("t1", "Files"), kind: "folder", source: { workspaceId: "ws-1" } }], activeTabId: "t1", rev: 1 };
     render(
       <MemoryRouter>
@@ -239,11 +239,11 @@ describe("the flap that collapses the tabs", () => {
     expect(onOpenPreview).toBeTypeOf("function");
     await act(async () => onOpenPreview?.());
     expect(screen.getByTestId("panel-host")).toBeTruthy();
-    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+    expect(localStorage.getItem(`player-one:panels-collapsed:${CHAT}`)).toBeNull();
   });
 
   it("brings a collapsed stack back when a link opens a tab, even one already open (the 2026-10-13 report)", async () => {
-    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    localStorage.setItem(`player-one:panels-collapsed:${CHAT}`, "1");
     mocks.panelsState = {
       tabs: [{ ...tab("t1", "Colour Playground"), kind: "file", source: { workspaceId: "ws-1", path: "demos/colour-playground.html" } }],
       activeTabId: "t1",
@@ -255,11 +255,11 @@ describe("the flap that collapses the tabs", () => {
     const onWorkspaceOpen = mocks.threadProps.at(-1)?.onWorkspaceOpen as (target: { workspaceId: string; path?: string }) => void;
     await act(async () => onWorkspaceOpen({ workspaceId: "ws-1", path: "demos/colour-playground.html" }));
     expect(screen.getByTestId("panel-host")).toBeTruthy();
-    expect(localStorage.getItem(`easy:panels-collapsed:${CHAT}`)).toBeNull();
+    expect(localStorage.getItem(`player-one:panels-collapsed:${CHAT}`)).toBeNull();
   });
 
   it("brings a collapsed stack back when a page link opens a tab", async () => {
-    localStorage.setItem(`easy:panels-collapsed:${CHAT}`, "1");
+    localStorage.setItem(`player-one:panels-collapsed:${CHAT}`, "1");
     render(workspace());
     await act(async () => {});
     expect(screen.queryByTestId("panel-host")).toBeNull();

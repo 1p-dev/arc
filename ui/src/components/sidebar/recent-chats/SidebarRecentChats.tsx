@@ -110,7 +110,7 @@ export interface SidebarRecentChatsProps {
   menuPulse?: number;
   onPickerActivity?: () => void;
   topContent?: ReactNode;
-  rider?: SidebarRecentChatsSidekickScope;
+  sidekick?: SidebarRecentChatsSidekickScope;
 }
 
 /**
@@ -200,7 +200,7 @@ export function sidebarTeamAnchor(
   };
 }
 
-export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, rider }: SidebarRecentChatsProps) {
+export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse, onPickerActivity, topContent, sidekick }: SidebarRecentChatsProps) {
   const navigate = useNavigate();
   const location = useLocation();
   const { activeSession, continueSession, forkSession, resetChat, selectedAgentId, setSelectedAgentId } = useSession();
@@ -264,7 +264,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // new-chat routes deliberately clear the highlight. Keys are lowercased
   // because deep-linked URLs can differ in case from the index.
   const onChatSurface = location.pathname === "/" || location.pathname === "/chat" || location.pathname.startsWith("/chat/");
-  const activeKey = rider
+  const activeKey = sidekick
     ? sidekick.activeKey?.toLowerCase()
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key)?.toLowerCase()
@@ -274,7 +274,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   // the wiring commit left it on the shelf. Its own read, not the strip's:
   // the sidebar's list shows at least SIDEBAR_MIN_HELPERS even when they are
   // old (operator, 2026-09-16), the strip keeps the active window.
-  const activeTeamKey = rider
+  const activeTeamKey = sidekick
     ? sidekick.activeKey ?? ""
     : onChatSurface && !isNewChatPath(location.pathname)
       ? (sessionKeyFromChatPath(location.pathname) ?? activeSession?.key ?? "")
@@ -346,7 +346,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   const routeScopeIntent = sidebarAgentRouteIntent(location.pathname);
   // The panel's header owns the agent; the site's list reads it off the route
   // and the shared selection.
-  const requestedAgentId = rider ? sidekick.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
+  const requestedAgentId = sidekick ? sidekick.agentId : sidebarAgentIdForPath(location.pathname, selectedAgentId);
   const agentScope = resolveSidebarAgentScope(sidebarAgents, requestedAgentId, agentsReady);
   const projectSelectedAgentId = agentScope.agentId;
   const interactionScopeKey = projectScopeReady
@@ -476,9 +476,9 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   useEffect(() => {
     // The panel's scope is its own and never the shared selection, so it must
     // not rewrite the selection either.
-    if (rider || routeScopeIntent.kind !== "none" || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
+    if (sidekick || routeScopeIntent.kind !== "none" || !agentsReady || !selectedAgentId || projectSelectedAgentId) return;
     setSelectedAgentId(sidebarAgents.some((agent) => agent.id === "main") ? "main" : null);
-  }, [agentsReady, rider, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
+  }, [agentsReady, sidekick, sidebarAgents, projectSelectedAgentId, routeScopeIntent.kind, selectedAgentId, setSelectedAgentId]);
 
   const [pickingAgent, setPickingAgent] = useState(false);
   // Clicking anything in the nav above collapses the picker back to the chat
@@ -733,7 +733,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       void continueSession(key);
       // On the panel's own route, or the route guard would only have to put
       // a `/chat/...` entry back there (SidekickRouteGuard).
-      if (rider) sidekick.onOpen(key);
+      if (sidekick) sidekick.onOpen(key);
       else pushSidebarChatHistoryEntry(navigate, key);
       // Tell the parent shell we've navigated so it can dismiss any
       // overlay it's hosting us inside. On desktop the prop is unset
@@ -1293,7 +1293,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
 
   const filterMenu = (
     <SidebarFilterMenu
-      placement={rider ? "heading" : "scope-row"}
+      placement={sidekick ? "heading" : "scope-row"}
       filter={chatFilter}
       onChange={setChatFilter}
       onMarkAllRead={requestMarkAllRead}
@@ -1502,7 +1502,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
   );
 
   return (
-    <div data-sidebar-chat-list data-sidekick-list={rider ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
+    <div data-sidebar-chat-list data-sidekick-list={sidekick ? "" : undefined} className="relative flex-1 min-h-0 flex flex-col">
       {/* ONE scroller for the whole sidebar body: the nav (passed in as
           topContent), the agent-scope row, and the chat list scroll
           together, so every row shares the same right edge. The native
@@ -1539,7 +1539,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
           glyph lines up with the pins below. The panel's header is its agent
           switcher (SidekickHeader), so the panel keeps the filter in its first
           heading instead. */}
-      {!rider && (
+      {!sidekick && (
         <div data-sidebar-scope-row className="flex items-center gap-1 px-2 py-0.5">
           {agentSwitcher}
           {filterMenu}
@@ -1741,7 +1741,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
             <div data-push-header className={`sticky ${selectionMode ? "top-11" : "top-0"} z-10 ${SIDEBAR_GROUP_HEADER} [&>*]:opacity-[var(--push-fade,1)]`}>
               <span className={SIDEBAR_GROUP_HEADING}>Recent</span>
               <div className="flex-1" aria-hidden="true" />
-              {rider ? filterMenu : null}
+              {sidekick ? filterMenu : null}
             </div>
             {parentStandIn ? (
               <div data-testid="sidebar-parent-stand-in">{renderChatRow(parentStandIn)}</div>
@@ -1763,7 +1763,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
                   {group.label}
                 </button>
                 <div className="flex-1" aria-hidden="true" />
-                {rider && gi === 0 ? filterMenu : null}
+                {sidekick && gi === 0 ? filterMenu : null}
               </div>
               <div>
                 {/* A direct child of the spaced column, like every row, so
@@ -1783,7 +1783,7 @@ export function SidebarRecentChats({ agents, agentsReady, onNavigate, menuPulse,
       ) : null}
       {/* Search all chats link. Not on the panel, which cannot leave its
           page: the route guard would only put it back. */}
-      {!rider && <button
+      {!sidekick && <button
         onClick={() => {
           navigate("/search?scope=sessions");
           onNavigate?.();

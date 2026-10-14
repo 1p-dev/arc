@@ -14,16 +14,16 @@ import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolvePlayerOneManagedSkillsDir } from "../../canon/paths.js";
-import { captureEnv, playerOneEnvNamesToClear } from "../../test-utils/env.js";
+import { captureEnv } from "../../test-utils/env.js";
 import { createSiteAdminTool, unresolvedAddedSkills } from "./site-admin.js";
 
 const envKeys = [
   "HOME",
   "PLAYER_ONE_STATE_DIR",
   "PLAYER_ONE_CONFIG_PATH",
-  ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
-  ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
-  ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_CONFIG_DIR",
+  "PLAYER_ONE_AGENT_FILES",
 ];
 
 let envSnapshot: ReturnType<typeof captureEnv>;

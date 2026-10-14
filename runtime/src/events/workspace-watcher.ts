@@ -207,13 +207,10 @@ function isSkipped(resolved: string): boolean {
  * Both halves come from one `relativeWithin` call, and that is the whole
  * point. `entry.localPath` is a PERSISTED `workspaces.localPath` while
  * `changedPath` is a chokidar event spelled by whichever root the watcher was
- * started on -- and since the 2026-09-02 flip a base watcher rooted at the
- * resolver's answer emits `~/.easy/...` against rows that say `~/.openclaw`.
- * Raw, nothing matched and every event was silently dropped. Matching over
- * both spellings while measuring the remainder against the row's own spelling
- * would be worse still: the remainder would climb out as `../../.1p/...`
- * and be emitted, sent to Fold and used as a plan.md basePath. So the callers
- * take the remainder from here rather than computing their own.
+ * started on, which may reach the same tree through a symlink. Measuring the
+ * remainder apart from the match could let it climb out as `../../...` and be
+ * emitted, sent to Fold and used as a plan.md basePath. So the callers take
+ * the remainder from here rather than computing their own.
  */
 function matchWorkspace(
   changedPath: string,

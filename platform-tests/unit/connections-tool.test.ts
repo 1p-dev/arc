@@ -38,7 +38,7 @@ describe("connections tool", () => {
     // runtime tool rather than a plugin one.
     expect(searchTools("connections")).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({ name: "connections", source: "openclaw" }),
+        expect.objectContaining({ name: "connections", source: "player-one" }),
       ]),
     );
     // Owner-only: asserted at the SINGLE SOURCE, not as a flag on the
@@ -63,7 +63,7 @@ describe("connections tool", () => {
       },
       { getRuntime: () => calls as never, getProjectId: () => "project-a" },
     );
-    const ref = { source: "vault", provider: "easy", id: "vault-item-1" };
+    const ref = { source: "vault", provider: "player-one", id: "vault-item-1" };
 
     const result = await tool.execute("call-1", {
       action: "start",
@@ -102,7 +102,7 @@ describe("connections tool", () => {
     );
     const connectionRef = {
       source: "connection",
-      provider: "easy",
+      provider: "player-one",
       adapter: "google-workspace",
       id: "vault-item-connected",
     };
@@ -133,7 +133,7 @@ describe("connections tool", () => {
     expect(calls.start).toHaveBeenCalledWith(
       expect.objectContaining({
         adapter: "google-workspace",
-        credentialRef: { source: "vault", provider: "easy", id: "vault-item-connected" },
+        credentialRef: { source: "vault", provider: "player-one", id: "vault-item-connected" },
         options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
       }),
     );
@@ -255,7 +255,7 @@ describe("connections tool", () => {
         adapter: "google-workspace",
         services: ["calendar"],
         access: "readwrite",
-        credentialRef: { source: "vault", provider: "easy", id: "vault-item-home" },
+        credentialRef: { source: "vault", provider: "player-one", id: "vault-item-home" },
       }),
     );
 

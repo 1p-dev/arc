@@ -82,7 +82,9 @@ describe("docker build cache layout", () => {
     const dockerfile = await readRepoFile("Dockerfile.sandbox-browser");
 
     expect(dockerfile).toContain('LABEL player-one.browser-login.image="true"');
-    expect(setupScript).toContain('IMAGE_NAME="${PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE:-player-one-browser-login:bookworm-slim}"');
+    expect(setupScript).toContain(
+      'IMAGE_NAME="${PLAYER_ONE_BROWSER_LOGIN_DOCKER_IMAGE:-player-one-browser-login:bookworm-slim}"',
+    );
     expect(setupScript).toContain('KEEPER_LABEL="player-one.browser-login.image-keeper=true"');
     expect(setupScript).toContain("--network none");
     expect(setupScript).toContain("--read-only");
@@ -114,7 +116,7 @@ describe("docker build cache layout", () => {
     expect(
       indexOfPattern(
         dockerfile,
-        /^COPY(?:\s+--chown=\S+)?\s+tsconfig\.json tsconfig\.plugin-sdk\.dts\.json tsdown\.config\.ts vitest\.config\.ts vitest\.e2e\.config\.ts vitest\.performance-config\.ts easy\.mjs openclaw\.mjs \.\/$/m,
+        /^COPY(?:\s+--chown=\S+)?\s+tsconfig\.json tsconfig\.plugin-sdk\.dts\.json tsdown\.config\.ts vitest\.config\.ts vitest\.e2e\.config\.ts vitest\.performance-config\.ts 1p\.mjs \.\/$/m,
       ),
     ).toBeGreaterThan(installIndex);
     expect(indexOfPattern(dockerfile, /^COPY(?:\s+--chown=\S+)?\s+src \.\/src$/m)).toBeGreaterThan(installIndex);

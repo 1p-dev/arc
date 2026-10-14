@@ -285,13 +285,13 @@ describe("buildServiceEnvironment", () => {
     }
     expect(env.PLAYER_ONE_GATEWAY_PORT).toBe("18789");
     expect(env.PLAYER_ONE_GATEWAY_TOKEN).toBeUndefined();
-    expect(env.PLAYER_ONE_SERVICE_MARKER).toBe("openclaw");
+    expect(env.PLAYER_ONE_SERVICE_MARKER).toBe("player-one");
     expect(env.PLAYER_ONE_SERVICE_KIND).toBe("gateway");
     expect(typeof env.PLAYER_ONE_SERVICE_VERSION).toBe("string");
     expect(env.PLAYER_ONE_SYSTEMD_UNIT).toBe("player-one-gateway.service");
     expect(env.PLAYER_ONE_WINDOWS_TASK_NAME).toBe("Player One Gateway");
     if (process.platform === "darwin") {
-      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.openclaw.gateway");
+      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.player-one.gateway");
     }
   });
 
@@ -319,7 +319,7 @@ describe("buildServiceEnvironment", () => {
     expect(env.PLAYER_ONE_SYSTEMD_UNIT).toBe("player-one-gateway-work.service");
     expect(env.PLAYER_ONE_WINDOWS_TASK_NAME).toBe("Player One Gateway (work)");
     if (process.platform === "darwin") {
-      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.openclaw.work");
+      expect(env.PLAYER_ONE_LAUNCHD_LABEL).toBe("ai.player-one.work");
     }
   });
 
@@ -495,7 +495,7 @@ describe("resolveGatewayStateDir", () => {
 
   it("appends the profile suffix when set", () => {
     const env = { HOME: "/Users/test", PLAYER_ONE_PROFILE: "rescue" };
-    expect(resolveGatewayStateDir(env)).toBe(path.join("/Users/test", ".player-one-rescue"));
+    expect(resolveGatewayStateDir(env)).toBe(path.join("/Users/test", ".1p-rescue"));
   });
 
   it("treats default profiles as the base state dir", () => {
@@ -514,8 +514,8 @@ describe("resolveGatewayStateDir", () => {
   });
 
   it("preserves Windows absolute paths without HOME", () => {
-    const env = { PLAYER_ONE_STATE_DIR: "C:\\State\\openclaw" };
-    expect(resolveGatewayStateDir(env)).toBe("C:\\State\\openclaw");
+    const env = { PLAYER_ONE_STATE_DIR: "C:\\State\\player-one" };
+    expect(resolveGatewayStateDir(env)).toBe("C:\\State\\player-one");
   });
 });
 

@@ -14,7 +14,8 @@ import {
   type SessionNotification,
 } from "@agentclientprotocol/sdk";
 import { isKnownCoreToolId } from "../agents/tool-catalog.js";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { buildAgentRuntimeBaseEnv } from "../infra/agent-runtime-env.js";
 import { ensurePlayerOneCliOnPath } from "../infra/path-env.js";
 import { materializeWindowsSpawnProgram, resolveWindowsSpawnProgram } from "../plugin-sdk/windows-spawn.js";
@@ -338,14 +339,10 @@ function buildServerArgs(opts: AcpClientOptions): string[] {
   return args;
 }
 
-// Both spellings (R2): this marker exists to be read by a tenant's own shell
-// startup files, so dropping the legacy name would break a .bashrc written
-// against it. The legacy spelling is composed from the canon pair and lives
-// until the operator ends the compat window.
+// This marker exists to be read by a tenant's own shell startup files.
 function acpClientShellMarker(): Record<string, string> {
   return {
     PLAYER_ONE_SHELL: "acp-client",
-    [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "acp-client",
   };
 }
 
@@ -399,7 +396,7 @@ export function resolveAcpClientSpawnInvocation(
     platform: runtime.platform,
     env: runtime.env,
     execPath: runtime.execPath,
-    packageName: "openclaw",
+    packageName: PLAYER_ONE_PACKAGE_NAME,
     allowShellFallback: true,
   });
   const resolved = materializeWindowsSpawnProgram(program, params.serverArgs);
@@ -474,7 +471,7 @@ export async function createAcpClient(opts: AcpClientOptions = {}): Promise<AcpC
   const serverArgs = buildServerArgs(opts);
 
   const entryPath = resolveSelfEntryPath();
-  const defaultServerCommand = entryPath ? process.execPath : "openclaw";
+  const defaultServerCommand = entryPath ? process.execPath : CLI_COMMAND_NAME;
   const defaultServerArgs = entryPath ? [entryPath, ...serverArgs] : serverArgs;
   const usesDefaultGatewayBridge = !opts.serverCommand;
   const serverCommand = opts.serverCommand ?? defaultServerCommand;

@@ -22,7 +22,7 @@ describe("tool registry", () => {
 
     expect(entry).toMatchObject({
       name: "webhook",
-      source: "openclaw",
+      source: "player-one",
     });
     expect(searchTools("persistent inbound webhook endpoints")).toContainEqual(entry);
     expect(isOwnerOnlyToolName("webhook")).toBe(true);

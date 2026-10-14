@@ -11,7 +11,7 @@ function node(overrides: Partial<NodeListNode> & { nodeId: string }): NodeListNo
   return { connected: true, ...overrides };
 }
 
-const rider = node({
+const firstSidekick = node({
   nodeId: "sidekick-1",
   displayName: "Frank's PC",
   platform: "windows",
@@ -29,17 +29,17 @@ const phone = node({ nodeId: "ios-1", displayName: "Phone", commands: ["camera.l
 
 describe("selectExecNode", () => {
   it("picks the only Sidekick computer when no node is named", () => {
-    const selection = selectExecNode({ nodes: [rider, phone] });
-    expect(selection).toEqual({ ok: true, node: rider });
+    const selection = selectExecNode({ nodes: [firstSidekick, phone] });
+    expect(selection).toEqual({ ok: true, node: firstSidekick });
   });
 
   it("prefers a Sidekick computer over a headless node host", () => {
-    const selection = selectExecNode({ nodes: [headless, rider] });
+    const selection = selectExecNode({ nodes: [headless, firstSidekick] });
     expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("refuses rather than choosing between two attached computers", () => {
-    const selection = selectExecNode({ nodes: [rider, secondSidekick] });
+    const selection = selectExecNode({ nodes: [firstSidekick, secondSidekick] });
     expect(selection.ok).toBe(false);
     if (selection.ok) {
       return;
@@ -67,19 +67,19 @@ describe("selectExecNode", () => {
   });
 
   it("resolves a named node by id or display name", () => {
-    expect(selectExecNode({ nodes: [rider, secondSidekick], query: "sidekick-2" }).ok).toBe(true);
-    expect(selectExecNode({ nodes: [rider, secondSidekick], query: "frank's mac" }).ok).toBe(true);
+    expect(selectExecNode({ nodes: [firstSidekick, secondSidekick], query: "sidekick-2" }).ok).toBe(true);
+    expect(selectExecNode({ nodes: [firstSidekick, secondSidekick], query: "frank's mac" }).ok).toBe(true);
   });
 
   it("names the known nodes when the query matches none", () => {
-    const selection = selectExecNode({ nodes: [rider], query: "laptop" });
+    const selection = selectExecNode({ nodes: [firstSidekick], query: "laptop" });
     expect(selection.ok).toBe(false);
     expect(!selection.ok && selection.message).toContain("Frank's PC (sidekick-1)");
   });
 
   it("passes over a computer that has said it will not run a shell", () => {
     const observing = { ...secondSidekick, caps: ["sidekick.mode:observe"] };
-    const working = { ...rider, caps: ["vault.substitute", "sidekick.mode:full-access"] };
+    const working = { ...firstSidekick, caps: ["vault.substitute", "sidekick.mode:full-access"] };
     const selection = selectExecNode({ nodes: [observing, working] });
     expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
@@ -87,14 +87,14 @@ describe("selectExecNode", () => {
   it("takes a Change things computer with Run commands ticked", () => {
     // A shell no longer means Full access: Change things admits it when the
     // person has ticked the box (operator ruling 2026-09-07).
-    const ticked = { ...rider, caps: ["sidekick.mode:control", "sidekick.tool:shell"] };
+    const ticked = { ...firstSidekick, caps: ["sidekick.mode:control", "sidekick.tool:shell"] };
     const unticked = { ...secondSidekick, caps: ["sidekick.mode:control", "sidekick.tool:screen"] };
     const selection = selectExecNode({ nodes: [unticked, ticked] });
     expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("names the modes when every attached computer is unusable", () => {
-    const observing = { ...rider, caps: ["sidekick.mode:observe"] };
+    const observing = { ...firstSidekick, caps: ["sidekick.mode:observe"] };
     const controlling = { ...secondSidekick, caps: ["sidekick.mode:control", "sidekick.tool:act"] };
     const selection = selectExecNode({ nodes: [observing, controlling] });
     expect(selection.ok).toBe(false);
@@ -103,12 +103,12 @@ describe("selectExecNode", () => {
   });
 
   it("still treats a computer that reports no mode as a candidate", () => {
-    const selection = selectExecNode({ nodes: [rider, { ...secondSidekick, caps: ["sidekick.mode:off"] }] });
+    const selection = selectExecNode({ nodes: [firstSidekick, { ...secondSidekick, caps: ["sidekick.mode:off"] }] });
     expect(selection.ok && selection.node.nodeId).toBe("sidekick-1");
   });
 
   it("recognises a Sidekick node only by the command it declares", () => {
-    expect(isSidekickShellNode(rider)).toBe(true);
+    expect(isSidekickShellNode(firstSidekick)).toBe(true);
     expect(isSidekickShellNode(headless)).toBe(false);
     expect(isSidekickShellNode(node({ nodeId: "x" }))).toBe(false);
     expect(isSidekickShellNode(undefined)).toBe(false);

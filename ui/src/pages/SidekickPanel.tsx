@@ -343,7 +343,7 @@ export default function SidekickPanel() {
               <SidebarRecentChats
                 agents={agents}
                 agentsReady={agentsReady}
-                rider={{ agentId: routeAgentId, activeKey: openSessionKey, onOpen: openChat }}
+                sidekick={{ agentId: routeAgentId, activeKey: openSessionKey, onOpen: openChat }}
               />
             </div>
           ) : (

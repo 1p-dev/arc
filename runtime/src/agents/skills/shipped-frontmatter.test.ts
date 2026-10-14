@@ -4,7 +4,7 @@
  * `parseFrontmatterBlock` never throws. A block that is not valid YAML falls
  * through to the line reader, which hands every value back as raw text, so a
  * caller asking for a scalar still gets one and nothing anywhere looks wrong --
- * but `metadata:` then arrives as `easy:\n    emoji: "..."` instead of an
+ * but `metadata:` then arrives as `player-one:\n    emoji: "..."` instead of an
  * object, JSON5 refuses it, and every setting inside it silently does not
  * apply. Ten shipped skills sat like that from the day they were written
  * (#689): `flow-router` and `forge` among them, their emoji never rendered.
@@ -86,7 +86,7 @@ const DEFECTIVE = `---
 name: probe
 description: Route requests to the right workflow: author, compile, run.
 metadata:
-  easy:
+  player-one:
     emoji: "🔀"
     always: true
 ---
@@ -99,7 +99,7 @@ const REPAIRED = `---
 name: probe
 description: "Route requests to the right workflow: author, compile, run."
 metadata:
-  easy:
+  player-one:
     emoji: "🔀"
     always: true
 ---

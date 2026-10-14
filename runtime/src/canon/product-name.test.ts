@@ -1,7 +1,7 @@
 /**
  * Pins for the canon's product name.
  *
- * The operator ruled on 2026-09-02 that the product is Player One. Two things can
+ * The operator ruled on 2026-10-14 that the product is Player One. Two things can
  * quietly undo that: the constant itself, and a printing site that stops
  * importing it and spells the name again. The second is what actually happened
  * before this module existed -- four sites printed the same line from four

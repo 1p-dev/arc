@@ -66,13 +66,13 @@ type JsonRecord = Record<string, unknown>;
 
 type VaultRef = {
   source: "vault";
-  provider: "easy";
+  provider: "player-one";
   id: string;
 };
 
 type ConnectionRef = {
   source: "connection";
-  provider: "easy";
+  provider: "player-one";
   adapter: string;
   id: string;
 };
@@ -347,13 +347,13 @@ function findConnectionRef(value: unknown): ConnectionRef | undefined {
     if (
       isRecord(entry) &&
       entry.source === "connection" &&
-      entry.provider === "easy" &&
+      entry.provider === "player-one" &&
       typeof entry.adapter === "string" &&
       typeof entry.id === "string"
     ) {
       found = {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: entry.adapter,
         id: entry.id,
       };
@@ -1528,7 +1528,7 @@ async function assertExpectedRetainedBuildHistory(): Promise<void> {
 
 async function cleanupVaultFixture(): Promise<void> {
   const ref = connectionRef
-    ? { source: "vault" as const, provider: "easy" as const, id: connectionRef.id }
+    ? { source: "vault" as const, provider: "player-one" as const, id: connectionRef.id }
     : credentialRef;
   if (!ref) return;
 
@@ -1640,7 +1640,7 @@ describe("durable OAuth callback provenance", () => {
   const connectionId = "callback-intent-1";
   const expectedConnectionRef: ConnectionRef = {
     source: "connection",
-    provider: "easy",
+    provider: "player-one",
     adapter: ADAPTER_ID,
     id: "credential-1",
   };
@@ -2097,7 +2097,7 @@ describe.skipIf(!LIVE_ENABLED)("generic connection Flowdown live E2E", () => {
     await followAuthorisation(authorisationUrl);
     const expectedConnectionRef: ConnectionRef = {
       source: "connection",
-      provider: "easy",
+      provider: "player-one",
       adapter: ADAPTER_ID,
       id: expectedCredentialRef.id,
     };

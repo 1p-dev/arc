@@ -1097,7 +1097,7 @@ export function buildSubagentSystemPrompt(params: {
             'For ACP harness sessions (codex/claudecode/gemini), use `sessions_spawn` with `runtime: "acp"` (set `agentId` unless `acp.defaultAgent` is configured).',
             "`agents_list` applies to Player One agents targeted by `teammate`; ACP harness ids are controlled by `acp.allowedAgents`.",
             "Do not ask users to run slash commands or CLI when `sessions_spawn` can do it directly.",
-            "Do not use `exec` (`openclaw ...`, `acpx ...`) to spawn ACP sessions.",
+            "Do not use `exec` (`1p ...`, `acpx ...`) to spawn ACP sessions.",
             "ACP sessions continue in their bound thread; this is separate from Player One agent messaging.",
           ]
         : []),

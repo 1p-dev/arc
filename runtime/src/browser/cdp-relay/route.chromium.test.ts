@@ -131,7 +131,7 @@ describe.skipIf(!hasChromiumHeadlessShell())("the browser routes over a relay to
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({
       profile,
-      driver: "openclaw",
+      driver: "player-one",
       transport: "cdp",
       attachOnly: true,
     });

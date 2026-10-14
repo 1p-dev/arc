@@ -125,14 +125,14 @@ describe("resolveSlackThreadTs", () => {
 
 describe("buildSlackSlashCommandMatcher", () => {
   it("matches with or without a leading slash", () => {
-    const matcher = buildSlackSlashCommandMatcher("openclaw");
+    const matcher = buildSlackSlashCommandMatcher("player-one");
 
-    expect(matcher.test("openclaw")).toBe(true);
+    expect(matcher.test("player-one")).toBe(true);
     expect(matcher.test("/player-one")).toBe(true);
   });
 
   it("does not match similar names", () => {
-    const matcher = buildSlackSlashCommandMatcher("openclaw");
+    const matcher = buildSlackSlashCommandMatcher("player-one");
 
     expect(matcher.test("/player-one-bot")).toBe(false);
     expect(matcher.test("player-one-bot")).toBe(false);

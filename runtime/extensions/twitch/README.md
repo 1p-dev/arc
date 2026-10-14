@@ -27,7 +27,7 @@ Minimal config (simplified single-account):
   channels: {
     twitch: {
       enabled: true,
-      username: "openclaw",
+      username: "playeronebot",
       accessToken: "oauth:abc123...", // OAuth Access Token (add oauth: prefix)
       clientId: "xyz789...", // Client ID from Token Generator
       channel: "vevisk", // Channel to join (required)
@@ -52,13 +52,13 @@ Multi-account config (advanced):
       enabled: true,
       accounts: {
         default: {
-          username: "openclaw",
+          username: "playeronebot",
           accessToken: "oauth:abc123...",
           clientId: "xyz789...",
           channel: "vevisk",
         },
         channel2: {
-          username: "openclaw",
+          username: "playeronebot",
           accessToken: "oauth:def456...",
           clientId: "uvw012...",
           channel: "secondchannel",
@@ -77,13 +77,3 @@ Multi-account config (advanced):
    - Copy the **Access Token** to `token` property
    - Copy the **Client ID** to `clientId` property
 2. Start the gateway
-
-## Full documentation
-
-See https://docs.openclaw.ai/channels/twitch for:
-
-- Token refresh setup
-- Access control patterns
-- Multi-account configuration
-- Troubleshooting
-- Capabilities & limits

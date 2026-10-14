@@ -103,46 +103,13 @@ function parseArgs(argv) {
 function resolvePaths(options) {
   const resolveSuppliedPath = (value) => path.resolve(expandHome(String(value)));
   const homeDirectory = effectiveHomeDirectory();
-  const defaultStateCandidates = [
-    path.join(homeDirectory, ".1p"),
-    path.join(homeDirectory, ".clawdbot"),
-    path.join(homeDirectory, ".moldbot"),
-  ];
-  const defaultStateDir =
-    defaultStateCandidates.find((candidate) => {
-      try {
-        return fs.statSync(candidate).isDirectory();
-      } catch {
-        return false;
-      }
-    }) ?? defaultStateCandidates[0];
   const stateDir = options.stateDir
     ? resolveSuppliedPath(options.stateDir)
     : process.env.PLAYER_ONE_STATE_DIR
       ? resolveSuppliedPath(process.env.PLAYER_ONE_STATE_DIR)
-      : process.env.PLAYER_ONE_STATE_DIR
-        ? resolveSuppliedPath(process.env.PLAYER_ONE_STATE_DIR)
-        : defaultStateDir;
+      : path.join(homeDirectory, ".1p");
   const explicitConfigPath = options.configPath ?? process.env.PLAYER_ONE_CONFIG_PATH;
-  const configCandidates = (
-    explicitConfigPath
-      ? [explicitConfigPath]
-      : [
-          path.join(stateDir, "1p.json"),
-          path.join(stateDir, "clawdbot.json"),
-          path.join(stateDir, "moldbot.json"),
-        ]
-  )
-    .filter(Boolean)
-    .map(resolveSuppliedPath);
-  const configPath =
-    configCandidates.find((candidate) => {
-      try {
-        return fs.statSync(candidate).isFile();
-      } catch {
-        return false;
-      }
-    }) ?? configCandidates[0];
+  const configPath = resolveSuppliedPath(explicitConfigPath || path.join(stateDir, "1p.json"));
   return {
     stateDir,
     configPath,
@@ -708,7 +675,7 @@ function ingestCatalogueDb(db, label, source, candidates, totals, globalProbeRea
       ingestCatalogueTable(
         db,
         table,
-        label === "orchestration_db" ? "legacy" : "easy",
+        label === "orchestration_db" ? "legacy" : "player-one",
         source,
         candidates,
         totals,
@@ -1631,12 +1598,12 @@ export function scanTrashMigration(options = {}) {
   closeDatabase(sessions.db, globalProbeReasons, "sessions_db");
   if (!sessions.source.present) globalProbeReasons.add("sessions_db_missing");
 
-  const easy = openReadOnlyDatabase(paths.playerOneDb, "player_one_db", globalProbeReasons);
-  sources.playerOneDb = player-one.source;
-  if (1p.db) {
-    ingestCatalogueDb(1p.db, "player_one_db", player-one.source, candidates, totals, globalProbeReasons);
+  const playerOne = openReadOnlyDatabase(paths.playerOneDb, "player_one_db", globalProbeReasons);
+  sources.playerOneDb = playerOne.source;
+  if (playerOne.db) {
+    ingestCatalogueDb(playerOne.db, "player_one_db", playerOne.source, candidates, totals, globalProbeReasons);
   }
-  closeDatabase(1p.db, globalProbeReasons, "player_one_db");
+  closeDatabase(playerOne.db, globalProbeReasons, "player_one_db");
 
   const orchestration = openReadOnlyDatabase(
     paths.orchestrationDb,

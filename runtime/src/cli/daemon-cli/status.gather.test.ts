@@ -213,7 +213,7 @@ describe("gatherDaemonStatus", () => {
       daemonLoadedConfig = {
         gateway: {
           bind: "loopback",
-          auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-auth-token" } },
+          auth: { mode: "token", token: { source: "vault", provider: "player-one", id: "gateway-auth-token" } },
         },
       };
       serviceReadCommand.mockResolvedValueOnce({

@@ -155,7 +155,7 @@ describe("a bundled web-search plugin enabled by its key", () => {
     }
   });
 
-  const vaultRef = { source: "vault", provider: "easy", id: "9f1c2d3e-0000-4000-8000-000000000002" } as const;
+  const vaultRef = { source: "vault", provider: "player-one", id: "9f1c2d3e-0000-4000-8000-000000000002" } as const;
   const keyedEntry = (apiKey: unknown) => ({ config: { webSearch: { apiKey } } });
 
   it("lists a provider whose key was shared through the Vault, with no enabled flag", () => {
@@ -218,7 +218,9 @@ describe("a bundled web-search plugin enabled by its key", () => {
     it.each(keyed.map((provider) => [provider.id, provider] as const))(
       "%s: its plugin config, its search config and its environment variables",
       (_id, provider) => {
-        const viaPluginConfig: PlayerOneConfig = { plugins: { entries: { [provider.pluginId]: keyedEntry(vaultRef) } } };
+        const viaPluginConfig: PlayerOneConfig = {
+          plugins: { entries: { [provider.pluginId]: keyedEntry(vaultRef) } },
+        };
         expect(hasWebSearchProviderCredential(provider, viaPluginConfig)).toBe(true);
         expect(
           hasBundledWebSearchPluginKey({ pluginId: provider.pluginId, rootConfig: viaPluginConfig, env: {} }),

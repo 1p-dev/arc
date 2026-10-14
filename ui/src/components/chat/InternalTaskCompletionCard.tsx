@@ -13,11 +13,8 @@ import {
 } from "@/components/chat/TeamChatMessageCard";
 import { startsWithInternalContextMarker } from "@/lib/internal-context-marker";
 
-// The runtime emits the neutral marker; transcripts written before the rename
-// carry the legacy Easy and OpenClaw spellings until the legacy conversion
-// rewrites them, and a card that stopped matching those would show the raw
-// internal block in the operator's chat for their whole history. All three are
-// in lib/internal-context-marker.ts, pinned to the runtime's canon.
+// The runtime emits the internal context marker, kept in
+// lib/internal-context-marker.ts and pinned to the runtime's canon.
 const EVENT_MARKER = "[Internal task completion event]";
 const RESULT_BEGIN = "<<<BEGIN_UNTRUSTED_CHILD_RESULT>>>";
 const RESULT_END = "<<<END_UNTRUSTED_CHILD_RESULT>>>";

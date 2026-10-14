@@ -90,7 +90,7 @@ if (isMain) {
   installUncaughtExceptionHandler();
 
   void runLegacyCliEntry(process.argv).catch((err) => {
-    console.error("[openclaw] CLI failed:", formatUncaughtError(err));
+    console.error("[player-one] CLI failed:", formatUncaughtError(err));
     process.exit(1);
   });
 }

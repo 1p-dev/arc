@@ -219,15 +219,15 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 > Sidekick is a small app that pairs a Windows PC or a Mac to this instance. A person can pair as many computers as they like, the one in front of them or one elsewhere, and each one's owner chooses what Player One may do there: nothing, look only, change things, or everything. The download is **sidekick.1p.dev**. Route through `sidekick-router`.
 
 - **See what is on a computer's screen** -- "what's on my screen?", "screenshot the office PC", "which windows are open?"
-  Keywords: *easy rider, screen capture, window list, observe only*
+  Keywords: *sidekick, screen capture, window list, observe only*
 - **Click, type and drive an app for them** -- "fill this in on my machine", "press save in that window", "scroll down and read it".
-  Keywords: *easy rider, act on the screen, ui snapshot, click, type, takeover*
+  Keywords: *sidekick, act on the screen, ui snapshot, click, type, takeover*
 - **Run commands on their computer** -- "run this on the NAS", "what's installed on my PC?", "check disk space on the office machine".
-  Keywords: *exec host node, easy rider, run commands, persistent shell*
+  Keywords: *exec host node, sidekick, run commands, persistent shell*
 - **Read or write the folders they shared** -- "list my Documents", "save this into Projects on my PC".
-  Keywords: *easy rider, files, folder grants, fs read write*
+  Keywords: *sidekick, files, folder grants, fs read write*
 - **Get Sidekick installed and connected**, or wake a computer that is paired but not running -- "connect my computer", "install Sidekick", "my PC isn't showing".
-  Keywords: *easy rider setup, install, pair, sign in with browser, sidekick.1p.dev*
+  Keywords: *sidekick setup, install, pair, sign in with browser, sidekick.1p.dev*
 
 ### Generate images, capture web content
 
@@ -280,7 +280,7 @@ There are 40+ Google Workspace sub-capabilities (including alert center, admin r
 - **Run pending platform updates.**
   Keywords: *platform updates, version updates, release notes*
 - **Explain what Player One is and how it works.**
-  Keywords: *easy platform, architecture, agentic harness*
+  Keywords: *player one platform, architecture, agentic harness*
 - **File a help ticket with Player One's support team for them** -- an unresolved Player One fault or a feature request, gathered into one report and submitted, with their approval over what it contains. Offer this before handing anyone the help page. `bug-report` owns it.
   Keywords: *bug report, support ticket, feature request, report a fault*
 

@@ -85,10 +85,8 @@ describe("telegramSetupWizard.prepare", () => {
 
 describe("telegramSetupWizard.finalize", () => {
   /**
-   * The commands are STORED spelled `openclaw` and rewritten at render time by
-   * `formatCliCommand` -> `replaceCliName`, whose default became `easy` with
-   * the command rename. Both bin names work on a host, so the note shows the
-   * one the product calls itself and the pins name it.
+   * The note's commands go through `formatCliCommand`, so they carry the `1p`
+   * command name.
    */
   it("shows global config commands for the default account", async () => {
     const note = await runFinalize(

@@ -172,7 +172,7 @@ describe("provider auth-choice contract", () => {
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "minimax-portal",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
   });
 
@@ -215,11 +215,11 @@ describe("provider auth-choice contract", () => {
     }>(requirePlayerOneCodingAgentDir());
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       provider: "minimax-portal",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
     expect(stored.profiles?.["minimax-portal:account-2"]).toMatchObject({
       provider: "minimax-portal",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
     const firstCredential = stored.profiles?.["minimax-portal:default"] as OAuthCredential;
     const secondCredential = stored.profiles?.["minimax-portal:account-2"] as OAuthCredential;
@@ -283,7 +283,7 @@ describe("provider auth-choice contract", () => {
     expect(stored.profiles?.["minimax-portal:default"]).toMatchObject({
       type: "oauth",
       provider: "minimax-portal",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
   });
 });

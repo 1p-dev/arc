@@ -42,9 +42,9 @@ async function makeFakeGitRepo(
 describe("git commit resolution", () => {
   const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   // resolveCommitHash intentionally caps its git-dir walk at the package boundary
-  // (covered by "does not walk out of the openclaw package into a host repo"). The
+  // (covered by "does not walk out of the player-one package into a host repo"). The
   // "live git HEAD" cases therefore only resolve when THIS package root is its own
-  // git top-level -- true on the standalone upstream repo, false in the vendored
+  // git top-level -- true on a standalone checkout of the package, false in this
   // monorepo (the only .git is a level above). Skip those cases when it isn't.
   const packageIsGitRoot = existsSync(path.join(repoRoot, ".git"));
   let resolveCommitHash: (typeof import("./git-commit.js"))["resolveCommitHash"];
@@ -174,7 +174,7 @@ describe("git commit resolution", () => {
     expect(resolveCommitHash({ moduleUrl: "not-a-file-url", cwd: repoRoot, env: {} })).toBe(repoHead);
   });
 
-  it("does not walk out of the openclaw package into a host repo", async () => {
+  it("does not walk out of the player-one package into a host repo", async () => {
     const temp = await makeTempDir("git-commit-package-boundary");
     const hostRepo = path.join(temp, "host");
     await fs.mkdir(hostRepo, { recursive: true });
@@ -185,11 +185,11 @@ describe("git commit resolution", () => {
       cwd: hostRepo,
     });
 
-    const packageRoot = path.join(hostRepo, "node_modules", "openclaw");
+    const packageRoot = path.join(hostRepo, "node_modules", "player-one");
     await fs.mkdir(path.join(packageRoot, "dist"), { recursive: true });
     await fs.writeFile(
       path.join(packageRoot, "package.json"),
-      JSON.stringify({ name: "openclaw", version: "2026.3.10" }),
+      JSON.stringify({ name: "player-one", version: "2026.3.10" }),
       "utf-8",
     );
     const moduleUrl = pathToFileURL(path.join(packageRoot, "dist", "entry.js")).href;

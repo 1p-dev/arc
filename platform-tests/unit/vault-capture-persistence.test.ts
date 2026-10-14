@@ -215,7 +215,7 @@ describe("vault capture persistence", () => {
     mocks.getVaultService.mockResolvedValue({});
     mocks.saveUserPromptVaultCredential.mockResolvedValue({
       name: "hosting-password",
-      ref: { source: "vault", provider: "easy", id: "item-1" },
+      ref: { source: "vault", provider: "player-one", id: "item-1" },
       item: { id: "item-1", projectId: "project-a" },
     });
   });

@@ -88,7 +88,7 @@ async function deliverStatus(
             ? {
                 connectionRef: {
                   source: "connection",
-                  provider: "easy",
+                  provider: "player-one",
                   adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
                   id: intent.credentialItemId,
                 },

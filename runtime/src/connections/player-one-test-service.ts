@@ -1,4 +1,3 @@
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { getVaultService } from "../vault/runtime.js";
 import { VaultAccessDeniedError, type VaultSearchResult, type VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
@@ -109,7 +108,7 @@ export const PLAYER_ONE_TEST_SERVICE_CONNECTION_MANIFEST: ConnectionManifest = {
                 description: "Disposable client for the isolated live connection test.",
                 kind: "credential-bundle",
                 tags: ["player-one-test-service", "oauth-client", "test-only"],
-                aliases: ["easy oauth test client"],
+                aliases: ["player one oauth test client"],
               },
             },
           ],
@@ -144,7 +143,7 @@ function callbackUrl(deps: PlayerOneTestServiceConnectionAdapterDependencies): s
   }
   const env = deps.env ?? process.env;
   const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
     throw new Error("This Player One instance has no public gateway URL for OAuth callbacks");
   }
@@ -298,7 +297,7 @@ async function requireVaultUse(
 function connectionRef(id: string) {
   return {
     source: "connection" as const,
-    provider: "easy" as const,
+    provider: "player-one" as const,
     adapter: PLAYER_ONE_TEST_SERVICE_ADAPTER_ID,
     id,
   };
@@ -328,7 +327,7 @@ function connectedMetadata(previous: VaultItemMetadata, intentId: string): Vault
     title: "Player One OAuth test service",
     description: "Disposable OAuth connection used by Player One's isolated live tests.",
     tags: uniqueStrings([...previous.tags, PLAYER_ONE_TEST_SERVICE_ADAPTER_ID, "oauth", "test-only"]),
-    aliases: uniqueStrings([...previous.aliases, "easy oauth test service"]),
+    aliases: uniqueStrings([...previous.aliases, "player one oauth test service"]),
     provenance: {
       ...provenance,
       sourceType: provenance?.sourceType ?? `${PLAYER_ONE_TEST_SERVICE_ADAPTER_ID}-oauth`,

@@ -111,7 +111,7 @@ describe("the voice model's line", () => {
   it("is drawn as the provider that served the call, by its name and its square logo", () => {
     const { container } = renderLine("I know your name is Frank.", {
       agentId: "wanda",
-      provider: "openclaw",
+      provider: "player-one",
       model: "gateway-injected",
       remoteLiveVoice: VOICE_MODEL,
     });
@@ -160,7 +160,7 @@ describe("the call's rows through the converter", () => {
       {
         role: "assistant",
         content: [{ type: "text", text: "I know your name is Frank." }],
-        provider: "openclaw",
+        provider: "player-one",
         model: "gateway-injected",
         remoteLiveVoice: VOICE_MODEL,
         __playerOne: { id: "r2", seq: 2 },
@@ -168,7 +168,7 @@ describe("the call's rows through the converter", () => {
       {
         role: "assistant",
         content: [{ type: "text", text: "And that you live in Malta." }],
-        provider: "openclaw",
+        provider: "player-one",
         model: "gateway-injected",
         remoteLiveVoice: VOICE_MODEL,
         __playerOne: { id: "r3", seq: 3 },

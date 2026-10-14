@@ -11,13 +11,12 @@
 #   ./scripts/k8s/deploy.sh --delete          # Tear down
 #
 # Environment:
-#   EASY_NAMESPACE   Kubernetes namespace (default: openclaw)
+#   PLAYER_ONE_NAMESPACE   Kubernetes namespace (default: player-one)
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFESTS="$SCRIPT_DIR/manifests"
-# 1.2 flip: the legacy Player One spelling stays accepted (nested fallback).
-NS="${PLAYER_ONE_NAMESPACE:-${PLAYER_ONE_NAMESPACE:-player-one}}"
+NS="${PLAYER_ONE_NAMESPACE:-player-one}"
 
 # Check prerequisites
 for cmd in kubectl openssl; do
@@ -42,7 +41,7 @@ Environment:
   Export at least one provider API key:
     ANTHROPIC_API_KEY, GEMINI_API_KEY, OPENAI_API_KEY, OPENROUTER_API_KEY
 
-  PLAYER_ONE_NAMESPACE     Kubernetes namespace (default: openclaw)
+  PLAYER_ONE_NAMESPACE     Kubernetes namespace (default: player-one)
 HELP
   exit 0
 fi
@@ -138,7 +137,7 @@ _apply_secret() {
   chmod 600 "$SECRET_MANIFEST"
 
   kubectl create namespace "$NS" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
-  kubectl apply --server-side --field-manager=openclaw -f "$SECRET_MANIFEST" >/dev/null
+  kubectl apply --server-side --field-manager=player-one -f "$SECRET_MANIFEST" >/dev/null
   # Clean up any annotation left by older client-side apply runs.
   kubectl annotate secret player-one-secrets -n "$NS" kubectl.kubernetes.io/last-applied-configuration- >/dev/null 2>&1 || true
   rm -rf "$TMP_DIR"

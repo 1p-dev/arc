@@ -399,7 +399,7 @@ describe("tool_secret_set", () => {
       await (createToolSecretSetTool("main") as unknown as ToolLike).execute("t", {
         name: "acme_key",
         value: "sk-live-do-not-do-this",
-        ref: { source: "vault", provider: "easy", id: "x" },
+        ref: { source: "vault", provider: "player-one", id: "x" },
       }),
     );
     expect(result.error).toBe("raw_secret_rejected");
@@ -409,7 +409,7 @@ describe("tool_secret_set", () => {
   it("requires both a slot name and a ref", async () => {
     const tool = createToolSecretSetTool("main") as unknown as ToolLike;
     expect(parse(await tool.execute("t", { name: "acme_key" })).error).toBe("missing_params");
-    expect(parse(await tool.execute("t", { ref: { source: "vault", provider: "easy", id: "x" } })).error).toBe(
+    expect(parse(await tool.execute("t", { ref: { source: "vault", provider: "player-one", id: "x" } })).error).toBe(
       "missing_params",
     );
   });
@@ -418,7 +418,7 @@ describe("tool_secret_set", () => {
     const result = parse(
       await (createToolSecretSetTool("main") as unknown as ToolLike).execute("t", {
         name: "acme_key",
-        ref: { source: "env", provider: "easy", id: "x" },
+        ref: { source: "env", provider: "player-one", id: "x" },
       }),
     );
     expect(result.error).toBe("set_failed");

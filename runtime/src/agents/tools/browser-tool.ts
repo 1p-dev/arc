@@ -1056,14 +1056,14 @@ export function createBrowserTool(opts?: {
     name: "browser",
     description: [
       "Control persistent managed browsers, named profiles, human login handoffs, tabs, snapshots, screenshots and actions.",
-      "Omit profile to use this Project's default browser profile, falling back to `easy`.",
+      "Omit profile to use this Project's default browser profile, falling back to `player-one`.",
       "Profiles are instance-wide and may be linked to several Projects; agents sharing one profile also share its browser window, though not each other's tabs.",
       "Tabs belong to the chat that opened them, and to the sub-agents it spawned: addressing another chat's tab is refused, and omitting targetId gives you one of your own tabs (a new one when you have none). Tabs a person opened, or tabs left by an earlier gateway run, belong to nobody and stay usable by anyone.",
       "Use claim with a targetId to take a tab over from another chat when the operator wants this chat to continue on that page. Ask them before claiming and say which page it is: the other chat loses the tab, and if it is mid-task there it will find its page gone. Claiming a tab nobody owns needs no permission. A tab your own chat or one of its sub-agents already holds is yours already, so claiming it changes nothing and takenFromAnotherChat comes back false.",
       "When several Projects run browser work at the same time and the operator wants their windows kept apart as well as their tabs, give each Project its own profile with create_profile + link_profile + set_default_profile. Say first that each extra profile is a separate Chromium and costs roughly 200 MB of memory while it runs, so this suits a few busy Projects rather than every Project.",
       "Use sessions to inspect the warm host browsers without starting one: the managed profile's running browser and any cached chrome-mcp session, each with idleMs, activeCalls, owned and stoppable. Release one with stop and its profile; a stopped managed browser keeps its logins and relaunches on the next call. Idle browsers are also stopped automatically after the idle limit, sooner under memory pressure.",
       'A "tab not found" refusal names the cause (the id is not open, the browser stopped answering and was restarted, or the page stopped answering and was closed by the browser\'s recovery) and lists the open tabs; a page whose renderer is not answering fails a snapshot or screenshot within seconds with that diagnosis. Reload or close that tab instead of retrying the same call.',
-      "Sandboxed agents may use `easy` and profiles linked to this Project without broad host-browser access.",
+      "Sandboxed agents may use `player-one` and profiles linked to this Project without broad host-browser access.",
       "Use create_profile, link_profile, set_default_profile and delete_profile to manage them.",
       "Routine browser work should stay unobserved. Use observe only when a person asks to watch, giving them a view-only noVNC link while automation continues on that same visible browser. Use start_login when they need mouse and keyboard control. During human control, status, tabs, snapshots, screenshots and console inspection remain available, but actions that could change the page are blocked. Player One's Hand back signal says the person is finished, releases the interaction lock and wakes this session; use finish_login when the person confirms through chat instead.",
       'For a new human-input handoff, load the browser-login skill before calling start_login. In Player One webchat, make panels available first (tools_load({ tools: ["panels"] }) if needed); after a new start_login returns, call panels({ action: "open", kind: "browser", title: "Browser", url: "<returned url>" }) before saying the browser is ready. A text reply or ordinary link does not open a tab. Exception: when a browser-control-request asks you to upgrade an already-open View only browser tab, call only start_login and do not open another tab; the existing tab upgrades automatically.',
@@ -1179,8 +1179,8 @@ export function createBrowserTool(opts?: {
           driver:
             params.driver === "existing-session"
               ? "existing-session"
-              : params.driver === "openclaw"
-                ? "openclaw"
+              : params.driver === "player-one"
+                ? "player-one"
                 : undefined,
         });
         const binding = browserToolDeps.linkProjectBrowserProfile({

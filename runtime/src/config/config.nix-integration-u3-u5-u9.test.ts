@@ -19,9 +19,8 @@ function envWith(overrides: Record<string, string | undefined>): NodeJS.ProcessE
 
 /**
  * A home with NOTHING in it, which `withTempHome` is not: that helper creates
- * `<home>/.1p/agents/main/sessions`, so the ladder keeps answering the
- * old name under it. That is the right fixture for an existing install and the
- * wrong one for the two fresh-install defaults below.
+ * `<home>/.1p/agents/main/sessions`. That is the right fixture for an
+ * existing install and the wrong one for the two fresh-install defaults below.
  */
 async function withFreshHome<T>(run: (home: string) => Promise<T>): Promise<T> {
   const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-fresh-home-"));
@@ -69,15 +68,10 @@ describe("Nix integration (U3, U5, U9)", () => {
   });
 
   // U5 is the Nix packaging story, and Nix drives paths by setting
-  // PLAYER_ONE_CONFIG_PATH / PLAYER_ONE_STATE_DIR explicitly -- those two override cases
-  // are untouched by the naming flip and stay exactly as they were. The
-  // *default* cases below are not Nix-specific at all: PLAYER_ONE_NIX_MODE never
-  // reaches path resolution (it only steers uninstall/reset, the startup log
-  // and the updater), so they exercise the ordinary ladder, which 03652c89d
-  // ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One names")
-  // flipped at its neither-exists end: a fresh home is born on `.1p` /
-  // `easy.json`. An existing `.openclaw` still wins -- pinned at the end of
-  // this block.
+  // PLAYER_ONE_CONFIG_PATH / PLAYER_ONE_STATE_DIR explicitly. The *default*
+  // cases below are not Nix-specific at all: PLAYER_ONE_NIX_MODE never reaches
+  // path resolution (it only steers uninstall/reset, the startup log and the
+  // updater), so they exercise the ordinary ladder: `~/.1p` / `1p.json`.
   describe("U5: CONFIG_PATH and STATE_DIR env var overrides", () => {
     // The two "when env not set" cases hand in their own home rather than
     // letting the resolver fall through to `os.homedir()`. Since 03652c89d the
@@ -97,7 +91,9 @@ describe("Nix integration (U3, U5, U9)", () => {
     });
 
     it("STATE_DIR respects PLAYER_ONE_STATE_DIR override", () => {
-      expect(resolveStateDir(envWith({ PLAYER_ONE_STATE_DIR: "/custom/state/dir" }))).toBe(path.resolve("/custom/state/dir"));
+      expect(resolveStateDir(envWith({ PLAYER_ONE_STATE_DIR: "/custom/state/dir" }))).toBe(
+        path.resolve("/custom/state/dir"),
+      );
     });
 
     it("STATE_DIR respects PLAYER_ONE_HOME when state override is unset", () => {
@@ -123,16 +119,17 @@ describe("Nix integration (U3, U5, U9)", () => {
     it("CONFIG_PATH defaults to ~/.1p/1p.json on a fresh home when env not set", async () => {
       await withFreshHome(async (home) => {
         expect(
-          resolveConfigPathCandidate(envWith({ PLAYER_ONE_CONFIG_PATH: undefined, PLAYER_ONE_STATE_DIR: undefined }), () => home),
+          resolveConfigPathCandidate(
+            envWith({ PLAYER_ONE_CONFIG_PATH: undefined, PLAYER_ONE_STATE_DIR: undefined }),
+            () => home,
+          ),
         ).toBe(path.join(home, ".1p", "1p.json"));
       });
     });
 
-    // The other end of the ladder, seeded rather than assumed: an install that
-    // already has `~/.1p/1p.json` keeps both names for ever, which
-    // is what makes the fresh default above safe to ship. The flip left this
-    // branch with no direct pin on either resolver.
-    it("STATE_DIR and CONFIG_PATH keep an existing ~/.1p install on the old names", async () => {
+    // Seeded rather than assumed: an install that already has `~/.1p/1p.json`
+    // resolves to it.
+    it("STATE_DIR and CONFIG_PATH resolve an existing ~/.1p install", async () => {
       await withTempHomeConfig({ gateway: { mode: "local" } }, async ({ home, configPath }) => {
         const env = envWith({
           PLAYER_ONE_HOME: home,
@@ -250,11 +247,15 @@ describe("Nix integration (U3, U5, U9)", () => {
     });
 
     it("prefers PLAYER_ONE_GATEWAY_PORT over config", () => {
-      expect(resolveGatewayPort({ gateway: { port: 19002 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "19001" }))).toBe(19001);
+      expect(resolveGatewayPort({ gateway: { port: 19002 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "19001" }))).toBe(
+        19001,
+      );
     });
 
     it("falls back to config when env is invalid", () => {
-      expect(resolveGatewayPort({ gateway: { port: 19003 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "nope" }))).toBe(19003);
+      expect(resolveGatewayPort({ gateway: { port: 19003 } }, envWith({ PLAYER_ONE_GATEWAY_PORT: "nope" }))).toBe(
+        19003,
+      );
     });
   });
 

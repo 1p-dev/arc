@@ -49,9 +49,9 @@ function makeBrowserState(): BrowserServerState {
       noSandbox: false,
       attachOnly: false,
       ssrfPolicy: { allowPrivateNetwork: true },
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
       },
     },
     profiles: new Map(),
@@ -93,7 +93,7 @@ async function launchedHarness(pid = 123) {
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
-  const profile = ctx.forProfile("openclaw");
+  const profile = ctx.forProfile("player-one");
   await profile.ensureBrowserAvailable();
   isChromeReachable.mockReset();
 
@@ -103,7 +103,7 @@ async function launchedHarness(pid = 123) {
     profile,
     running,
     replacement,
-    runtime: () => state.profiles.get("openclaw"),
+    runtime: () => state.profiles.get("player-one"),
     launches: () => vi.mocked(chromeModule.launchPlayerOneChrome).mock.calls.length,
   };
 }
@@ -166,7 +166,7 @@ describe("a tracked live browser and one short probe miss (#625)", () => {
     const state = makeBrowserState();
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await ctx.forProfile("openclaw").ensureBrowserAvailable();
+    await ctx.forProfile("player-one").ensureBrowserAvailable();
 
     expect(chromeModule.launchPlayerOneChrome).not.toHaveBeenCalled();
     expect(probeCalls()).toEqual([PROFILE_HTTP_REACHABILITY_TIMEOUT_MS, PROFILE_ATTACH_RETRY_TIMEOUT_MS]);

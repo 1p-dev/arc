@@ -388,7 +388,7 @@ function driveAccount(item: VaultSearchResult): {
 function googleWorkspaceConnectionRef(id: string) {
   return {
     source: "connection" as const,
-    provider: "easy" as const,
+    provider: "player-one" as const,
     adapter: GOOGLE_WORKSPACE_ADAPTER_ID,
     id,
   };

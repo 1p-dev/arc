@@ -1,8 +1,4 @@
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
-
 const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
-  "CLAWDBOT_GATEWAY_PASSWORD",
-  "CLAWDBOT_GATEWAY_TOKEN",
   "PLAYER_ONE_ADMIN_INSTANCE_TOKEN",
   "PLAYER_ONE_GATEWAY_PASSWORD",
   "PLAYER_ONE_GATEWAY_TOKEN",
@@ -20,15 +16,6 @@ const PLATFORM_CREDENTIAL_ENV_NAMES = new Set([
   // store, or `GEMINI_API_KEY`.
   "GOOGLE_API_KEY",
   "GROQ_API_KEY",
-  // The legacy spellings of the two listener credentials, composed from the
-  // canon pairs: BOTH spellings are platform credentials for as long as the
-  // compat window lives, and at boot the alias mapping means whichever one is
-  // set, both are. Composed rather than written out because a literal pair of
-  // spellings on one list degenerates into a duplicate under a mechanical flip
-  // and stays green -- which is how this very list lost the legacy runtime
-  // token on 2026-09-02.
-  requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_PASSWORD").legacy,
-  requirePlayerOneEnvAlias("PLAYER_ONE_GATEWAY_TOKEN").legacy,
   "SIDECAR_ADMIN_INSTANCE_TOKEN",
   "SIDECAR_INSTANCE_TOKEN",
   "SIDECAR_INTERNAL_SECRET",

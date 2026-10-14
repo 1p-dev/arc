@@ -14,9 +14,8 @@ describe("channel pairing skill guidance", () => {
     const loadTool = 'tools_load({ tools: ["channel_pairing"] })';
     const listPairing = 'channel_pairing(action="list", channel="slack")';
     const approvePairing = 'channel_pairing(action="approve", channel="slack"';
-    // The command word moved with the product name (2026-09-03): skill prose
-    // is static, so nothing rewrites it at render time and what is written
-    // here is what the model reads and repeats.
+    // Skill prose is static: nothing rewrites the command word at render time,
+    // so what is written here is what the model reads and repeats.
     const cliFallback = "1p pairing approve slack <code>";
 
     expect(slack).toContain(loadTool);
@@ -33,7 +32,7 @@ describe("channel pairing skill guidance", () => {
     const nano = readSkill("runtime/assets/skill-data/nano-tool-naming/SKILL.md");
     const slack = readSkill("runtime/assets/skills/slack-connect/SKILL.md");
 
-    expect(nano).not.toContain("Never run Player One's own `openclaw` CLI");
+    expect(nano).not.toContain("Never run Player One's own `1p` CLI");
     expect(nano).not.toContain("give the operator a clearly labelled terminal command");
     expect(slack).toContain("The operator has no terminal access");
     expect(slack).toContain("the agent runs this fallback itself");

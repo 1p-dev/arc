@@ -84,7 +84,7 @@ describe("failureResponseFor", () => {
     ["auth", 401, "authentication_error"],
     ["billing", 402, "billing_error"],
   ] as const)(
-    "%s carries the status and error type openclaw's matcher keys on",
+    "%s carries the status and error type the runtime's matcher keys on",
     (mode, status, type) => {
       const response = failureResponseFor(mode);
       expect(response.status).toBe(status);

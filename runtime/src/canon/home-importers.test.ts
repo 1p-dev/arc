@@ -8,7 +8,6 @@ import { resolveCredentialLayout } from "../config/credential-paths.js";
 import { resolveSessionTranscriptCandidates } from "../gateway/session-utils.fs.js";
 import { resolveDefaultDiskTargets } from "../infra/resource-disk.js";
 import { resolveConfigDir } from "../utils.js";
-import { PLAYER_ONE_HOME_ENV, PLAYER_ONE_STATE_DIR_ENV, requirePlayerOneEnvAlias } from "./env-names.js";
 import { playerOneConfigHomeUnder, resolvePlayerOneConfigHome } from "./paths.js";
 
 /**
@@ -53,17 +52,7 @@ function layouts(home: string): Array<{ name: string; env: NodeJS.ProcessEnv }> 
 /** Run a body with process.env replaced, restoring exactly what was there. */
 function withProcessEnv(env: NodeJS.ProcessEnv, body: () => void): void {
   const saved = new Map<string, string | undefined>();
-  // Both spellings of each pair, composed from the canon so the list stays
-  // dual without a legacy literal.
-  const keys = [
-    "HOME",
-    PLAYER_ONE_HOME_ENV.easy,
-    PLAYER_ONE_HOME_ENV.legacy,
-    PLAYER_ONE_STATE_DIR_ENV.easy,
-    PLAYER_ONE_STATE_DIR_ENV.legacy,
-    requirePlayerOneEnvAlias("PLAYER_ONE_PROFILE").easy,
-    requirePlayerOneEnvAlias("PLAYER_ONE_PROFILE").legacy,
-  ];
+  const keys = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_PROFILE"];
   for (const key of keys) {
     saved.set(key, process.env[key]);
     const value = env[key];
@@ -158,38 +147,19 @@ describe("resolveConfigDir is the canon's config home, plus the state override",
     }
   });
 
-  it("follows the effective home, and takes the Player One state override too", () => {
+  it("follows the effective home, and takes the state override too", () => {
     const scoped = makeHome();
     const env = { HOME: makeHome(), PLAYER_ONE_HOME: scoped } as NodeJS.ProcessEnv;
     expect(resolveConfigDir(env)).toBe(path.join(scoped, ".1p"));
     const override = path.join(scoped, "state");
     expect(resolveConfigDir({ ...env, PLAYER_ONE_STATE_DIR: override })).toBe(override);
-    expect(resolveConfigDir({ ...env, PLAYER_ONE_STATE_DIR: override })).toBe(override);
-  });
-
-  it("KNOWN DIVERGENCE from the state dir: it never answers a legacy tree", () => {
-    // `resolveStateDir` falls back to an existing `~/.clawdbot`; this one does
-    // not, and never did. On every Player One host neither exists, so the two agree.
-    // Closing the gap is a behaviour change on a legacy install and belongs
-    // with R2's legacy-shape table, not with a collapse onto the canon.
-    const home = makeHome([".clawdbot"]);
-    const env = { HOME: home } as NodeJS.ProcessEnv;
-    // With only a legacy tree present it answers the fresh-install default
-    // (~/.1p since the amended 1.1 ruling) -- never the legacy tree.
-    expect(resolveConfigDir(env)).toBe(path.join(home, ".1p"));
   });
 });
 
 describe("the legacy credentials root hangs off the canon's config home", () => {
   it("uses the home it is handed, not the environment's", () => {
     const handed = makeHome();
-    const env = {
-      HOME: makeHome(),
-      PLAYER_ONE_HOME: makeHome(),
-      // The legacy twin, composed from the canon pair: the handed home must
-      // outrank BOTH spellings.
-      [PLAYER_ONE_HOME_ENV.legacy]: makeHome(),
-    } as NodeJS.ProcessEnv;
+    const env = { HOME: makeHome(), PLAYER_ONE_HOME: makeHome() } as NodeJS.ProcessEnv;
     const layout = resolveCredentialLayout({ env, legacyHomeDir: handed });
     expect(layout.legacyHomeCredentialsDir).toBe(path.join(playerOneConfigHomeUnder(handed), "credentials"));
     expect(layout.legacyHomeCredentialsDir.startsWith(handed)).toBe(true);

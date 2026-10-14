@@ -2,7 +2,7 @@
  * Characterisation of the two workspace resolvers the media hooks and the
  * runtime's exec tool consult: where a session's project workspace is, and
  * which registered workspace a directory belongs to (plugin-migration chunk
- * 09). Real orchestration and easy stores, no doubles.
+ * 09). Real orchestration and Player One stores, no doubles.
  */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import * as nodeFs from "node:fs";

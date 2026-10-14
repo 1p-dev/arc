@@ -183,7 +183,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
     const { item, service } = await createCapturedClient(["https://wrong.example.test/callback"]);
     await expect(
       adapter({ service }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["drive"], access: "readonly" },
         caller: caller(),
       }),
@@ -210,7 +210,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
 
     await expect(
       adapter({ service }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["drive"], access: "readonly" },
         caller: caller(),
       }),
@@ -232,7 +232,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       stateToken: () => state,
       now: () => baseNow,
     }).start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { services: ["calendar"], access: "readwrite" },
       caller: caller(),
     })) as { scopes: string[] };
@@ -278,7 +278,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
     });
     await expect(
       callbackAdapter.status({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         caller: caller(),
       }),
     ).resolves.toMatchObject({
@@ -294,7 +294,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       now: () => baseNow + 2_000,
     });
     const failedExpansion = (await failedExpansionAdapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { services: ["calendar", "drive", "gmail"], access: "readwrite" },
       caller: caller(),
     })) as { scopes: string[] };
@@ -327,7 +327,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       now: () => baseNow + 3_000,
     });
     const expanded = (await expansionAdapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { services: ["calendar", "drive", "gmail"], access: "readwrite" },
       caller: caller(),
     })) as { authorizationUrl: string; scopes: string[] };
@@ -357,7 +357,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
     );
     await expect(
       callbackAdapter.disconnect({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         caller: caller(),
       }),
     ).rejects.toBeInstanceOf(VaultAccessDeniedError);
@@ -368,7 +368,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
 
     await expect(
       adapter({ service }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["calendar"], access: "readwrite" },
         caller: caller(),
       }),
@@ -383,7 +383,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       stateToken: () => state,
       now: () => baseNow,
     }).start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { services: ["calendar", "drive"], access: "readonly" },
       caller: caller(),
     })) as {
@@ -493,7 +493,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
           status: "connected",
           connectionRef: {
             source: "connection",
-            provider: "easy",
+            provider: "player-one",
             adapter: "google-workspace",
             id: item.id,
           },
@@ -519,7 +519,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
 
     await expect(
       callbackAdapter.disconnect({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         caller: caller(),
       }),
     ).resolves.toMatchObject({ status: "disconnected", remoteRevocation: "confirmed" });
@@ -536,7 +536,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
     );
     await expect(
       callbackAdapter.status({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         caller: caller(),
       }),
     ).resolves.toMatchObject({ status: "not_connected" });
@@ -579,7 +579,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       const { item, service } = await createCapturedClient();
       const state = "gmail-settings-new-state-1234567890";
       const started = (await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["gmail"], access: "readwrite", gmailSettings: true },
         caller: caller(),
       })) as { authorizationUrl: string; scopes: string[]; gmailSettings: boolean };
@@ -601,7 +601,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       });
 
       const refused = adapter({ service }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["calendar"], access: "readwrite", gmailSettings: true },
         caller: caller(),
       });
@@ -612,7 +612,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
       const { item, service } = await createCapturedClient();
       const state = "gmail-settings-off-state-1234567890";
       const started = (await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
-        credentialRef: { source: "vault", provider: "easy", id: item.id },
+        credentialRef: { source: "vault", provider: "player-one", id: item.id },
         options: { services: ["gmail"], access: "readwrite" },
         caller: caller(),
       })) as { scopes: string[] };
@@ -626,7 +626,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
 
     it("reports granted and missing capabilities, then adds Gmail settings to an existing connection through re-consent", async () => {
       const { item, service } = await createCapturedClient();
-      const ref = { source: "vault" as const, provider: "easy" as const, id: item.id };
+      const ref = { source: "vault" as const, provider: "player-one" as const, id: item.id };
 
       // An existing connection made before the option: Calendar and Gmail read/write.
       const firstState = "gmail-settings-existing-state-1234567890";
@@ -759,7 +759,7 @@ describe("runtime-owned Google Workspace connection journey", () => {
     const { item, service } = await createCapturedClient();
     const state = "missing-refresh-token-state-1234567890";
     await adapter({ service, stateToken: () => state, now: () => baseNow }).start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { services: ["drive"], access: "readwrite" },
       caller: caller(),
     });

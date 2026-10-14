@@ -74,7 +74,7 @@ export function getUsedPorts(profiles: Record<string, { cdpPort?: number; cdpUrl
 }
 
 export const PROFILE_COLORS = [
-  "#FF4500", // Orange-red (openclaw default)
+  "#FF4500", // Orange-red (Player One default)
   "#0066CC", // Blue
   "#00AA00", // Green
   "#9933FF", // Purple

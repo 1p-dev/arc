@@ -148,14 +148,14 @@ const browserConfigMocks = vi.hoisted(() => ({
     enabled: true,
     controlPort: 18791,
     profiles: {},
-    defaultProfile: "openclaw",
+    defaultProfile: "player-one",
   })),
   resolveProfile: vi.fn((resolved: Record<string, unknown>, name: string) => {
     const profile = (resolved.profiles as Record<string, Record<string, unknown>> | undefined)?.[name];
     if (!profile) {
       return null;
     }
-    const driver = profile.driver === "existing-session" ? "existing-session" : "openclaw";
+    const driver = profile.driver === "existing-session" ? "existing-session" : "player-one";
     if (driver === "existing-session") {
       return {
         name,
@@ -255,7 +255,7 @@ function resetBrowserToolMocks() {
     enabled: true,
     controlPort: 18791,
     profiles: {},
-    defaultProfile: "openclaw",
+    defaultProfile: "player-one",
   });
   nodesUtilsMocks.listNodes.mockResolvedValue([]);
   chromeMcpMocks.listChromeMcpSessions.mockReturnValue([]);
@@ -310,7 +310,7 @@ function resetBrowserToolMocks() {
   });
 }
 
-function setResolvedBrowserProfiles(profiles: Record<string, Record<string, unknown>>, defaultProfile = "openclaw") {
+function setResolvedBrowserProfiles(profiles: Record<string, Record<string, unknown>>, defaultProfile = "player-one") {
   browserConfigMocks.resolveBrowserConfig.mockReturnValue({
     enabled: true,
     controlPort: 18791,
@@ -548,7 +548,7 @@ describe("browser tool snapshot maxChars", () => {
 
   it("leads a snapshot with the note that this call relaunched the browser (#853)", async () => {
     const notice =
-      'The browser for profile "easy" was restarted before this call because its settings changed (headless).';
+      'The browser for profile "player-one" was restarted before this call because its settings changed (headless).';
     browserClientMocks.browserSnapshot.mockResolvedValueOnce({
       ok: true,
       format: "ai",
@@ -570,8 +570,8 @@ describe("browser tool snapshot maxChars", () => {
 
   it("carries a start's relaunch note into the status it returns (#853)", async () => {
     const notice =
-      'The browser for profile "easy" was restarted before this call because its settings changed (noSandbox).';
-    browserClientMocks.browserStart.mockResolvedValueOnce({ ok: true, profile: "easy", browserRelaunched: notice });
+      'The browser for profile "player-one" was restarted before this call because its settings changed (noSandbox).';
+    browserClientMocks.browserStart.mockResolvedValueOnce({ ok: true, profile: "player-one", browserRelaunched: notice });
 
     const result = await createBrowserTool().execute?.("call-1", { action: "start", target: "host" });
 
@@ -601,7 +601,7 @@ describe("browser tool snapshot maxChars", () => {
 
   it("lists only Project-scoped host profiles from a sandboxed session", async () => {
     browserClientMocks.browserProfiles.mockResolvedValueOnce([
-      { name: "easy", running: true },
+      { name: "player-one", running: true },
       { name: "private", running: true },
     ]);
     const tool = createBrowserTool({
@@ -614,7 +614,7 @@ describe("browser tool snapshot maxChars", () => {
 
     expect(browserClientMocks.browserProfiles).toHaveBeenCalledWith(undefined);
     expect(result?.details).toMatchObject({
-      profiles: [{ name: "easy", running: true }],
+      profiles: [{ name: "player-one", running: true }],
     });
   });
 
@@ -657,10 +657,10 @@ describe("browser tool snapshot maxChars", () => {
   });
 
   it("lists the managed profile's running browser as a stoppable owned entry (#621)", async () => {
-    const userDataDir = path.join(CONFIG_DIR, "browser", "openclaw", "user-data");
+    const userDataDir = path.join(CONFIG_DIR, "browser", "player-one", "user-data");
     managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
       {
-        profile: "easy",
+        profile: "player-one",
         userDataDir,
         pid: 4242,
         startedAtMs: 1_000_000,
@@ -681,7 +681,7 @@ describe("browser tool snapshot maxChars", () => {
       sessions: [
         {
           kind: "managed-browser",
-          profile: "easy",
+          profile: "player-one",
           transportPid: null,
           createdAtMs: 1_000_000,
           lastUsedAtMs: 1_500_000,
@@ -707,8 +707,8 @@ describe("browser tool snapshot maxChars", () => {
     browserLoginMocks.isBrowserLoginActive.mockReturnValue(input.loginActive);
     managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
       {
-        profile: "easy",
-        userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data"),
+        profile: "player-one",
+        userDataDir: path.join(CONFIG_DIR, "browser", "player-one", "user-data"),
         pid: 4242,
         startedAtMs: 1_000_000,
         lastUsedAtMs: 1_500_000,
@@ -724,14 +724,14 @@ describe("browser tool snapshot maxChars", () => {
     const result = await tool.execute?.("call-1", { action: "sessions", target: "host" });
 
     expect(result?.details).toMatchObject({
-      sessions: [{ kind: "managed-browser", profile: "easy", held, stoppable: false }],
+      sessions: [{ kind: "managed-browser", profile: "player-one", held, stoppable: false }],
     });
   });
 
   it("keeps a managed browser outside the Project out of a restricted inventory", async () => {
     projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValueOnce([{ profileName: "client-one" }] as never);
     managedBrowserMocks.listNativeBrowserRuntimes.mockReturnValueOnce([
-      { profile: "easy", userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data") },
+      { profile: "player-one", userDataDir: path.join(CONFIG_DIR, "browser", "player-one", "user-data") },
       { profile: "private", userDataDir: path.join(CONFIG_DIR, "browser", "private", "user-data") },
     ]);
     const tool = createBrowserTool({
@@ -743,7 +743,7 @@ describe("browser tool snapshot maxChars", () => {
     const result = await tool.execute?.("call-1", { action: "sessions" });
 
     expect(result?.details).toMatchObject({
-      sessions: [{ kind: "managed-browser", profile: "easy" }],
+      sessions: [{ kind: "managed-browser", profile: "player-one" }],
     });
   });
 
@@ -768,7 +768,7 @@ describe("browser tool snapshot maxChars", () => {
   it("filters host browser sessions to Project-linked profiles under restricted host control", async () => {
     projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValueOnce([{ profileName: "client-one" }] as never);
     chromeMcpMocks.listChromeMcpSessions.mockReturnValueOnce([
-      { profile: "easy", transportPid: 551, ageMs: 120_000, idleMs: 60_000 },
+      { profile: "player-one", transportPid: 551, ageMs: 120_000, idleMs: 60_000 },
       { profile: "client-one", transportPid: 552, ageMs: 90_000, idleMs: 30_000 },
       { profile: "private", transportPid: 553, ageMs: 60_000, idleMs: 10_000 },
     ]);
@@ -781,13 +781,13 @@ describe("browser tool snapshot maxChars", () => {
     const result = await tool.execute?.("call-1", { action: "sessions" });
 
     expect(result?.details).toMatchObject({
-      sessions: [{ profile: "easy" }, { profile: "client-one" }],
+      sessions: [{ profile: "player-one" }, { profile: "client-one" }],
     });
   });
 
-  it("navigates the shared easy profile from a sandboxed Project without broad host control", async () => {
+  it("navigates the shared player-one profile from a sandboxed Project without broad host control", async () => {
     setResolvedBrowserProfiles({
-      easy: { driver: "openclaw", cdpPort: 18800, color: "#FF4500" },
+      "player-one": { driver: "player-one", cdpPort: 18800, color: "#FF4500" },
     });
     const tool = createBrowserTool({
       sandboxBridgeUrl: "http://127.0.0.1:9999",
@@ -797,20 +797,20 @@ describe("browser tool snapshot maxChars", () => {
 
     await tool.execute?.("call-1", {
       action: "open",
-      profile: "easy",
+      profile: "player-one",
       url: "https://example.test/shared",
     });
 
     expect(browserClientMocks.browserOpenTab).toHaveBeenCalledWith(
       undefined,
       "https://example.test/shared",
-      expect.objectContaining({ profile: "easy" }),
+      expect.objectContaining({ profile: "player-one" }),
     );
   });
 
   it("uses a Project-linked profile from a sandboxed session", async () => {
     setResolvedBrowserProfiles({
-      shared: { driver: "openclaw", cdpPort: 18801, color: "#123456" },
+      shared: { driver: "player-one", cdpPort: 18801, color: "#123456" },
     });
     projectBrowserProfileMocks.listProjectBrowserProfiles.mockReturnValue([
       {
@@ -837,7 +837,7 @@ describe("browser tool snapshot maxChars", () => {
 
   it("blocks an unlinked host profile when broad host control is disabled", async () => {
     setResolvedBrowserProfiles({
-      private: { driver: "openclaw", cdpPort: 18802, color: "#654321" },
+      private: { driver: "player-one", cdpPort: 18802, color: "#654321" },
     });
     const tool = createBrowserTool({
       sandboxBridgeUrl: "http://127.0.0.1:9999",

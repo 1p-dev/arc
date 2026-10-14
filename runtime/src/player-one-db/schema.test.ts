@@ -813,32 +813,6 @@ describe("1p.db schema", () => {
     db.close();
   });
 
-  it("renames legacy Player One browser profile bindings to Player One", () => {
-    const { DatabaseSync } = requireNodeSqlite();
-    const db = new DatabaseSync(":memory:");
-    migratePlayerOneDb(db);
-    const now = "2026-07-23T10:00:00.000Z";
-    db.prepare(
-      `INSERT INTO project_browser_profiles
-         (project_id, profile_name, is_default, created_at, updated_at)
-       VALUES (?, 'openclaw', 1, ?, ?)`,
-    ).run(DEFAULT_PROJECT_ID, now, now);
-    db.prepare("UPDATE player_one_meta SET value = '27' WHERE key = 'schema_version'").run();
-
-    migratePlayerOneDb(db);
-
-    expect(
-      db
-        .prepare(
-          `SELECT profile_name, is_default
-             FROM project_browser_profiles
-            WHERE project_id = ?`,
-        )
-        .all(DEFAULT_PROJECT_ID),
-    ).toEqual([{ profile_name: "easy", is_default: 1 }]);
-    db.close();
-  });
-
   it("repairs and enforces Default Project for reserved Engram sessions", () => {
     const { DatabaseSync } = requireNodeSqlite();
     const db = new DatabaseSync(":memory:");

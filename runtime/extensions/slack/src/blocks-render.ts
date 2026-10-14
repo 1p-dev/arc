@@ -7,34 +7,24 @@ import { truncateSlackText } from "./truncate.js";
  * The interactive ids Slack keeps for us.
  *
  * An `action_id` and a `block_id` are written into a posted message and sit in
- * the channel for as long as the message does; the click that returns them can
- * arrive long after the build that wrote them is gone. So these are dual-named:
- * new messages carry the Player One spelling, and a click on any message ever posted
- * is still recognised, through `isSlackReplyActionId` rather than an equality
- * test at the call site.
+ * the channel for as long as the message does. A click is recognised through
+ * `isSlackReplyActionId` rather than an equality test at the call site.
  */
-export const SLACK_REPLY_BUTTON_ACTION_ID = "easy:reply_button";
-export const SLACK_REPLY_SELECT_ACTION_ID = "easy:reply_select";
-export const LEGACY_SLACK_REPLY_BUTTON_ACTION_ID = "openclaw:reply_button";
-export const LEGACY_SLACK_REPLY_SELECT_ACTION_ID = "openclaw:reply_select";
+export const SLACK_REPLY_BUTTON_ACTION_ID = "player-one:reply_button";
+export const SLACK_REPLY_SELECT_ACTION_ID = "player-one:reply_select";
 
-const SLACK_REPLY_ACTION_IDS = new Set<string>([
-  SLACK_REPLY_BUTTON_ACTION_ID,
-  SLACK_REPLY_SELECT_ACTION_ID,
-  LEGACY_SLACK_REPLY_BUTTON_ACTION_ID,
-  LEGACY_SLACK_REPLY_SELECT_ACTION_ID,
-]);
+const SLACK_REPLY_ACTION_IDS = new Set<string>([SLACK_REPLY_BUTTON_ACTION_ID, SLACK_REPLY_SELECT_ACTION_ID]);
 
 /**
  * Slack refuses a block whose elements share an `action_id` (`invalid_blocks`,
  * "action_id already exists"), so each reply button carries its own: the reply
- * id and the button's place in its row, `easy:reply_button:1`.
+ * id and the button's place in its row, `player-one:reply_button:1`.
  */
 export function slackReplyButtonActionId(index: number): string {
   return `${SLACK_REPLY_BUTTON_ACTION_ID}:${index}`;
 }
 
-/** Did this click come from one of our reply blocks, under either spelling, with or without a button's place? */
+/** Did this click come from one of our reply blocks, with or without a button's place? */
 export function isSlackReplyActionId(actionId: string): boolean {
   if (SLACK_REPLY_ACTION_IDS.has(actionId)) {
     return true;
@@ -48,11 +38,9 @@ export function isSlackReplyActionId(actionId: string): boolean {
 }
 
 /**
- * Block-id prefixes for the rows we render. Unlike the action ids these have no
- * reader to widen: the confirmation rewrite matches an inbound `block_id`
- * against the blocks of the SAME inbound message, so both sides always come off
- * one payload and a message posted under the old prefix keeps working with no
- * compatibility code at all.
+ * Block-id prefixes for the rows we render. The confirmation rewrite matches an
+ * inbound `block_id` against the blocks of the SAME inbound message, so both
+ * sides always come off one payload.
  */
 export const SLACK_REPLY_BUTTONS_BLOCK_ID_PREFIX = "player_one_reply_buttons_";
 export const SLACK_REPLY_SELECT_BLOCK_ID_PREFIX = "player_one_reply_select_";

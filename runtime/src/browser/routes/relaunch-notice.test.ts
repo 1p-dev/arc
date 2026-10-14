@@ -22,12 +22,12 @@ function makeCtx(runtime: Partial<ProfileRuntimeState>): BrowserRouteContext {
   return {
     state: () => ({
       resolved: {
-        defaultProfile: "easy",
-        profiles: { easy: { cdpPort: 18800 } },
+        defaultProfile: "player-one",
+        profiles: { "player-one": { cdpPort: 18800 } },
         cdpProtocol: "http",
         cdpHost: "127.0.0.1",
       },
-      profiles: new Map([["easy", runtime]]),
+      profiles: new Map([["player-one", runtime]]),
     }),
   } as unknown as BrowserRouteContext;
 }
@@ -64,7 +64,7 @@ describe("a route result names a relaunch the request performed for a settings c
     expect(body).toEqual({
       targetId: "t1",
       browserRelaunched: expect.stringContaining(
-        'The browser for profile "easy" was restarted before this call because its settings changed (profile invariants changed: headless)',
+        'The browser for profile "player-one" was restarted before this call because its settings changed (profile invariants changed: headless)',
       ),
     });
   });

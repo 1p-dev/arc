@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { type CommandOptions, runCommandWithTimeout } from "../process/exec.js";
 import { detectPackageManager as detectPackageManagerImpl } from "./detect-package-manager.js";
 import { createManagedTempDir } from "./managed-temp.js";
@@ -85,11 +85,7 @@ const DEFAULT_TIMEOUT_MS = 20 * 60_000;
 const MAX_LOG_CHARS = 8000;
 const PREFLIGHT_MAX_COMMITS = 10;
 const START_DIRS = ["cwd", "argv1", "process"];
-// The npm spec the self-updater installs from the public registry: an upstream
-// path, untouched by the package rename (R1 step 4), which only widened the
-// checkout detection below to the runtime's own name.
-const DEFAULT_PACKAGE_NAME = "openclaw";
-const CORE_PACKAGE_NAMES = new Set(GATEWAY_PACKAGE_NAMES);
+const DEFAULT_PACKAGE_NAME = PLAYER_ONE_PACKAGE_NAME;
 
 function normalizeDir(value?: string | null) {
   if (!value) {
@@ -223,7 +219,7 @@ async function findPackageRoot(candidates: string[]) {
         const raw = await fs.readFile(pkgPath, "utf-8");
         const parsed = JSON.parse(raw) as { name?: string };
         const name = parsed?.name?.trim();
-        if (name && CORE_PACKAGE_NAMES.has(name)) {
+        if (name === PLAYER_ONE_PACKAGE_NAME) {
           return current;
         }
       } catch {
@@ -398,7 +394,7 @@ function managerInstallArgs(manager: BuildManager, opts?: { compatFallback?: boo
 }
 
 function normalizeTag(tag?: string) {
-  return normalizePackageTagInput(tag, ["openclaw", DEFAULT_PACKAGE_NAME]) ?? "latest";
+  return normalizePackageTagInput(tag, [DEFAULT_PACKAGE_NAME]) ?? "latest";
 }
 
 function mergeCommandEnvironments(

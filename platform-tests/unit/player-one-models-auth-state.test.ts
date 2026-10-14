@@ -58,7 +58,7 @@ describe("player-one-models provider auth state", () => {
       {
         type: "api_key",
         provider: "xai",
-        keyRef: { source: "vault", provider: "easy", id: "key-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "key-item" },
       },
     ],
     [
@@ -66,7 +66,7 @@ describe("player-one-models provider auth state", () => {
       {
         type: "token",
         provider: "xai",
-        tokenRef: { source: "vault", provider: "easy", id: "token-item" },
+        tokenRef: { source: "vault", provider: "player-one", id: "token-item" },
       },
     ],
     [
@@ -75,7 +75,7 @@ describe("player-one-models provider auth state", () => {
         type: "oauth",
         provider: "xai",
         expires: Date.now() + 60_000,
-        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
       },
     ],
   ])("recognises a named xAI profile backed by %s", (_kind, credential) => {
@@ -89,7 +89,7 @@ describe("player-one-models provider auth state", () => {
       "z-ai:work": {
         type: "api_key",
         provider: "z-ai",
-        keyRef: { source: "vault", provider: "easy", id: "zai-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "zai-item" },
       },
     });
 
@@ -103,7 +103,7 @@ describe("player-one-models provider auth state", () => {
       "openai:default": {
         type: "api_key",
         provider: "openai",
-        keyRef: { source: "vault", provider: "easy", id: "openai-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "openai-item" },
       },
     });
 
@@ -119,7 +119,7 @@ describe("player-one-models provider auth state", () => {
       "player-one-fixture-base:default": {
         type: "api_key",
         provider: "player-one-fixture-base",
-        keyRef: { source: "vault", provider: "easy", id: "base-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "base-item" },
       },
     });
 

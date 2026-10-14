@@ -528,7 +528,7 @@ export function createToolSecretSetTool(callerAgentId: string, projectId?: strin
           required: ["source", "provider", "id"],
           properties: {
             source: { type: "string", enum: ["vault"] },
-            provider: { type: "string", enum: ["easy"] },
+            provider: { type: "string", enum: ["player-one"] },
             id: { type: "string", description: "Opaque vault item ID from the form card's secret answer." },
           },
         },

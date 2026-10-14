@@ -206,7 +206,6 @@ describe("what the chat says when the other instance stops answering", () => {
         "reasoning",
         "tool_call",
         "tool_result",
-        "openclawsystem",
         "[system]",
         "internal_system",
         "team-chat-guidance",

@@ -3,8 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
-import { PLAYER_ONE_CLI_LAUNCHER } from "../src/canon/cli-launcher.js";
-import { GATEWAY_PACKAGE_NAMES } from "../src/canon/env-names.js";
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../src/canon/cli-launcher.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../src/canon/package-name.js";
 
 /** The release metadata fields the checks below read (the pins share it). */
 export type PackageJson = {
@@ -42,7 +42,7 @@ export type ParsedReleaseTag = {
 const STABLE_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)$/;
 const BETA_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-beta\.(?<beta>[1-9]\d*)$/;
 const CORRECTION_VERSION_REGEX = /^(?<year>\d{4})\.(?<month>[1-9]\d?)\.(?<day>[1-9]\d?)-(?<correction>[1-9]\d*)$/;
-const EXPECTED_REPOSITORY_URL = "https://github.com/openclaw/openclaw";
+const EXPECTED_REPOSITORY_URL = "https://github.com/1p-dev/1p";
 const MAX_CALVER_DISTANCE_DAYS = 2;
 
 function normalizeRepoUrl(value: unknown): string {
@@ -167,8 +167,8 @@ export function collectReleasePackageMetadataErrors(pkg: PackageJson): string[] 
   );
   const errors: string[] = [];
 
-  if (pkg.name !== "easy") {
-    errors.push(`package.json name must be "easy"; found "${pkg.name ?? ""}".`);
+  if (pkg.name !== PLAYER_ONE_PACKAGE_NAME) {
+    errors.push(`package.json name must be "${PLAYER_ONE_PACKAGE_NAME}"; found "${pkg.name ?? ""}".`);
   }
   if (!pkg.description?.trim()) {
     errors.push("package.json description must be non-empty.");
@@ -183,10 +183,10 @@ export function collectReleasePackageMetadataErrors(pkg: PackageJson): string[] 
       }.`,
     );
   }
-  for (const binName of GATEWAY_PACKAGE_NAMES) {
-    if (pkg.bin?.[binName] !== PLAYER_ONE_CLI_LAUNCHER) {
-      errors.push(`package.json bin.${binName} must be "${PLAYER_ONE_CLI_LAUNCHER}"; found "${pkg.bin?.[binName] ?? ""}".`);
-    }
+  if (pkg.bin?.[CLI_COMMAND_NAME] !== PLAYER_ONE_CLI_LAUNCHER) {
+    errors.push(
+      `package.json bin["${CLI_COMMAND_NAME}"] must be "${PLAYER_ONE_CLI_LAUNCHER}"; found "${pkg.bin?.[CLI_COMMAND_NAME] ?? ""}".`,
+    );
   }
   if (pkg.peerDependencies?.["node-llama-cpp"] !== "3.16.2") {
     errors.push(

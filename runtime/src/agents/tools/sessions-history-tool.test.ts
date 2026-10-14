@@ -877,7 +877,7 @@ describe("sessions_history on ACP coding-harness child sessions", () => {
     role: "assistant",
     content: [{ type: "text", text: "Done. Created `hello.py` and ran it." }],
     api: "openai-responses",
-    provider: "openclaw",
+    provider: "player-one",
     model: "acp-runtime",
     usage: {
       input: 0,

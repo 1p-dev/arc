@@ -2,9 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { ChannelPlugin } from "player-one/plugin-sdk/core";
 
 /**
- * The coding-harness channel (planning/player-one-mcp/README.md, "Easy to the
- * harness"): how a Player One agent leaves work for a harness the operator connected
- * over MCP.
+ * The coding-harness channel (planning/player-one-mcp/README.md): how a Player
+ * One agent leaves work for a harness the operator connected over MCP.
  *
  * NOTHING IS SENT ANYWHERE. A harness is passive: it pulls its inbox through
  * `/mcp`, and Player One never pushes to it or starts it. So `sendText` delivers

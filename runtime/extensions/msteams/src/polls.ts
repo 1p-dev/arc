@@ -90,13 +90,8 @@ function readNestedString(value: unknown, keys: Array<string | number>): string 
   return typeof found === "string" && found.trim() ? found.trim() : undefined;
 }
 
-/**
- * The poll-id key an Adaptive Card carries. Dual-named: new cards are built
- * with the Easy key, and the reader below takes the OpenClaw one for as long as
- * Teams holds a message that carries it -- which is indefinitely.
- */
+/** The poll-id key an Adaptive Card carries. */
 export const MSTEAMS_POLL_ID_KEY = "playerOnePollId";
-export const LEGACY_MSTEAMS_POLL_ID_KEY = "playerOnePollId";
 
 export function extractMSTeamsPollVote(activity: { value?: unknown } | undefined): MSTeamsPollVote | null {
   const value = activity?.value;
@@ -104,22 +99,12 @@ export function extractMSTeamsPollVote(activity: { value?: unknown } | undefined
     return null;
   }
   // Teams stores the card with the message, so the key that comes back is
-  // whatever the card was built with. The Player One spellings are read first and the
-  // Player One ones stay, unchanged, below them: a poll posted before the R2
-  // rename is voted on after it, and nothing rewrites a stored card.
+  // whatever the card was built with.
   const pollId =
     readNestedString(value, [MSTEAMS_POLL_ID_KEY]) ??
-    readNestedString(value, [LEGACY_MSTEAMS_POLL_ID_KEY]) ??
     readNestedString(value, ["pollId"]) ??
-    readNestedString(value, ["easy", "pollId"]) ??
-    readNestedString(value, ["easy", "poll", "id"]) ??
-    readNestedString(value, ["openclaw", "pollId"]) ??
-    readNestedString(value, ["openclaw", "poll", "id"]) ??
     readNestedString(value, ["data", MSTEAMS_POLL_ID_KEY]) ??
-    readNestedString(value, ["data", LEGACY_MSTEAMS_POLL_ID_KEY]) ??
-    readNestedString(value, ["data", "pollId"]) ??
-    readNestedString(value, ["data", "easy", "pollId"]) ??
-    readNestedString(value, ["data", "openclaw", "pollId"]);
+    readNestedString(value, ["data", "pollId"]);
   if (!pollId) {
     return null;
   }
@@ -195,7 +180,7 @@ export function buildMSTeamsPollCard(params: {
         },
         msteams: {
           type: "messageBack",
-          text: "easy poll vote",
+          text: "player-one poll vote",
           displayText: "Vote recorded",
           value: { [MSTEAMS_POLL_ID_KEY]: pollId, pollId },
         },

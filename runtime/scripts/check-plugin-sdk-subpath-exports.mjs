@@ -27,17 +27,13 @@ function normalizePath(filePath) {
   return path.relative(repoRoot, filePath).split(path.sep).join("/");
 }
 
-// Both package names the SDK answers to: `easy`, and `openclaw` for one
-// release after the rename (R1 step 4). A subpath referenced under either
-// spelling must be exported; the export map itself is name-agnostic.
-const PLUGIN_SDK_SPECIFIER_PREFIXES = ["player-one/plugin-sdk/", "player-one/plugin-sdk/"];
+const PLUGIN_SDK_SPECIFIER_PREFIX = "player-one/plugin-sdk/";
 
 function parsePluginSdkSubpath(specifier) {
-  const prefix = PLUGIN_SDK_SPECIFIER_PREFIXES.find((candidate) => specifier.startsWith(candidate));
-  if (!prefix) {
+  if (!specifier.startsWith(PLUGIN_SDK_SPECIFIER_PREFIX)) {
     return null;
   }
-  const subpath = specifier.slice(prefix.length);
+  const subpath = specifier.slice(PLUGIN_SDK_SPECIFIER_PREFIX.length);
   return subpath || null;
 }
 

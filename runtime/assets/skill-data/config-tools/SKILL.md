@@ -96,7 +96,7 @@ tools.web.fetch.firecrawl.maxAgeMs
 tools.web.fetch.firecrawl.timeoutSeconds
 ```
 
-Store new web-provider keys in the encrypted vault and bind `{source:"vault",provider:"easy",id}` here. Existing ENV values remain available to legacy consumers until each consumer is converted and tested.
+Store new web-provider keys in the encrypted vault and bind `{source:"vault",provider:"player-one",id}` here. Existing ENV values remain available to legacy consumers until each consumer is converted and tested.
 
 ## `tools.media` -- image/audio/video understanding
 

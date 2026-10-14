@@ -145,7 +145,7 @@ function operatorShapedTranscript(): void {
     piThinking("t1", "m1", "low"), //                 seq 2 (baseline marker)
     msg("e1", "t1", "user", "one"), //                seq 3
     msg("e2", "e1", "assistant", "two"), //           seq 4
-    { id: "x1", parentId: "e2", type: "custom", customType: "openclaw:prompt-error", data: {} }, // no seq
+    { id: "x1", parentId: "e2", type: "custom", customType: "player-one:prompt-error", data: {} }, // no seq
     snapModel("m2", "x1", "grok-4.3"), //             seq 5 (real switch)
     snapThinking("t2", "m2", "high"), //              seq 6 (absorbed by 5)
     msg("e3", "t2", "user", "three"), //              seq 7
@@ -180,7 +180,7 @@ describe("classifyTranscriptSeqEntry", () => {
     expect(classifyTranscriptSeqEntry(piThinking("a", null, "low"))).toBe("thinking_change");
     expect(classifyTranscriptSeqEntry(snapThinking("a", null, "low"))).toBe("thinking_change");
     expect(classifyTranscriptSeqEntry({ type: "session", id: "s" })).toBeNull();
-    expect(classifyTranscriptSeqEntry({ type: "custom", customType: "openclaw:prompt-error" })).toBeNull();
+    expect(classifyTranscriptSeqEntry({ type: "custom", customType: "player-one:prompt-error" })).toBeNull();
     expect(classifyTranscriptSeqEntry({ type: "custom_message", data: {} })).toBeNull();
     expect(
       classifyTranscriptSeqEntry({

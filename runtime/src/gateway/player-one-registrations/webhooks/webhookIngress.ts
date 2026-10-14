@@ -236,7 +236,7 @@ async function deliverFiredEvent(
 //     eventType: "webhook.fired",
 //     name: "github-push",                   // path segment after /webhooks/
 //     filter: { name: "github-push" },       // matches by name
-//     signingSecretRef: { source: "vault", provider: "easy", id: "..." },
+//     signingSecretRef: { source: "vault", provider: "player-one", id: "..." },
 //     signingHeader: "x-hub-signature-256",        // verify HMAC against header
 //     signingAlgorithm: "sha256",                  // sha256 default
 //   }
@@ -354,8 +354,8 @@ function parseWebhookVaultRef(value: unknown): VaultRef | null {
   if (keys.some((key) => !["source", "provider", "id"].includes(key))) {
     return null;
   }
-  return value.source === "vault" && value.provider === "easy" && typeof value.id === "string" && value.id.trim()
-    ? { source: "vault", provider: "easy", id: value.id.trim() }
+  return value.source === "vault" && value.provider === "player-one" && typeof value.id === "string" && value.id.trim()
+    ? { source: "vault", provider: "player-one", id: value.id.trim() }
     : null;
 }
 

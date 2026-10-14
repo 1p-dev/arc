@@ -69,7 +69,7 @@ metadata: { "player-one": { "emoji": "📚" } }
 - `description`: the routing signal, and the single most important line. State the trigger phrases a human would use and what the skill produces. One line, under 1024 chars, no `<` or `>`.
 - `tier`: `deferred` keeps it out of the prompt (the default choice for most skills); `core` or omitted keeps it in.
 - `tags`: improve search relevance.
-- `metadata.easy`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. It is structural, not decoration, so keep the shape. Readers also accept the older `openclaw` spelling for good, which is what keeps a custom or imported skill working; write `easy` in anything we ship.
+- `metadata["player-one"]`: the platform metadata namespace. `emoji` shows in the UI; `requires` (bins/config) gates whether the skill is offered. It is structural, not decoration, so keep the shape.
 
 ## Lifecycle (for developers)
 

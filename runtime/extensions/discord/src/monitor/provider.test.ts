@@ -670,7 +670,7 @@ describe("Discord skill commands are decided off the start path (#882)", () => {
   // set the last boot decided and never reads the skills.
   let stateDir: string;
   const saved: Record<string, string | undefined> = {};
-  const STATE_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR"] as const;
+  const STATE_KEYS = ["PLAYER_ONE_STATE_DIR"] as const;
   const alpha = { name: "alpha", skillName: "alpha", description: "Alpha skill" };
 
   function skillsOn() {

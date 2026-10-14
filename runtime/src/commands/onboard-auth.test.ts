@@ -134,7 +134,7 @@ describe("writeOAuthCredentials", () => {
     expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
 
     await expect(
@@ -174,7 +174,7 @@ describe("writeOAuthCredentials", () => {
       expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
         type: "oauth",
         provider: "openai-codex",
-        oauthRef: { source: "vault", provider: "easy" },
+        oauthRef: { source: "vault", provider: "player-one" },
       });
     }
   });
@@ -206,7 +206,7 @@ describe("writeOAuthCredentials", () => {
     expect(kidParsed.profiles?.["openai-codex:default"]).toMatchObject({
       type: "oauth",
       provider: "openai-codex",
-      oauthRef: { source: "vault", provider: "easy" },
+      oauthRef: { source: "vault", provider: "player-one" },
     });
 
     await expect(fs.readFile(authProfilePathFor(mainAgentDir), "utf8")).rejects.toThrow();
@@ -244,7 +244,7 @@ describe("writeOAuthCredentials", () => {
       expect(parsed.profiles?.["openai-codex:default"]).toMatchObject({
         type: "oauth",
         provider: "openai-codex",
-        oauthRef: { source: "vault", provider: "easy" },
+        oauthRef: { source: "vault", provider: "player-one" },
       });
     }
 
@@ -280,7 +280,7 @@ describe("setMinimaxApiKey", () => {
     expect(parsed.profiles?.["minimax:default"]).toMatchObject({
       type: "api_key",
       provider: "minimax",
-      keyRef: { source: "vault", provider: "easy" },
+      keyRef: { source: "vault", provider: "player-one" },
     });
 
     await expect(

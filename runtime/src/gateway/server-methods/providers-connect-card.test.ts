@@ -141,7 +141,7 @@ const FIXTURE_KNOWN: Record<string, KnownProvider> = {
   },
 };
 
-const CREDENTIAL_REF = { source: "vault", provider: "easy", id: "captured-item" };
+const CREDENTIAL_REF = { source: "vault", provider: "player-one", id: "captured-item" };
 
 type RespondCall = [boolean, unknown?, { code: number; message: string }?];
 

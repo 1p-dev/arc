@@ -247,7 +247,7 @@ describe("exec agent Vault runtime", () => {
   });
 
   it("derives isolated GWS state from an accessible connection ref", async () => {
-    const connectionRef = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
+    const connectionRef = { source: "vault" as const, provider: "player-one" as const, id: "item-1" };
     runtimeMocks.prepareAgentExecVaultConnection.mockResolvedValue({
       itemId: "item-1",
       consumer: "google-workspace",
@@ -336,7 +336,7 @@ describe("exec agent Vault runtime", () => {
   it("derives and closes a Google API proxy session from the stable connection ref", async () => {
     const connectionRef = {
       source: "connection" as const,
-      provider: "easy" as const,
+      provider: "player-one" as const,
       adapter: "google-workspace",
       id: "item-1",
     };
@@ -420,7 +420,7 @@ describe("exec agent Vault runtime", () => {
     const { PlatformRefusalError, isThrownPlatformRefusal } = await import("./tools/tool-refusal.js");
     const connectionRef = {
       source: "connection" as const,
-      provider: "easy" as const,
+      provider: "player-one" as const,
       adapter: "google-workspace",
       id: "item-1",
     };
@@ -643,7 +643,7 @@ describe("exec agent Vault runtime", () => {
 
         const connectionRef = {
           source: "connection" as const,
-          provider: "easy" as const,
+          provider: "player-one" as const,
           adapter: "google-workspace",
           id: "item-1",
         };

@@ -38,7 +38,7 @@ describe("#604 credential identity at the plugin's edges", () => {
         });
         const ref = {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "google-workspace",
           id: "e0ebb2ad",
         };
@@ -75,7 +75,7 @@ describe("#604 credential identity at the plugin's edges", () => {
             name: "gmail_readonly",
             connectionRef: {
               source: "connection",
-              provider: "easy",
+              provider: "player-one",
               adapter: "google-workspace",
               id: "e0ebb2ad",
             },
@@ -112,7 +112,7 @@ describe("#604 credential identity at the plugin's edges", () => {
             name: "gmail_readonly",
             connectionRef: {
               source: "connection",
-              provider: "easy",
+              provider: "player-one",
               adapter: "google-workspace",
               id: "e0ebb2ad",
             },
@@ -139,7 +139,7 @@ describe("#604 credential identity at the plugin's edges", () => {
               name: "x",
               connectionRef: {
                 source: "connection",
-                provider: "easy",
+                provider: "player-one",
                 adapter: "google-workspace",
                 id: "e",
               },

@@ -921,33 +921,6 @@ describe("POST /tools/invoke", () => {
     });
   });
 
-  it("propagates the Player One spelling of the message target/thread headers", async () => {
-    cfg = {
-      ...cfg,
-      agents: {
-        list: [{ id: "main", default: true, tools: { allow: ["sessions_spawn"] } }],
-      },
-      gateway: { tools: { allow: ["sessions_spawn"] } },
-    };
-
-    const res = await invokeTool({
-      port: sharedPort,
-      headers: {
-        ...gatewayAuthHeaders(),
-        "x-player-one-message-to": "channel:24514",
-        "x-player-one-thread-id": "thread-24514",
-      },
-      tool: "sessions_spawn",
-      sessionKey: "main",
-    });
-
-    const body = await expectOkInvokeResponse(res);
-    expect(body.result?.route).toEqual({
-      agentTo: "channel:24514",
-      agentThreadId: "thread-24514",
-    });
-  });
-
   it("denies sessions_send via HTTP gateway", async () => {
     setMainAllowedTools({ allow: ["sessions_send"] });
 

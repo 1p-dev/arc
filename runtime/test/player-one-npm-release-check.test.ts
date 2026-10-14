@@ -132,19 +132,18 @@ describe("collectReleaseTagErrors", () => {
 
 describe("collectReleasePackageMetadataErrors", () => {
   /**
-   * The metadata a release is allowed to publish. `bin` carries BOTH command
-   * names and both point at the one launcher: `easy` is the command since the
-   * rename, `openclaw` keeps working for a release, and `easy.mjs` is the file
-   * they share. Every case below starts from this and breaks one field, so a
-   * fixture can never drift into "valid except for something nobody noticed".
+   * The metadata a release is allowed to publish. `bin` carries the one
+   * command, `1p`, pointing at its launcher. Every case below starts from this
+   * and breaks one field, so a fixture can never drift into "valid except for
+   * something nobody noticed".
    */
   function releasePackage(overrides: Partial<PackageJson> = {}): PackageJson {
     return {
-      name: "easy",
+      name: "player-one",
       description: "Multi-channel AI gateway with extensible messaging integrations",
       license: "MIT",
-      repository: { url: "git+https://github.com/openclaw/openclaw.git" },
-      bin: { easy: "1p.mjs", openclaw: "1p.mjs" },
+      repository: { url: "git+https://github.com/1p-dev/1p.git" },
+      bin: { "1p": "1p.mjs" },
       peerDependencies: { "node-llama-cpp": "3.16.2" },
       peerDependenciesMeta: { "node-llama-cpp": { optional: true } },
       ...overrides,
@@ -155,19 +154,13 @@ describe("collectReleasePackageMetadataErrors", () => {
     expect(collectReleasePackageMetadataErrors(releasePackage())).toEqual([]);
   });
 
-  it("requires both command names to point at the launcher", () => {
-    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { openclaw: "1p.mjs" } }))).toContain(
-      'package.json bin.easy must be "1p.mjs"; found "".',
+  it("requires the command to point at the launcher", () => {
+    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: {} }))).toContain(
+      'package.json bin["1p"] must be "1p.mjs"; found "".',
     );
-    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "1p.mjs" } }))).toContain(
-      'package.json bin.openclaw must be "1p.mjs"; found "".',
+    expect(collectReleasePackageMetadataErrors(releasePackage({ bin: { "1p": "dist/entry.js" } }))).toContain(
+      'package.json bin["1p"] must be "1p.mjs"; found "dist/entry.js".',
     );
-  });
-
-  it("rejects a command name still pointing at the retired launcher", () => {
-    expect(
-      collectReleasePackageMetadataErrors(releasePackage({ bin: { easy: "1p.mjs", openclaw: "1p.mjs" } })),
-    ).toContain('package.json bin.openclaw must be "1p.mjs"; found "1p.mjs".');
   });
 
   it("requires node-llama-cpp to stay an optional peer", () => {

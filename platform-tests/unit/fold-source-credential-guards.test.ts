@@ -93,7 +93,7 @@ async function capture(secret: string, projectId = PROJECT_ID) {
     material,
   });
   material.fill(0);
-  return { item, ref: { source: "vault" as const, provider: "easy" as const, id: item.id } };
+  return { item, ref: { source: "vault" as const, provider: "player-one" as const, id: item.id } };
 }
 
 async function integrationGrantPrincipals(itemId: string): Promise<string[]> {

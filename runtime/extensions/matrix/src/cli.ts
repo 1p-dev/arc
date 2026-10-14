@@ -83,7 +83,7 @@ function resolveMatrixCliAccountId(accountId?: string): string {
 function formatMatrixCliCommand(command: string, accountId?: string): string {
   const normalizedAccountId = normalizeAccountId(accountId);
   const suffix = normalizedAccountId === "default" ? "" : ` --account ${normalizedAccountId}`;
-  return `openclaw matrix ${command}${suffix}`;
+  return `1p matrix ${command}${suffix}`;
 }
 
 function printMatrixOwnDevices(
@@ -639,8 +639,7 @@ function printVerificationStatus(status: MatrixCliVerificationStatus, verbose = 
 export function registerMatrixCli(params: { program: Command }): void {
   const root = params.program
     .command("matrix")
-    .description("Matrix channel utilities")
-    .addHelpText("after", () => "\nDocs: https://docs.openclaw.ai/channels/matrix\n");
+    .description("Matrix channel utilities");
 
   const account = root.command("account").description("Manage matrix channel accounts");
 
@@ -714,7 +713,7 @@ export function registerMatrixCli(params: { program: Command }): void {
               console.error(`Matrix device health warning: ${result.deviceHealth.error}`);
             } else if (result.deviceHealth.stalePlayerOneDeviceIds.length > 0) {
               console.log(
-                `Matrix device hygiene warning: stale Player One devices detected (${result.deviceHealth.stalePlayerOneDeviceIds.join(", ")}). Run 'openclaw matrix devices prune-stale --account ${result.accountId}'.`,
+                `Matrix device hygiene warning: stale Player One devices detected (${result.deviceHealth.stalePlayerOneDeviceIds.join(", ")}). Run '1p matrix devices prune-stale --account ${result.accountId}'.`,
               );
             }
             if (result.profile.attempted) {

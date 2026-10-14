@@ -110,7 +110,6 @@ describe("agent protected path policy", () => {
     ["restore staging in the state dir", () => path.join(stateDir, ".restore", "i1", "state", "1p.db")],
     ["restore journal", () => path.join(stateDir, ".restore", "pending.json")],
     ["restore staging in ~/.1p", () => path.join(homeDir, ".1p", ".restore", "i1", "home", "x.json")],
-    ["restore staging in ~/.1p", () => path.join(homeDir, ".1p", ".restore", "i1", "home", "x.json")],
     // The real managed temp root: a name of this test's own, so nothing another run left can answer for it.
     [
       "upload sessions",

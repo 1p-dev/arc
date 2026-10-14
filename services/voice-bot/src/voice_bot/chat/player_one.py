@@ -35,8 +35,6 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
         if not session.gateway_id:
             raise ValueError("gateway_id is required for Player One voice sessions")
 
-        # Both spellings of every paired header, from the one wire helper: this
-        # voice-bot serves gateways of several versions at once.
         headers = gateway_headers(session, include_voice_model=True)
 
         # The Model Router owns the model for a spoken turn, so send the agent
@@ -61,7 +59,7 @@ def build_llm_service(session: SessionDescriptor, config: AppConfig) -> OpenAILL
     model = session.llm_model or config.chat.default_model
     if not model:
         raise ValueError(
-            "VOICE_CHAT_DEFAULT_MODEL is required when VOICE_CHAT_TARGET is not 'player_one'"
+            "VOICE_CHAT_DEFAULT_MODEL is required when VOICE_CHAT_TARGET is not 'player-one'"
         )
     return OpenAILLMService(
         api_key=config.chat.api_key or "openai-compatible",

@@ -45,7 +45,7 @@ describe("hooks install (e2e)", () => {
         {
           name: "@acme/hello-hooks",
           version: "0.0.0",
-          openclaw: { hooks: ["./hooks/hello-hook"] },
+          "player-one": { hooks: ["./hooks/hello-hook"] },
         },
         null,
         2,

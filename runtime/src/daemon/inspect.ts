@@ -15,15 +15,11 @@ export type ExtraGatewayService = {
   label: string;
   detail: string;
   scope: "user" | "system";
-  marker?: "openclaw" | "clawdbot" | "moltbot";
-  legacy?: boolean;
 };
 
 export type FindExtraGatewayServicesOptions = {
   deep?: boolean;
 };
-
-const EXTRA_MARKERS = ["openclaw", "clawdbot", "moltbot"] as const;
 
 export function renderGatewayServiceCleanupHints(
   env: Record<string, string | undefined> = process.env as Record<string, string | undefined>,
@@ -47,27 +43,18 @@ export function renderGatewayServiceCleanupHints(
   }
 }
 
-type Marker = (typeof EXTRA_MARKERS)[number];
-
-function detectMarker(content: string): Marker | null {
-  const lower = content.toLowerCase();
-  for (const marker of EXTRA_MARKERS) {
-    if (lower.includes(marker)) {
-      return marker;
-    }
-  }
-  return null;
+function mentionsServiceMarker(content: string): boolean {
+  return content.toLowerCase().includes(GATEWAY_SERVICE_MARKER);
 }
 
 function hasGatewayServiceMarker(content: string): boolean {
   const lower = content.toLowerCase();
-  const markerKeys = ["player_one_service_marker"];
-  const kindKeys = ["player_one_service_kind"];
-  const markerValues = [GATEWAY_SERVICE_MARKER.toLowerCase()];
-  const hasMarkerKey = markerKeys.some((key) => lower.includes(key));
-  const hasKindKey = kindKeys.some((key) => lower.includes(key));
-  const hasMarkerValue = markerValues.some((value) => lower.includes(value));
-  return hasMarkerKey && hasKindKey && hasMarkerValue && lower.includes(GATEWAY_SERVICE_KIND.toLowerCase());
+  return (
+    lower.includes("player_one_service_marker") &&
+    lower.includes("player_one_service_kind") &&
+    lower.includes(GATEWAY_SERVICE_MARKER) &&
+    lower.includes(GATEWAY_SERVICE_KIND)
+  );
 }
 
 function isPlayerOneGatewayLaunchdService(label: string, contents: string): boolean {
@@ -78,7 +65,7 @@ function isPlayerOneGatewayLaunchdService(label: string, contents: string): bool
   if (!lowerContents.includes("gateway")) {
     return false;
   }
-  return label.startsWith("ai.openclaw.");
+  return label.startsWith("ai.player-one.");
 }
 
 function isPlayerOneGatewaySystemdService(name: string, contents: string): boolean {
@@ -97,7 +84,7 @@ function isPlayerOneGatewayTaskName(name: string): boolean {
     return false;
   }
   const defaultName = resolveGatewayWindowsTaskName().toLowerCase();
-  return normalized === defaultName || normalized.startsWith("1p gateway");
+  return normalized === defaultName || normalized.startsWith(`${defaultName} (`);
 }
 
 function tryExtractPlistLabel(contents: string): string | null {
@@ -114,11 +101,6 @@ function isIgnoredLaunchdLabel(label: string): boolean {
 
 function isIgnoredSystemdName(name: string): boolean {
   return name === resolveGatewaySystemdServiceName();
-}
-
-function isLegacyLabel(label: string): boolean {
-  const lower = label.toLowerCase();
-  return lower.includes("clawdbot") || lower.includes("moltbot");
 }
 
 async function readDirEntries(dir: string): Promise<string[]> {
@@ -178,27 +160,14 @@ async function scanLaunchdDir(params: { dir: string; scope: "user" | "system" })
   });
 
   for (const { name: labelFromName, fullPath, contents } of candidates) {
-    const marker = detectMarker(contents);
-    const label = tryExtractPlistLabel(contents) ?? labelFromName;
-    if (!marker) {
-      const legacyLabel = isLegacyLabel(labelFromName) || isLegacyLabel(label);
-      if (!legacyLabel) {
-        continue;
-      }
-      results.push({
-        platform: "darwin",
-        label,
-        detail: `plist: ${fullPath}`,
-        scope: params.scope,
-        marker: isLegacyLabel(label) ? "clawdbot" : "moltbot",
-        legacy: true,
-      });
+    if (!mentionsServiceMarker(contents)) {
       continue;
     }
+    const label = tryExtractPlistLabel(contents) ?? labelFromName;
     if (isIgnoredLaunchdLabel(label)) {
       continue;
     }
-    if (marker === "openclaw" && isPlayerOneGatewayLaunchdService(label, contents)) {
+    if (isPlayerOneGatewayLaunchdService(label, contents)) {
       continue;
     }
     results.push({
@@ -206,8 +175,6 @@ async function scanLaunchdDir(params: { dir: string; scope: "user" | "system" })
       label,
       detail: `plist: ${fullPath}`,
       scope: params.scope,
-      marker,
-      legacy: marker !== "openclaw" || isLegacyLabel(label),
     });
   }
 
@@ -223,11 +190,10 @@ async function scanSystemdDir(params: { dir: string; scope: "user" | "system" })
   });
 
   for (const { entry, name, fullPath, contents } of candidates) {
-    const marker = detectMarker(contents);
-    if (!marker) {
+    if (!mentionsServiceMarker(contents)) {
       continue;
     }
-    if (marker === "openclaw" && isPlayerOneGatewaySystemdService(name, contents)) {
+    if (isPlayerOneGatewaySystemdService(name, contents)) {
       continue;
     }
     results.push({
@@ -235,8 +201,6 @@ async function scanSystemdDir(params: { dir: string; scope: "user" | "system" })
       label: entry,
       detail: `unit: ${fullPath}`,
       scope: params.scope,
-      marker,
-      legacy: marker !== "openclaw",
     });
   }
 
@@ -379,16 +343,7 @@ export async function findExtraGatewayServices(
       if (isPlayerOneGatewayTaskName(name)) {
         continue;
       }
-      const lowerName = name.toLowerCase();
-      const lowerCommand = task.taskToRun?.toLowerCase() ?? "";
-      let marker: Marker | null = null;
-      for (const candidate of EXTRA_MARKERS) {
-        if (lowerName.includes(candidate) || lowerCommand.includes(candidate)) {
-          marker = candidate;
-          break;
-        }
-      }
-      if (!marker) {
+      if (!mentionsServiceMarker(name) && !mentionsServiceMarker(task.taskToRun ?? "")) {
         continue;
       }
       push({
@@ -396,8 +351,6 @@ export async function findExtraGatewayServices(
         label: name,
         detail: task.taskToRun ? `task: ${name}, run: ${task.taskToRun}` : name,
         scope: "system",
-        marker,
-        legacy: marker !== "openclaw",
       });
     }
     return results;

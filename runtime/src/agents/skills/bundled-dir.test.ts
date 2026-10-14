@@ -35,7 +35,7 @@ describe("resolveBundledSkillsDir", () => {
     delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-assets-"));
-    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "easy" }));
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "player-one" }));
     await writeSkill({
       dir: path.join(root, "assets", "skills", "peekaboo"),
       name: "peekaboo",
@@ -66,7 +66,7 @@ describe("resolveBundledSkillsDir", () => {
     delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-empty-"));
-    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "easy" }));
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "player-one" }));
     const distDir = path.join(root, "dist");
     await fs.mkdir(distDir, { recursive: true });
     const argv1 = path.join(distDir, "index.js");
@@ -88,7 +88,7 @@ describe("resolveBundledSkillsDir", () => {
     delete process.env.PLAYER_ONE_BUNDLED_SKILLS_DIR;
 
     const root = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-bundled-"));
-    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "openclaw" }));
+    await fs.writeFile(path.join(root, "package.json"), JSON.stringify({ name: "player-one" }));
 
     await writeSkill({
       dir: path.join(root, "skills", "peekaboo"),

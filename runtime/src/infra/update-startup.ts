@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { loadConfig } from "../config/config.js";
 import { resolveStateDir } from "../config/paths.js";
@@ -253,7 +254,7 @@ async function runAutoUpdateCommand(params: {
     }
   }
   if (argv.length === 0) {
-    argv.push("openclaw", ...baseArgs);
+    argv.push(CLI_COMMAND_NAME, ...baseArgs);
   }
 
   try {
@@ -284,7 +285,7 @@ function clearAutoState(nextState: UpdateCheckState): void {
 
 // Typed as boolean (not literal true) so the body below stays reachable for
 // the type-checker; see the comment inside runGatewayUpdateCheck.
-const FORK_NPM_UPDATE_CHECK_DISABLED: boolean = true;
+const NPM_UPDATE_CHECK_DISABLED: boolean = true;
 
 export async function runGatewayUpdateCheck(params: {
   cfg: ReturnType<typeof loadConfig>;
@@ -298,13 +299,12 @@ export async function runGatewayUpdateCheck(params: {
     root?: string;
   }) => Promise<AutoUpdateRunResult>;
 }): Promise<void> {
-  // Player One fork: the npm update check is disabled in production. It compares
-  // the platform version against the UPSTREAM "openclaw" npm package -- a
-  // meaningless comparison for the fork, and with update.auto enabled it
-  // would npm-install upstream openclaw OVER the fork. Updates ship via the
-  // platform release pipeline (runtime image tags), never via npm. Tests keep
-  // exercising the legacy machinery via allowInTests.
-  if (FORK_NPM_UPDATE_CHECK_DISABLED && !params.allowInTests) {
+  // The npm update check is disabled in production. Updates ship via the
+  // platform release pipeline (runtime image tags), never via npm, so an npm
+  // comparison is meaningless, and with update.auto enabled it would install
+  // over the running build. Tests keep exercising the machinery via
+  // allowInTests.
+  if (NPM_UPDATE_CHECK_DISABLED && !params.allowInTests) {
     return;
   }
   if (shouldSkipCheck(Boolean(params.allowInTests))) {
@@ -397,7 +397,7 @@ export async function runGatewayUpdateCheck(params: {
     const shouldNotify = state.lastNotifiedVersion !== resolved.version || state.lastNotifiedTag !== tag;
     if (shouldRunUpdateHints && shouldNotify) {
       params.log.info(
-        `update available (${tag}): v${resolved.version} (current v${VERSION}). Run: ${formatCliCommand("openclaw update")}`,
+        `update available (${tag}): v${resolved.version} (current v${VERSION}). Run: ${formatCliCommand("1p update")}`,
       );
       nextState.lastNotifiedVersion = resolved.version;
       nextState.lastNotifiedTag = tag;

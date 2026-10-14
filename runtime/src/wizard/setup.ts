@@ -42,8 +42,6 @@ async function requireRiskAcknowledgement(params: { opts: OnboardOptions; prompt
       "Run regularly:",
       "1p security audit --deep",
       "1p security audit --fix",
-      "",
-      "Must read: https://docs.openclaw.ai/gateway/security",
     ].join("\n"),
     "Security",
   );
@@ -74,11 +72,7 @@ export async function runSetupWizard(
     await prompter.note(onboardHelpers.summarizeExistingConfig(baseConfig), "Invalid config");
     if (snapshot.issues.length > 0) {
       await prompter.note(
-        [
-          ...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`),
-          "",
-          "Docs: https://docs.openclaw.ai/gateway/configuration",
-        ].join("\n"),
+        [...snapshot.issues.map((iss) => `- ${iss.path}: ${iss.message}`)].join("\n"),
         "Config issues",
       );
     }
@@ -102,7 +96,7 @@ export async function runSetupWizard(
     );
   }
 
-  const quickstartHint = `Configure details later via ${formatCliCommand("openclaw configure")}.`;
+  const quickstartHint = `Configure details later via ${formatCliCommand("1p configure")}.`;
   const manualHint = "Configure port, network, Tailscale, and auth options.";
   const explicitFlowRaw = opts.flow?.trim();
   const normalizedExplicitFlow = explicitFlowRaw === "manual" ? "advanced" : explicitFlowRaw;

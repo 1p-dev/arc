@@ -9,21 +9,15 @@ import { describe, expect, it } from "vitest";
  * a tenant's first boot. The two names are independent facts:
  *
  *   - the DESTINATION's name is the canon's. `resolveContainerConfigFile()`
- *     asks `resolveConfigFilenameIn` and a genuinely fresh install is born on
- *     `1p.json` (pinned next door in `docker-setup-config-name.test.ts`).
+ *     reads `PLAYER_ONE_CONFIG_FILENAME` through the state-paths seam
+ *     (pinned next door in `docker-setup-config-name.test.ts`).
  *   - the SOURCE's name is only the name of a file inside the image, and the
  *     image copies the DIRECTORY (`COPY ops/deploy /app/deploy`), so nothing
  *     between the repository and the running container spells the basename.
  *
- * That is why the seed could be renamed to `easy.json` on 2026-09-03 while the
- * live config filename stayed a resolver decision. These pins hold the two
- * halves of it: the constant and the shipped file agree, and no COPY line in
- * either Dockerfile makes the basename load-bearing again.
- *
- * `HOME_CONFIG_FILE` is the deliberate exception and is pinned to the OLD name:
- * it does not name a file this repository ships, it names the file that EXISTS
- * on a 171-era tenant's home tree, which the state-tree merge reads from.
- * Renaming that one would point the merge at nothing.
+ * These pins hold the two halves of it: the constant and the shipped file
+ * agree, and no COPY line in either Dockerfile makes the basename
+ * load-bearing again.
  */
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
@@ -78,16 +72,14 @@ describe("the container seed config", () => {
     }
   });
 
-  it("keeps the legacy HOME config under the name a 171-era tenant has", () => {
-    // Not a seed and not ours to rename: this is the file the state-tree merge
-    // finds in `~/.1p` on an existing install. The name is the tenant's.
-    expect(dockerSetup).toMatch(/const HOME_CONFIG_FILE = path\.join\(CONFIG_DIR, "openclaw\.json"\)/u);
+  it("names the HOME config with the canon's config filename", () => {
+    // Not a seed: this is the file the state-tree merge finds in `~/.1p`.
+    expect(dockerSetup).toMatch(/const HOME_CONFIG_FILE = path\.join\(CONFIG_DIR, PLAYER_ONE_CONFIG_FILENAME\)/u);
   });
 
   it("copies the seed only when the destination is missing", () => {
-    // The seed must never overwrite a live tenant's config. Pinned here beside
-    // the name because it is the other half of what makes the rename safe: a
-    // tenant that already has a config never reads the seed at all.
+    // The seed must never overwrite a live tenant's config: a tenant that
+    // already has a config never reads the seed at all.
     expect(dockerSetup).toMatch(/copyFileAtomicMissingOnly\(SEED_CONFIG, CONFIG_FILE\)/u);
   });
 });

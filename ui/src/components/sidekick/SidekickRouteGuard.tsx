@@ -6,7 +6,7 @@ import { sidekickRedirectTarget } from "@/lib/sidekick-route-guard";
 /**
  * The side panel has exactly one allowed page, its own (SIDEBAR.md,
  * "Navigation policy": "the webview should never show any other pages than
- * the rider one"). The shells enforce that for links, which they hand to the
+ * the Sidekick one"). The shells enforce that for links, which they hand to the
  * default browser; this enforces it for the site's own in-app navigations,
  * which never reach the shell. The agent avatars over the composer, the
  * dashboard's chat lists and a dozen other components call

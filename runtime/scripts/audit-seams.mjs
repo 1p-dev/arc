@@ -465,8 +465,8 @@ async function buildMissingPackages(params = {}) {
       continue;
     }
     const missing = Object.keys(pkg.dependencies ?? {})
-      // The runtime itself, under either of its names (src/canon/env-names.ts).
-      .filter((dep) => dep !== "easy" && dep !== "openclaw" && !rootDeps.has(dep))
+      // The runtime itself (src/canon/package-name.ts).
+      .filter((dep) => dep !== "player-one" && !rootDeps.has(dep))
       .toSorted(compareStrings);
     if (missing.length === 0) {
       continue;
@@ -484,7 +484,7 @@ async function buildMissingPackages(params = {}) {
       decisionReason: classification.reason,
       packageName: pkg.name ?? meta.packageName,
       packagePath: relativePackagePath,
-      npmSpec: redactNpmSpec(pkg.openclaw?.install?.npmSpec),
+      npmSpec: redactNpmSpec(pkg["player-one"]?.install?.npmSpec),
       private: pkg.private === true,
       pluginSdkReachability: pluginSdkEntries.length > 0 ? { staticEntryPoints: pluginSdkEntries } : undefined,
       missing,

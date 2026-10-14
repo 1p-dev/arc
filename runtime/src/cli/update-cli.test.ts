@@ -326,7 +326,7 @@ describe("update-cli", () => {
       killed: false,
       termination: "exit",
     });
-    readPackageName.mockResolvedValue("openclaw");
+    readPackageName.mockResolvedValue("player-one");
     readPackageVersion.mockResolvedValue("1.0.0");
     resolveGlobalManager.mockResolvedValue("npm");
     serviceLoaded.mockResolvedValue(false);
@@ -581,15 +581,18 @@ describe("update-cli", () => {
         name: "PLAYER_ONE_UPDATE_PACKAGE_SPEC override",
         run: async () => {
           mockPackageInstallStatus(createCaseDir("player-one-update"));
-          await withEnvAsync({ PLAYER_ONE_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/player-one-next.tgz" }, async () => {
-            await updateCommand({ yes: true, tag: "latest" });
-          });
+          await withEnvAsync(
+            { PLAYER_ONE_UPDATE_PACKAGE_SPEC: "http://10.211.55.2:8138/player-one-next.tgz" },
+            async () => {
+              await updateCommand({ yes: true, tag: "latest" });
+            },
+          );
         },
         expectedSpec: "http://10.211.55.2:8138/player-one-next.tgz",
       },
     ]) {
       vi.clearAllMocks();
-      readPackageName.mockResolvedValue("openclaw");
+      readPackageName.mockResolvedValue("player-one");
       readPackageVersion.mockResolvedValue("1.0.0");
       resolveGlobalManager.mockResolvedValue("npm");
       vi.mocked(resolvePlayerOnePackageRoot).mockResolvedValue(process.cwd());
@@ -1098,7 +1101,7 @@ describe("update-cli", () => {
   it("uses ~/player-one as the default dev checkout directory", async () => {
     const homedirSpy = vi.spyOn(os, "homedir").mockReturnValue("/tmp/oc-home");
     await withEnvAsync({ PLAYER_ONE_GIT_DIR: undefined }, async () => {
-      expect(resolveGitInstallDir()).toBe(path.posix.join("/tmp/oc-home", "openclaw"));
+      expect(resolveGitInstallDir()).toBe(path.posix.join("/tmp/oc-home", "player-one"));
     });
     homedirSpy.mockRestore();
   });

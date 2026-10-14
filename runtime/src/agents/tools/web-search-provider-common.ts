@@ -267,12 +267,10 @@ function describeUnsupportedSearchFilter(name: UnsupportedWebSearchFilterName): 
 export function buildUnsupportedSearchFilterResponse(
   params: Record<string, unknown>,
   provider: string,
-  docs = "https://docs.openclaw.ai/tools/web",
 ):
   | {
       error: string;
       message: string;
-      docs: string;
     }
   | undefined {
   const unsupported = readUnsupportedSearchFilter(params);
@@ -286,6 +284,5 @@ export function buildUnsupportedSearchFilterResponse(
   return {
     error: unsupported.startsWith("date_") ? "unsupported_date_filter" : `unsupported_${unsupported}`,
     message: `${label} is not supported by the ${provider} provider. Only Brave and Perplexity support ${supportedLabel}.`,
-    docs,
   };
 }

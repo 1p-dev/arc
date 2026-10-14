@@ -85,7 +85,7 @@ describe("manual Fold source client cache", () => {
       material,
     });
     material.fill(0);
-    const credentialRef = { source: "vault" as const, provider: "easy" as const, id: item.id };
+    const credentialRef = { source: "vault" as const, provider: "player-one" as const, id: item.id };
     listSources();
     createOrPromoteManualFoldSource({
       id: "manual-fold:cache-test",

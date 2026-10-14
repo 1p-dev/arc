@@ -79,7 +79,7 @@ describe("ensurePlayerOneCliOnPath", () => {
   function setupAppCliRoot(name: string) {
     const tmp = abs(`/tmp/player-one-path/${name}`);
     const appBinDir = path.join(tmp, "AppBin");
-    const appCli = path.join(appBinDir, "openclaw");
+    const appCli = path.join(appBinDir, "1p");
     setDir(tmp);
     setDir(appBinDir);
     setExe(appCli);
@@ -97,7 +97,7 @@ describe("ensurePlayerOneCliOnPath", () => {
     return (process.env.PATH ?? "").split(path.delimiter);
   }
 
-  it("prepends the bundled app bin dir when a sibling openclaw exists", () => {
+  it("prepends the bundled app bin dir when a sibling 1p exists", () => {
     const { tmp, appBinDir, appCli } = setupAppCliRoot("case-bundled");
     process.env.PATH = "/usr/bin";
     delete process.env.PLAYER_ONE_PATH_BOOTSTRAPPED;
@@ -160,7 +160,7 @@ describe("ensurePlayerOneCliOnPath", () => {
   ])("only appends project-local node_modules/.bin when enabled via $name", ({ envValue, allowProjectLocalBin }) => {
     const { tmp, appCli } = setupAppCliRoot("case-project-local");
     const localBinDir = path.join(tmp, "node_modules", ".bin");
-    const localCli = path.join(localBinDir, "openclaw");
+    const localCli = path.join(localBinDir, "1p");
     setDir(path.join(tmp, "node_modules"));
     setDir(localBinDir);
     setExe(localCli);

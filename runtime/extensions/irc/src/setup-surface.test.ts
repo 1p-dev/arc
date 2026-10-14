@@ -25,16 +25,16 @@ describe("irc setup wizard", () => {
           return "player-one-bot";
         }
         if (message === "IRC username") {
-          return "openclaw";
+          return "player-one";
         }
         if (message === "IRC real name") {
           return "Player One Bot";
         }
         if (message.startsWith("Auto-join IRC channels")) {
-          return "#openclaw, #ops";
+          return "#player-one, #ops";
         }
         if (message.startsWith("IRC channels allowlist")) {
-          return "#openclaw, #ops";
+          return "#player-one, #ops";
         }
         throw new Error(`Unexpected prompt: ${message}`);
       }) as WizardPrompter["text"],
@@ -61,9 +61,9 @@ describe("irc setup wizard", () => {
     expect(result.cfg.channels?.irc?.host).toBe("irc.libera.chat");
     expect(result.cfg.channels?.irc?.nick).toBe("player-one-bot");
     expect(result.cfg.channels?.irc?.tls).toBe(true);
-    expect(result.cfg.channels?.irc?.channels).toEqual(["#openclaw", "#ops"]);
+    expect(result.cfg.channels?.irc?.channels).toEqual(["#player-one", "#ops"]);
     expect(result.cfg.channels?.irc?.groupPolicy).toBe("allowlist");
-    expect(Object.keys(result.cfg.channels?.irc?.groups ?? {})).toEqual(["#openclaw", "#ops"]);
+    expect(Object.keys(result.cfg.channels?.irc?.groups ?? {})).toEqual(["#player-one", "#ops"]);
   });
 
   it("writes DM allowFrom to top-level config for non-default account prompts", async () => {

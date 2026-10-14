@@ -102,46 +102,36 @@ describe("resolvePlayerOnePackageRoot", () => {
 
   it("resolves package root from .bin argv1", async () => {
     const project = fx("bin-scenario");
-    const argv1 = path.join(project, "node_modules", ".bin", "openclaw");
-    const pkgRoot = path.join(project, "node_modules", "openclaw");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    const argv1 = path.join(project, "node_modules", ".bin", "1p");
+    const pkgRoot = path.join(project, "node_modules", "player-one");
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
 
     expect(resolvePlayerOnePackageRootSync({ argv1 })).toBe(pkgRoot);
-  });
-
-  it("resolves a package root named easy, the package's own name (R1 step 4)", async () => {
-    const project = fx("player-one-scenario");
-    const argv1 = path.join(project, "node_modules", ".bin", "easy");
-    const pkgRoot = path.join(project, "node_modules", "easy");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "easy" }));
-
-    expect(resolvePlayerOnePackageRootSync({ argv1 })).toBe(pkgRoot);
-    await expect(resolvePlayerOnePackageRoot({ argv1 })).resolves.toBe(pkgRoot);
   });
 
   it("resolves package root via symlinked argv1", async () => {
     const project = fx("symlink-scenario");
-    const bin = path.join(project, "bin", "openclaw");
+    const bin = path.join(project, "bin", "1p");
     const realPkg = path.join(project, "real-pkg");
     state.realpaths.set(abs(bin), abs(path.join(realPkg, "1p.mjs")));
-    setFile(path.join(realPkg, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(realPkg, "package.json"), JSON.stringify({ name: "player-one" }));
 
     expect(resolvePlayerOnePackageRootSync({ argv1: bin })).toBe(realPkg);
   });
 
   it("falls back when argv1 realpath throws", async () => {
     const project = fx("realpath-throw-scenario");
-    const argv1 = path.join(project, "node_modules", ".bin", "openclaw");
-    const pkgRoot = path.join(project, "node_modules", "openclaw");
+    const argv1 = path.join(project, "node_modules", ".bin", "1p");
+    const pkgRoot = path.join(project, "node_modules", "player-one");
     state.realpathErrors.add(abs(argv1));
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
 
     expect(resolvePlayerOnePackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
   it("prefers moduleUrl candidates", async () => {
     const pkgRoot = fx("moduleurl");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
     const moduleUrl = pathToFileURL(path.join(pkgRoot, "dist", "index.js")).toString();
 
     expect(resolvePlayerOnePackageRootSync({ moduleUrl })).toBe(pkgRoot);
@@ -151,7 +141,7 @@ describe("resolvePlayerOnePackageRoot", () => {
     const wrongPkgRoot = fx("moduleurl-fallthrough", "wrong");
     const cwdPkgRoot = fx("moduleurl-fallthrough", "cwd");
     setFile(path.join(wrongPkgRoot, "package.json"), JSON.stringify({ name: "not-player-one" }));
-    setFile(path.join(cwdPkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(cwdPkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
     const moduleUrl = pathToFileURL(path.join(wrongPkgRoot, "dist", "index.js")).toString();
 
     expect(resolvePlayerOnePackageRootSync({ moduleUrl, cwd: cwdPkgRoot })).toBe(cwdPkgRoot);
@@ -160,7 +150,7 @@ describe("resolvePlayerOnePackageRoot", () => {
 
   it("ignores invalid moduleUrl values and falls back to cwd", async () => {
     const pkgRoot = fx("invalid-moduleurl");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
 
     expect(resolvePlayerOnePackageRootSync({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).toBe(pkgRoot);
     await expect(resolvePlayerOnePackageRoot({ moduleUrl: "not-a-file-url", cwd: pkgRoot })).resolves.toBe(pkgRoot);
@@ -175,17 +165,17 @@ describe("resolvePlayerOnePackageRoot", () => {
 
   it("falls back from a symlinked argv1 to the node_modules package root", () => {
     const project = fx("symlink-node-modules-fallback");
-    const argv1 = path.join(project, "node_modules", ".bin", "openclaw");
+    const argv1 = path.join(project, "node_modules", ".bin", "1p");
     state.realpaths.set(abs(argv1), abs(path.join(project, "versions", "current", "1p.mjs")));
-    const pkgRoot = path.join(project, "node_modules", "openclaw");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    const pkgRoot = path.join(project, "node_modules", "player-one");
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
 
     expect(resolvePlayerOnePackageRootSync({ argv1 })).toBe(pkgRoot);
   });
 
   it("async resolver matches sync behavior", async () => {
     const pkgRoot = fx("async");
-    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "openclaw" }));
+    setFile(path.join(pkgRoot, "package.json"), JSON.stringify({ name: "player-one" }));
 
     await expect(resolvePlayerOnePackageRoot({ cwd: pkgRoot })).resolves.toBe(pkgRoot);
   });

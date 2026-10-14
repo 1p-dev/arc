@@ -2,7 +2,7 @@
  * A service logger's warnings and errors reach the console, and so the journal.
  *
  * The 0.3.206 integration-4 probe found `cron: disabling job whose schedule has
- * no future run` in `/tmp/easy/openclaw-<date>.log` with `logLevelName WARN`
+ * no future run` in the rolling file log with `logLevelName WARN`
  * and absent from `journalctl --user -u player-one-gateway`, while `cron: job
  * created <id>` was in both, and read that as a level filter dropping warnings
  * (abnormality 4). The cause is which logger each line came from: the cron

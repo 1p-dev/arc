@@ -90,7 +90,7 @@ describe("Fold source credentials", () => {
       material,
     });
     material.fill(0);
-    const ref = { source: "vault" as const, provider: "easy" as const, id: item.id };
+    const ref = { source: "vault" as const, provider: "player-one" as const, id: item.id };
 
     const linked = await linkFoldSourceCredential("manual-fold:one", ref, PROJECT_ID);
 
@@ -150,7 +150,7 @@ describe("Fold source credentials", () => {
 
     await expect(linkFoldSourceCredential(
       "manual-fold:one",
-      { source: "vault", provider: "easy", id: item.id },
+      { source: "vault", provider: "player-one", id: item.id },
       PROJECT_ID,
     )).rejects.toMatchObject({ code: "credential_project_access_denied" });
     // The rejection above is the security property; this is the belt on it. The
@@ -181,7 +181,7 @@ describe("Fold source credentials", () => {
 
     await expect(linkFoldSourceCredential(
       "manual-fold:one",
-      { source: "vault", provider: "easy", id: item.id },
+      { source: "vault", provider: "player-one", id: item.id },
       PROJECT_ID,
     )).rejects.toMatchObject({ code: "credential_ref_temporary" });
     // Same shape as the cross-project case: a refused link must leave the

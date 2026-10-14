@@ -181,7 +181,6 @@ export async function setupSkills(
         runtime.log(result.stdout.trim());
       }
       runtime.log(`Tip: run \`${formatCliCommand("1p skills list")}\` to review skills + requirements.`);
-      runtime.log("Docs: https://docs.openclaw.ai/skills");
     }
   }
 

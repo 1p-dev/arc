@@ -46,7 +46,7 @@ function plan(skillCommands: DiscordSkillCommandSpec[] | null): DiscordSkillComm
 
 let stateDir: string;
 const saved: Record<string, string | undefined> = {};
-const STATE_KEYS = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR"] as const;
+const STATE_KEYS = ["PLAYER_ONE_STATE_DIR"] as const;
 
 beforeEach(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "discord-skill-plan-"));

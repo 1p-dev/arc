@@ -1,8 +1,6 @@
 import type { Command } from "commander";
 import { danger } from "../globals.js";
 import { defaultRuntime } from "../runtime.js";
-import { formatDocsLink } from "../terminal/links.js";
-import { theme } from "../terminal/theme.js";
 import type { GatewayRpcOpts } from "./gateway-rpc.js";
 import { addGatewayClientOptions, callGatewayFromCli } from "./gateway-rpc.js";
 
@@ -39,13 +37,7 @@ async function runSystemGatewayCommand(
 }
 
 export function registerSystemCli(program: Command) {
-  const system = program
-    .command("system")
-    .description("System tools (events, sentry, presence)")
-    .addHelpText(
-      "after",
-      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/system", "docs.openclaw.ai/cli/system")}\n`,
-    );
+  const system = program.command("system").description("System tools (events, sentry, presence)");
 
   addGatewayClientOptions(
     system

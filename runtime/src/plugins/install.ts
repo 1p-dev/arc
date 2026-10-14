@@ -9,7 +9,7 @@ import {
 import { type NpmIntegrityDrift, type NpmSpecResolution } from "../infra/install-source-utils.js";
 import { CONFIG_DIR, resolveUserPath } from "../utils.js";
 import {
-  PLUGIN_MANIFEST_FILENAMES,
+  PLAYER_ONE_PLUGIN_MANIFEST_FILENAME,
   resolvePackageExtensionEntries,
   type PackageManifest as PluginPackageManifest,
 } from "./manifest.js";
@@ -31,10 +31,10 @@ type PackageManifest = PluginPackageManifest & {
 };
 
 const MISSING_EXTENSIONS_ERROR =
-  'package.json missing player-one.extensions; update the plugin package to include player-one.extensions (for example ["./dist/index.js"]). See https://docs.openclaw.ai/help/troubleshooting#plugin-install-fails-with-missing-openclaw-extensions';
+  'package.json missing player-one.extensions; update the plugin package to include player-one.extensions (for example ["./dist/index.js"]).';
 const PLUGIN_ARCHIVE_ROOT_MARKERS = [
   "package.json",
-  ...PLUGIN_MANIFEST_FILENAMES,
+  PLAYER_ONE_PLUGIN_MANIFEST_FILENAME,
   ".codex-plugin/plugin.json",
   ".claude-plugin/plugin.json",
   ".cursor-plugin/plugin.json",
@@ -42,10 +42,8 @@ const PLUGIN_ARCHIVE_ROOT_MARKERS = [
 
 /**
  * Codes returned to whoever asked for the install, over the plugin RPC and the
- * CLI. The key and the value spell the same thing; product gap 77 was two of
- * them that did not (`MISSING_PLAYER_ONE_EXTENSIONS` carrying
- * `"missing_player_one_extensions"`), which reads as a bug every time somebody
- * greps for one and finds the other.
+ * CLI. The key and the value spell the same thing, so a grep for one finds the
+ * other.
  */
 export const PLUGIN_INSTALL_ERROR_CODE = {
   INVALID_NPM_SPEC: "invalid_npm_spec",
@@ -58,41 +56,7 @@ export const PLUGIN_INSTALL_ERROR_CODE = {
   PLUGIN_ID_MISMATCH: "plugin_id_mismatch",
 } as const;
 
-/**
- * The values these two codes carried before the pairing was fixed. They are a
- * wire value: an integrator may have branched on the string, and it is sitting
- * in old logs and tickets. Nothing emits them any more; they stay ACCEPTED
- * through `normalizePluginInstallErrorCode`, which is what a comparison should
- * go through rather than an equality test against a literal.
- */
-export const LEGACY_PLUGIN_INSTALL_ERROR_CODE = {
-  MISSING_PLAYER_ONE_EXTENSIONS: "missing_player_one_extensions",
-  EMPTY_PLAYER_ONE_EXTENSIONS: "empty_player_one_extensions",
-} as const satisfies Partial<Record<keyof typeof PLUGIN_INSTALL_ERROR_CODE, string>>;
-
 export type PluginInstallErrorCode = (typeof PLUGIN_INSTALL_ERROR_CODE)[keyof typeof PLUGIN_INSTALL_ERROR_CODE];
-
-const PLUGIN_INSTALL_ERROR_CODE_SET = new Set<string>(Object.values(PLUGIN_INSTALL_ERROR_CODE));
-
-const CANONICAL_BY_LEGACY_INSTALL_ERROR_CODE = new Map<string, PluginInstallErrorCode>(
-  Object.entries(LEGACY_PLUGIN_INSTALL_ERROR_CODE).map(([key, legacy]) => [
-    legacy,
-    PLUGIN_INSTALL_ERROR_CODE[key as keyof typeof PLUGIN_INSTALL_ERROR_CODE],
-  ]),
-);
-
-/** Fold an accepted spelling onto the emitted one; undefined for a non-code. */
-export function normalizePluginInstallErrorCode(raw?: string | null): PluginInstallErrorCode | undefined {
-  const normalized = raw?.trim();
-  if (!normalized) {
-    return undefined;
-  }
-  const canonical = CANONICAL_BY_LEGACY_INSTALL_ERROR_CODE.get(normalized);
-  if (canonical) {
-    return canonical;
-  }
-  return PLUGIN_INSTALL_ERROR_CODE_SET.has(normalized) ? (normalized as PluginInstallErrorCode) : undefined;
-}
 
 export type InstallPluginResult =
   | {

@@ -611,7 +611,7 @@ describe("the stores a full restore replaces that run code or grant access", () 
         "groq:player-one-voice": {
           type: "api_key",
           provider: "groq",
-          keyRef: { source: "vault", provider: "easy", id: "item-1" },
+          keyRef: { source: "vault", provider: "player-one", id: "item-1" },
           metadata: { vaultManaged: "managed-infrastructure-groq" },
         },
         "openai:me": { type: "api_key", provider: "openai", key: "k" },

@@ -723,7 +723,7 @@ describe("handleSystemRunInvoke mac app exec host routing", () => {
       // never runs in the requested spelling, it runs in `cwdReal`, which is
       // what the revalidation re-examines too. Refusing a symlinked parent shut
       // out every ask-approved exec on an install whose state directory is
-      // reached through a compatibility symlink (`~/.openclaw -> .easy`). A
+      // reached through a symlink. A
       // mutable symlink in the CANONICAL chain still refuses; that is pinned in
       // invoke-system-run-plan.symlinked-cwd.test.ts.
       const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-approval-cwd-parent-link-"));

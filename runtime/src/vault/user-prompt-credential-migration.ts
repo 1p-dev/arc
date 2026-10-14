@@ -24,7 +24,7 @@ export interface LegacyUserPromptMigrationRecord {
   size?: number;
   status: "ready" | "review-required" | "imported" | "already-imported" | "rotated" | "failed";
   reason?: "name-collision" | "unsupported-file" | "too-large" | "empty" | "verification-failed";
-  ref?: { source: "vault"; provider: "easy"; id: string };
+  ref?: { source: "vault"; provider: "player-one"; id: string };
 }
 
 export interface LegacyUserPromptMigrationResult {
@@ -209,7 +209,7 @@ export async function importLegacyUserPromptCredentials(input: {
           artifact: artifact.artifact,
           size: artifact.size,
           status: "already-imported",
-          ref: { source: "vault", provider: "easy", id: existing.id },
+          ref: { source: "vault", provider: "player-one", id: existing.id },
         });
         continue;
       }

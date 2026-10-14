@@ -8,12 +8,11 @@ let diagnosticEventsModule = null;
 const jitiLoaders = new Map();
 const pluginSdkSubpathsCache = new Map();
 const shouldPreferSourceInTests = Boolean(process.env.VITEST) || process.env.NODE_ENV === "test";
-// The package answers to two names for one release (R1 step 4): `easy`, its
-// name, and `openclaw`, the name before the rename. Both map onto the SAME file
-// here, exactly as src/plugins/sdk-alias.ts does. This file is CommonJS and
-// cannot import the canon's pair (src/canon/env-names.ts), so it restates it:
-// the one permitted copy. Stage 3 drops the old name in both places.
-const GATEWAY_PACKAGE_NAMES = ["easy", "openclaw"];
+// The package's npm name, keying the SDK alias map exactly as
+// src/plugins/sdk-alias.ts does. This file is CommonJS and cannot import the
+// canon (src/canon/package-name.ts), so it restates it, pinned by
+// src/canon/package-name.test.ts.
+const PLAYER_ONE_PACKAGE_NAME = "player-one";
 
 function emptyPluginConfigSchema() {
   function error(message) {
@@ -121,18 +120,14 @@ function buildPluginSdkAliasMap(useDist) {
   const pluginSdkDir = path.join(packageRoot, useDist ? "dist" : "src", "plugin-sdk");
   const ext = useDist ? ".js" : ".ts";
   const aliasMap = {};
-  for (const name of GATEWAY_PACKAGE_NAMES) {
-    aliasMap[`${name}/plugin-sdk`] = __filename;
-  }
+  aliasMap[`${PLAYER_ONE_PACKAGE_NAME}/plugin-sdk`] = __filename;
 
   for (const subpath of listPluginSdkExportedSubpaths()) {
     const candidate = path.join(pluginSdkDir, `${subpath}${ext}`);
     if (!fs.existsSync(candidate)) {
       continue;
     }
-    for (const name of GATEWAY_PACKAGE_NAMES) {
-      aliasMap[`${name}/plugin-sdk/${subpath}`] = candidate;
-    }
+    aliasMap[`${PLAYER_ONE_PACKAGE_NAME}/plugin-sdk/${subpath}`] = candidate;
   }
 
   return aliasMap;

@@ -37,7 +37,7 @@ services:
       VOICE_BOT_PORT: 7860
       VOICE_BOT_LOG_LEVEL: ${VOICE_BOT_LOG_LEVEL:-info}
       VOICE_BOOT_MODE: live
-      VOICE_CHAT_TARGET: easy
+      VOICE_CHAT_TARGET: player-one
       # No VOICE_CHAT_DEFAULT_MODEL: against a gateway the Model Router picks the
       # model for every spoken turn. A value here would be sent as a
       # provider-qualified id and silently override the operator's voice route.

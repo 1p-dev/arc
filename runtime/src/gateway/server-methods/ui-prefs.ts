@@ -5,7 +5,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 // Durable bucket for UI-owned display preferences that belong to the person, not
 // the machine: sidebar chat folders today, anything similarly cosmetic later.
-// Stored in easy.db rather than openclaw.json so a cosmetic write cannot affect
+// Stored in 1p.db rather than 1p.json so a cosmetic write cannot affect
 // the runtime's boot-critical configuration.
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

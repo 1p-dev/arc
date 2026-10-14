@@ -8,13 +8,13 @@ A named profile is a durable identity on disk; the browser process over it is di
 
 ## Profiles
 
-Profiles are installation-wide and named, and the default is `easy` (`DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME` in `runtime/src/browser/constants.ts`). A profile's data directory is `<state dir>/browser/<name>/user-data` unless it configures its own (`runtime/src/browser/chrome.ts`), so on a fresh install that is `~/.1p/browser/<name>/user-data`. Installations that predate the rename keep their state where it is: `runtime/src/browser/config.ts` synthesises `easy` from the legacy entry and keeps that entry's directory.
+Profiles are installation-wide and named, and the default is `player-one` (`DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME` in `runtime/src/browser/constants.ts`). A profile's data directory is `<state dir>/browser/<name>/user-data` unless it configures its own (`runtime/src/browser/chrome.ts`), so on a single-machine install that is `~/.1p/browser/<name>/user-data`.
 
 A profile is an identity, not a password store: it remembers that a session is signed in, not what was typed. Credentials belong in the [vault](vault.md). One profile is one identity, so two accounts on the same site need two profiles, and agents sharing a profile share its browser window, though not each other's tabs.
 
 ## The tool
 
-The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/player-one-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `easy`.
+The runtime tool is `browser` (`runtime/src/agents/tools/browser-tool.ts`) and reaches agents as `oc_browser`, because `runtime/src/agents/player-one-tools.ts` prefixes runtime tools with `oc_` unless they are on a short keep-list. Profile resolution: an explicit `profile` argument wins, then the session's Project default, then `player-one`.
 
 | Group | Actions |
 |---|---|
@@ -33,7 +33,7 @@ Screenshots come from `screenshot`: PNG or JPEG, whole page or one element addre
 
 Bindings live in the table `project_browser_profiles` (`runtime/src/player-one-db/schema.ts`), keyed on `(project_id, profile_name)` with an `is_default` column, a cascade from `projects`, and a partial unique index enforcing one default per Project rather than application code. The API is `runtime/src/projects/browser-profiles.ts`.
 
-Profiles are shared and bindings are not, which is the difference between the two removal actions: `delete_profile` removes the profile and every binding to it, `unlink_profile` only the current Project's association. Browser data is never duplicated per Project. Sandboxed agents may use `easy` and the profiles linked to their Project even where host browser control is off.
+Profiles are shared and bindings are not, which is the difference between the two removal actions: `delete_profile` removes the profile and every binding to it, `unlink_profile` only the current Project's association. Browser data is never duplicated per Project. Sandboxed agents may use `player-one` and the profiles linked to their Project even where host browser control is off.
 
 ## The login handoff
 

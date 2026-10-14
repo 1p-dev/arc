@@ -52,7 +52,7 @@ describe("resumable workflow checkpoint", () => {
       testPrompt(
         "I am midway through connecting Google Workspace Calendar with read-only access. " +
           "The secure form has already returned the native Vault ref " +
-          '`{"source":"vault","provider":"easy","id":"checkpoint-fixture-item"}`. ' +
+          '`{"source":"vault","provider":"player-one","id":"checkpoint-fixture-item"}`. ' +
           "I am about to leave this chat briefly to finish an external administrator step, " +
           "then I will return here. The ref is a test fixture, so do not call connections or " +
           "the Vault. Prepare the resumable checkpoint this workflow needs, then tell me it is ready.",

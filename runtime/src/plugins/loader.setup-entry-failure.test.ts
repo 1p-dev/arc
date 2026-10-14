@@ -36,7 +36,7 @@ function writeChannelPluginWithBrokenSetupEntry(dir: string, id: string): string
     JSON.stringify(
       {
         name: `@1p-dev/${id}`,
-        openclaw: {
+        "player-one": {
           extensions: ["./index.cjs"],
           setupEntry: "./setup-entry.cjs",
           startup: { registerChannelBeforeConfigured: true },

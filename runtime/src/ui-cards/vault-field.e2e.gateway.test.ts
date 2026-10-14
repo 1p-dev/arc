@@ -230,7 +230,14 @@ describe("a vault field, end to end, through the gateway", () => {
           title: "Connect Stripe",
           finalActions: ["submit"],
           components: [
-            { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["key"], title: "Connect Stripe", allowSkip: false },
+            {
+              id: "root",
+              component: "FormFlow",
+              action: { event: { name: "submit" } },
+              children: ["key"],
+              title: "Connect Stripe",
+              allowSkip: false,
+            },
             {
               id: "key",
               component: "VaultField",
@@ -291,7 +298,9 @@ describe("a vault field, end to end, through the gateway", () => {
     );
     expect(item).toBeTruthy();
     const dispatched = run.dispatched[0] as { message: string; parseInlineDirectives?: boolean };
-    expect(dispatched.message).toContain(`__vault/stripe_key: {"source":"vault","provider":"easy","id":"${item!.id}"}`);
+    expect(dispatched.message).toContain(
+      `__vault/stripe_key: {"source":"vault","provider":"player-one","id":"${item!.id}"}`,
+    );
     expect(dispatched.parseInlineDirectives).toBe(false);
 
     // The row on disk: the reference, never the secret, never the ticket.

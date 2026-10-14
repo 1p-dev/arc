@@ -505,10 +505,7 @@ describe("LLM proxying", () => {
     }
   });
 
-  it("carries the Player One twin of a wire header through as well", async () => {
-    // One voice-bot serves a whole cluster, so it sends BOTH spellings of every
-    // header. A filter keyed on the legacy prefix alone dropped the Player One half
-    // on the floor, and the reader on the far side never saw it.
+  it("carries the caller's Player One wire headers through, and nothing unrelated", async () => {
     const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
     vi.stubGlobal("fetch", fetchMock);
     try {
@@ -521,8 +518,6 @@ describe("LLM proxying", () => {
           method: "llm.chat",
           headers: {
             "x-player-one-session-key": "agent:main:voice:1",
-            "x-player-one-session-key": "agent:main:voice:1",
-            "x-player-one-transport": "voice",
             "x-player-one-transport": "voice",
             "x-unrelated-header": "must-not-travel",
           },
@@ -532,8 +527,6 @@ describe("LLM proxying", () => {
       await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
       const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
       expect(headers["x-player-one-session-key"]).toBe("agent:main:voice:1");
-      expect(headers["x-player-one-session-key"]).toBe("agent:main:voice:1");
-      expect(headers["x-player-one-transport"]).toBe("voice");
       expect(headers["x-player-one-transport"]).toBe("voice");
       expect(headers["x-unrelated-header"]).toBeUndefined();
     } finally {

@@ -2,19 +2,12 @@ import type { Command } from "commander";
 import { backupVerifyCommand } from "../../commands/backup-verify.js";
 import { backupCreateCommand } from "../../commands/backup.js";
 import { defaultRuntime } from "../../runtime.js";
-import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
 import { runCommandWithRuntime } from "../cli-utils.js";
 import { formatHelpExamples } from "../help-format.js";
 
 export function registerBackupCommand(program: Command) {
-  const backup = program
-    .command("backup")
-    .description("Create and verify local backup archives for Player One state")
-    .addHelpText(
-      "after",
-      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/backup", "docs.openclaw.ai/cli/backup")}\n`,
-    );
+  const backup = program.command("backup").description("Create and verify local backup archives for Player One state");
 
   backup
     .command("create")
@@ -32,10 +25,7 @@ export function registerBackupCommand(program: Command) {
           ["1p backup create", "Create a timestamped backup in the current directory."],
           ["1p backup create --output ~/Backups", "Write the archive into an existing backup directory."],
           ["1p backup create --dry-run --json", "Preview the archive plan without writing any files."],
-          [
-            "1p backup create --verify",
-            "Create the archive and immediately validate its manifest and payload layout.",
-          ],
+          ["1p backup create --verify", "Create the archive and immediately validate its manifest and payload layout."],
           ["1p backup create --no-include-workspace", "Back up state/config without agent workspace files."],
           ["1p backup create --only-config", "Back up only the active JSON config file."],
         ])}`,

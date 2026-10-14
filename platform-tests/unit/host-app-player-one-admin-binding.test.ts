@@ -57,16 +57,16 @@ describe("Player One Admin stable binding", () => {
   it("mints a new domain on first allocation", async () => {
     const fixture = makeFetch({
       "POST /api/sidecar/sites": () =>
-        response({ domain: "abc.t.openclaw.app", port: 5173 }),
+        response({ domain: "abc.t.example.com", port: 5173 }),
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "g1", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
     });
 
     await expect(ensureStableBinding(undefined, 5173, fixture.client)).resolves.toEqual({
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "g1",
       kind: "allocated",
     });
@@ -77,19 +77,19 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "g1", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "g1", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "g1",
       kind: "allocated" as const,
     };
 
     const binding = await ensureStableBinding(existing, 5173, fixture.client);
 
-    expect(binding.domain).toBe("abc.t.openclaw.app");
+    expect(binding.domain).toBe("abc.t.example.com");
     expect(fixture.calls.some((call) => call.method === "POST")).toBe(false);
     expect(fixture.calls.some((call) => call.method === "DELETE")).toBe(false);
   });
@@ -98,7 +98,7 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "g1", port: 9999, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "g1", port: 9999, domain: "abc.t.example.com", isActive: true },
         ]),
       "DELETE /api/sidecar/bindings/*": () => response(undefined),
       "POST /api/sidecar/bindings": (body) =>
@@ -106,14 +106,14 @@ describe("Player One Admin stable binding", () => {
     });
     const existing = {
       port: 9999,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "g1",
       kind: "allocated" as const,
     };
 
     await expect(ensureStableBinding(existing, 5173, fixture.client)).resolves.toEqual({
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "g2",
       kind: "allocated",
     });
@@ -135,14 +135,14 @@ describe("Player One Admin stable binding", () => {
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
 
     const binding = await ensureStableBinding(existing, 5173, fixture.client);
 
-    expect(binding).toMatchObject({ bindingId: "g3", domain: "abc.t.openclaw.app" });
+    expect(binding).toMatchObject({ bindingId: "g3", domain: "abc.t.example.com" });
   });
 
   it("falls back to a fresh URL when Player One Admin rejects an allocated domain", async () => {
@@ -150,18 +150,18 @@ describe("Player One Admin stable binding", () => {
       "GET /api/sidecar/bindings": () => response([]),
       "POST /api/sidecar/bindings": () => response({ error: "cannot reuse domain" }, false, 400),
       "POST /api/sidecar/sites": () =>
-        response({ domain: "new.t.openclaw.app", port: 5173 }),
+        response({ domain: "new.t.example.com", port: 5173 }),
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
 
     const binding = await ensureStableBinding(existing, 5173, fixture.client);
 
-    expect(binding).toMatchObject({ domain: "new.t.openclaw.app", kind: "allocated" });
+    expect(binding).toMatchObject({ domain: "new.t.example.com", kind: "allocated" });
   });
 
   it("keeps a custom domain instead of falling back, and says it is not routing", async () => {
@@ -199,21 +199,21 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
       "POST /api/sidecar/bindings": () => {
         creates += 1;
         // The re-point is refused; putting the original back succeeds.
         return creates === 1
           ? response({ error: "cannot reuse domain" }, false, 400)
-          : response({ id: "restored", port: 5173, domain: "abc.t.openclaw.app", isActive: true });
+          : response({ id: "restored", port: 5173, domain: "abc.t.example.com", isActive: true });
       },
       "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
       "DELETE /api/sidecar/bindings/old": () => response(undefined),
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
@@ -221,7 +221,7 @@ describe("Player One Admin stable binding", () => {
     const binding = await ensureStableBinding(existing, 5273, fixture.client);
 
     // The operator's link works again, under the same name, on the old port.
-    expect(binding.domain).toBe("abc.t.openclaw.app");
+    expect(binding.domain).toBe("abc.t.example.com");
     expect(binding.port).toBe(5173);
     expect(binding.notRouting).toBeUndefined();
   });
@@ -230,7 +230,7 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
       "POST /api/sidecar/bindings": () => response({ error: "cannot reuse domain" }, false, 400),
       "POST /api/sidecar/sites": () => response({ error: "unavailable" }, false, 500),
@@ -238,7 +238,7 @@ describe("Player One Admin stable binding", () => {
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
@@ -247,7 +247,7 @@ describe("Player One Admin stable binding", () => {
 
     // The domain survives -- it is the operator's link and the next boot should
     // reclaim it -- but nothing claims it is working.
-    expect(binding.domain).toBe("abc.t.openclaw.app");
+    expect(binding.domain).toBe("abc.t.example.com");
     expect(binding.notRouting?.reason).toContain("cannot reuse domain");
   });
 
@@ -255,17 +255,17 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
       "POST /api/sidecar/bindings": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: false }),
+        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: false }),
       "PUT /api/sidecar/bindings/fresh": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: true }),
+        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: true }),
       "DELETE /api/sidecar/bindings/old": () => response(undefined),
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
@@ -286,16 +286,16 @@ describe("Player One Admin stable binding", () => {
     const fixture = makeFetch({
       "GET /api/sidecar/bindings": () =>
         response([
-          { id: "old", port: 5173, domain: "abc.t.openclaw.app", isActive: true },
+          { id: "old", port: 5173, domain: "abc.t.example.com", isActive: true },
         ]),
       "POST /api/sidecar/bindings": () =>
-        response({ id: "fresh", port: 5273, domain: "abc.t.openclaw.app", isActive: false }),
+        response({ id: "fresh", port: 5273, domain: "abc.t.example.com", isActive: false }),
       "PUT /api/sidecar/bindings/fresh": () => response({ error: "no" }, false, 500),
       "DELETE /api/sidecar/bindings/old": () => response(undefined),
     });
     const existing = {
       port: 5173,
-      domain: "abc.t.openclaw.app",
+      domain: "abc.t.example.com",
       bindingId: "old",
       kind: "allocated" as const,
     };
@@ -318,7 +318,7 @@ describe("Player One Admin stable binding", () => {
     });
 
     const result = await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.openclaw.app", kind: "allocated" },
+      { port: 5173, domain: "abc.t.example.com", kind: "allocated" },
       fixture.client,
     );
 
@@ -334,7 +334,7 @@ describe("Player One Admin stable binding", () => {
     });
 
     await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.openclaw.app", bindingId: "g1", kind: "allocated" },
+      { port: 5173, domain: "abc.t.example.com", bindingId: "g1", kind: "allocated" },
       fixture.client,
     );
 
@@ -364,7 +364,7 @@ describe("Player One Admin stable binding", () => {
     });
 
     const result = await releasePublicAllocation(
-      { port: 5173, domain: "abc.t.openclaw.app", kind: "allocated" },
+      { port: 5173, domain: "abc.t.example.com", kind: "allocated" },
       fixture.client,
     );
 

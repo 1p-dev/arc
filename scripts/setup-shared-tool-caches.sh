@@ -64,5 +64,5 @@ echo
 echo "  loginctl terminate-user $user      # or reboot"
 echo
 echo "Verify, do not assume:"
-echo "  pgrep -f 'openclaw.*gateway' | tail -1 | xargs -I{} grep ^Groups /proc/{}/status"
+echo "  pgrep -f '1p[-.].*gateway' | tail -1 | xargs -I{} grep ^Groups /proc/{}/status"
 echo "  # $(getent group player-one-tools | cut -d: -f3) must appear in that list"

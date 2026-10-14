@@ -47,7 +47,7 @@ describe("resolveServedModelLabel", () => {
   });
 
   it("echoes the request when the caller addressed an agent, not a model", () => {
-    for (const alias of ["agent:main", "agent:passthrough", "openclaw:main", "player-one/main"]) {
+    for (const alias of ["agent:main", "agent:passthrough", "player-one:main", "player-one/main"]) {
       expect(resolveServedModelLabel({ requested: alias, result: servedByOpus })).toBe(alias);
     }
   });
@@ -95,7 +95,7 @@ describe("resolveServedModelLabel", () => {
     // widest-blast-radius case -- bare ids are how most off-the-shelf clients
     // address us -- so it is pinned deliberately rather than left implied.
     expect(resolveServedModelLabel({ requested: "gpt-4", result: servedByOpus })).toBe("anthropic/claude-opus-5");
-    expect(resolveServedModelLabel({ requested: "openclaw", result: servedByOpus })).toBe("anthropic/claude-opus-5");
+    expect(resolveServedModelLabel({ requested: "player-one", result: servedByOpus })).toBe("anthropic/claude-opus-5");
   });
 });
 
@@ -132,12 +132,12 @@ describe("formatServedModelLabel", () => {
 
 describe("requestNamesAModel", () => {
   it("separates model names from the agent namespace", () => {
-    for (const named of ["anthropic/claude-opus-5", "player-one-dev-fake/echo-16k", "gpt-4", "openclaw"]) {
+    for (const named of ["anthropic/claude-opus-5", "player-one-dev-fake/echo-16k", "gpt-4", "player-one"]) {
       expect(requestNamesAModel(named), `${named} names a model`).toBe(true);
     }
     // The agent namespace is not an unqualified model id: these keep their
     // label, and the operator's widening ruling was read as not touching them.
-    for (const alias of ["agent:main", "openclaw:main", "player-one/main"]) {
+    for (const alias of ["agent:main", "player-one:main", "player-one/main"]) {
       expect(requestNamesAModel(alias), `${alias} addresses an agent`).toBe(false);
     }
     for (const nothing of ["", "   ", undefined]) {
@@ -190,7 +190,7 @@ describe("resolveActiveModelLabel", () => {
   });
 
   it("keeps the agent namespace and proxy mode untouched, as the completed-run path does", () => {
-    for (const alias of ["agent:main", "openclaw:main", "player-one/main"]) {
+    for (const alias of ["agent:main", "player-one:main", "player-one/main"]) {
       expect(resolveActiveModelLabel({ requested: alias, context: dispatched })).toBe(alias);
     }
     expect(resolveActiveModelLabel({ requested: "openai/proxy", proxyMode: true, context: dispatched })).toBe(

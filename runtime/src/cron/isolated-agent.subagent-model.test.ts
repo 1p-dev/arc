@@ -46,7 +46,7 @@ function makeCfg(home: string, storePath: string, overrides: Partial<PlayerOneCo
     agents: {
       defaults: {
         model: MAIN_MODEL_REF,
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
     },
     session: { store: storePath, mainKey: "main" },
@@ -174,7 +174,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
               agents: {
                 defaults: {
                   ...cfgOverrides.agents?.defaults,
-                  workspace: path.join(home, "openclaw"),
+                  workspace: path.join(home, "player-one"),
                 },
               },
             } satisfies Partial<PlayerOneConfig>);
@@ -192,7 +192,7 @@ describe("runCronIsolatedAgentTurn: subagent model resolution (#11461)", () => {
           agents: {
             defaults: {
               model: MAIN_MODEL_REF,
-              workspace: path.join(home, "openclaw"),
+              workspace: path.join(home, "player-one"),
               subagents: { model: "ollama/llama3.2:3b" },
             },
           },

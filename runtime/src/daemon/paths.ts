@@ -1,4 +1,5 @@
 import path from "node:path";
+import { PLAYER_ONE_STATE_DIRNAME } from "../canon/config-path.js";
 import { resolveGatewayProfileSuffix } from "./constants.js";
 
 const windowsAbsolutePath = /^[a-zA-Z]:[\\/]/;
@@ -38,5 +39,5 @@ export function resolveGatewayStateDir(env: Record<string, string | undefined>):
   }
   const home = resolveHomeDir(env);
   const suffix = resolveGatewayProfileSuffix(env.PLAYER_ONE_PROFILE);
-  return path.join(home, `.player-one${suffix}`);
+  return path.join(home, `${PLAYER_ONE_STATE_DIRNAME}${suffix}`);
 }

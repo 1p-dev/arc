@@ -64,7 +64,7 @@ export const VAULT_REF_SCHEMA = {
   required: ["source", "provider", "id"],
   properties: {
     source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
+    provider: { type: "string", const: "player-one" },
     id: { type: "string", minLength: 1, maxLength: 200 },
   },
 } as const;
@@ -126,10 +126,10 @@ export function parseRef(value: unknown): VaultRef | undefined {
   }
   const candidate = value as Record<string, unknown>;
   const id = nonEmptyString(candidate.id);
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id) {
+  if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id) {
     return undefined;
   }
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 function parseProvenance(value: unknown): VaultItemProvenance | undefined {
@@ -187,7 +187,7 @@ export function parseMetadata(value: unknown): VaultItemMetadata | undefined {
 
 export function publicItem(item: VaultStoredItem) {
   return {
-    ref: { source: "vault" as const, provider: "easy" as const, id: item.id },
+    ref: { source: "vault" as const, provider: "player-one" as const, id: item.id },
     projectId: item.projectId,
     accessMode: item.accessMode,
     creator: item.creator,

@@ -1,15 +1,9 @@
 #!/usr/bin/env node
-// 1.2 env flip (2026-09-02): evaluate the canon env-alias mapping FIRST, so a
-// legacy-only environment (bare metal, an older daemon unit) reaches the
-// flipped PLAYER_ONE_* read sites before any import below can read one (cli/profile
-// and the respawn plan read pair names at startup). Module evaluation order
-// follows import order; this line stays the first import.
-import "./canon/env-names.js";
 import { spawn } from "node:child_process";
 import { enableCompileCache } from "node:module";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
+import { CLI_COMMAND_NAME, CLI_WRAPPER_ENTRY_PAIRS } from "./canon/cli-launcher.js";
 import { formatProductVersionLine } from "./canon/product-name.js";
 import { isRootHelpInvocation, isRootVersionInvocation } from "./cli/argv.js";
 import { applyCliProfileEnv, parseCliProfileArgs } from "./cli/profile.js";
@@ -17,9 +11,9 @@ import { normalizeWindowsArgv } from "./cli/windows-argv.js";
 import { buildCliRespawnPlan } from "./entry.respawn.js";
 import { installBootModuleTrace } from "./infra/boot-module-trace.js";
 import { recordCoreBootMark } from "./infra/core-boot-marks.js";
-import { ensurePlayerOneExecMarkerOnProcess } from "./infra/player-one-exec-env.js";
 import { isTruthyEnvValue, normalizeEnv } from "./infra/env.js";
 import { isMainModule } from "./infra/is-main.js";
+import { ensurePlayerOneExecMarkerOnProcess } from "./infra/player-one-exec-env.js";
 import { installProcessWarningFilter } from "./infra/warning-filter.js";
 import { attachChildProcessBridge } from "./process/child-process-bridge.js";
 
@@ -55,7 +49,7 @@ if (
   const { installGaxiosFetchCompat } = await import("./infra/gaxios-fetch-compat.js");
 
   await installGaxiosFetchCompat();
-  process.title = "openclaw";
+  process.title = CLI_COMMAND_NAME;
   ensurePlayerOneExecMarkerOnProcess();
   installProcessWarningFilter();
   normalizeEnv();
@@ -114,7 +108,7 @@ if (
 
     child.once("error", (error) => {
       console.error(
-        "[openclaw] Failed to respawn CLI:",
+        "[player-one] Failed to respawn CLI:",
         error instanceof Error ? (error.stack ?? error.message) : error,
       );
       process.exit(1);
@@ -136,7 +130,7 @@ if (
       })
       .catch((error) => {
         console.error(
-          "[openclaw] Failed to resolve version:",
+          "[player-one] Failed to resolve version:",
           error instanceof Error ? (error.stack ?? error.message) : error,
         );
         process.exitCode = 1;
@@ -150,7 +144,7 @@ if (
     const parsed = parseCliProfileArgs(process.argv);
     if (!parsed.ok) {
       // Keep it simple; Commander will handle rich help/errors after we strip flags.
-      console.error(`[openclaw] ${parsed.error}`);
+      console.error(`[player-one] ${parsed.error}`);
       process.exit(2);
     }
 
@@ -180,7 +174,7 @@ export function tryHandleRootHelpFastPath(
     deps.onError ??
     ((error: unknown) => {
       console.error(
-        "[openclaw] Failed to display help:",
+        "[player-one] Failed to display help:",
         error instanceof Error ? (error.stack ?? error.message) : error,
       );
       process.exitCode = 1;
@@ -218,7 +212,10 @@ function runMainOrRootHelp(argv: string[]): void {
       return runCli(argv);
     })
     .catch((error) => {
-      console.error("[openclaw] Failed to start CLI:", error instanceof Error ? (error.stack ?? error.message) : error);
+      console.error(
+        "[player-one] Failed to start CLI:",
+        error instanceof Error ? (error.stack ?? error.message) : error,
+      );
       process.exitCode = 1;
     });
 }

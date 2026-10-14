@@ -10,7 +10,7 @@ describe("shouldSkipLoadConfigFallback", () => {
     expect(
       __test__.shouldSkipLoadConfigFallback([
         "node",
-        "openclaw",
+        "1p",
         "--profile",
         "work",
         "--no-color",

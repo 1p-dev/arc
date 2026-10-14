@@ -97,9 +97,9 @@ describe("restart-helper", () => {
       });
       expect(scriptPath.endsWith(".sh")).toBe(true);
       expect(content).toContain("#!/bin/sh");
-      expect(content).toContain("launchctl kickstart -k 'gui/501/ai.openclaw.gateway'");
+      expect(content).toContain("launchctl kickstart -k 'gui/501/ai.player-one.gateway'");
       // Should clear disabled state and fall back to bootstrap when kickstart fails.
-      expect(content).toContain("launchctl enable 'gui/501/ai.openclaw.gateway'");
+      expect(content).toContain("launchctl enable 'gui/501/ai.player-one.gateway'");
       expect(content).toContain("launchctl bootstrap 'gui/501'");
       expect(content).toContain('rm -f "$0"');
       await cleanupScript(scriptPath);
@@ -111,7 +111,7 @@ describe("restart-helper", () => {
 
       const { scriptPath, content } = await prepareAndReadScript({
         PLAYER_ONE_PROFILE: "default",
-        PLAYER_ONE_LAUNCHD_LABEL: "com.custom.openclaw",
+        PLAYER_ONE_LAUNCHD_LABEL: "com.custom.player-one",
       });
       expect(content).toContain("launchctl kickstart -k 'gui/501/com.custom.player-one'");
       await cleanupScript(scriptPath);
@@ -180,7 +180,7 @@ describe("restart-helper", () => {
       const { scriptPath, content } = await prepareAndReadScript({
         PLAYER_ONE_PROFILE: "staging",
       });
-      expect(content).toContain("gui/502/ai.openclaw.staging");
+      expect(content).toContain("gui/502/ai.player-one.staging");
       await cleanupScript(scriptPath);
     });
 
@@ -256,10 +256,10 @@ describe("restart-helper", () => {
 
       const { scriptPath, content } = await prepareAndReadScript({
         HOME: "/Users/testuser",
-        PLAYER_ONE_LAUNCHD_LABEL: "ai.openclaw.it's-a-test",
+        PLAYER_ONE_LAUNCHD_LABEL: "ai.player-one.it's-a-test",
       });
       // The plist path must also shell-escape the label to prevent injection
-      expect(content).toContain("ai.openclaw.it'\\''s-a-test.plist");
+      expect(content).toContain("ai.player-one.it'\\''s-a-test.plist");
       await cleanupScript(scriptPath);
     });
 

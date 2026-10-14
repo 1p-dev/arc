@@ -195,7 +195,7 @@ export function buildOpenRouterImageGenerationProvider(): ImageGenerationProvide
         headers: {
           Authorization: `Bearer ${auth.apiKey}`,
           "Content-Type": "application/json",
-          "HTTP-Referer": "https://openclaw.ai",
+          "HTTP-Referer": "https://1p.dev",
           "X-OpenRouter-Title": "Player One",
         },
         body: JSON.stringify({

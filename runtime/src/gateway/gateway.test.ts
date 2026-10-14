@@ -23,7 +23,7 @@ let writeConfigFile: typeof import("../config/config.js").writeConfigFile;
 let resolveConfigPath: typeof import("../config/config.js").resolveConfigPath;
 // The repo-wide default (vitest.config.ts testTimeout), not the tighter 90s
 // this file carried from June: these are FULL runtime boots, and since the
-// chunk-23 flip (cdcf1ddd7) every boot also runs the easy boot sequence
+// chunk-23 flip (cdcf1ddd7) every boot also runs the Player One boot sequence
 // (skills sync into the temp HOME, skill-catalog scan, agent provisioning).
 // Measured in a contended 16-file batch on 2026-09-01: boot completed at
 // +111s, blowing the 90s ceiling while the run itself was healthy.
@@ -125,7 +125,7 @@ describe("gateway e2e", () => {
     process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
     const configDir = path.join(warmHome, ".1p");
     await fs.mkdir(configDir, { recursive: true });
-    const workspaceDir = path.join(warmHome, "openclaw");
+    const workspaceDir = path.join(warmHome, "player-one");
     await fs.mkdir(workspaceDir, { recursive: true });
     // The same config the first case boots, so whatever the one-off cost
     // belongs to -- provider catalogue, agent provisioning, the skill trees --
@@ -191,7 +191,7 @@ describe("gateway e2e", () => {
     const token = nextGatewayId("test-token");
     process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
-    const workspaceDir = path.join(tempHome, "openclaw");
+    const workspaceDir = path.join(tempHome, "player-one");
     await fs.mkdir(workspaceDir, { recursive: true });
 
     const configDir = path.join(tempHome, ".1p");

@@ -70,7 +70,6 @@ describe("setupWizardCommand", () => {
           "Windows detected - Player One runs great on WSL2!",
           "Native Windows might be trickier.",
           "Quick setup: wsl --install (one command, one reboot)",
-          "Guide: https://docs.openclaw.ai/windows",
         ].join("\n"),
       );
     } finally {

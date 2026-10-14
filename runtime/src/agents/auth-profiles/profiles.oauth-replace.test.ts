@@ -969,7 +969,7 @@ describe("refreshOAuthProfileWithLock", () => {
             type: "oauth",
             provider: "openai-codex",
             expires: resolved.expires,
-            oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+            oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
           },
         },
       })}\n`,

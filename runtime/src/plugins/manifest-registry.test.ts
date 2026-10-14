@@ -33,7 +33,7 @@ function createPluginCandidate(params: {
   rootDir: string;
   sourceName?: string;
   origin: "bundled" | "global" | "workspace" | "config";
-  format?: "openclaw" | "bundle";
+  format?: "player-one" | "bundle";
   bundleFormat?: "codex" | "claude" | "cursor";
   packageManifest?: PlayerOnePackageManifest;
   packageDir?: string;

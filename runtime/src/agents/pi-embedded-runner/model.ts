@@ -544,18 +544,14 @@ export async function resolveModelAsync(
  * forget to set `OLLAMA_API_KEY`, resulting in a confusing "Unknown model"
  * error.  This detects known providers that require opt-in auth and adds
  * a hint.
- *
- * See: https://github.com/openclaw/openclaw/issues/17328
  */
 const LOCAL_PROVIDER_HINTS: Record<string, string> = {
   ollama:
     "Ollama requires authentication to be registered as a provider. " +
-    'Set OLLAMA_API_KEY="ollama-local" (any value works) or run "1p configure". ' +
-    "See: https://docs.openclaw.ai/providers/ollama",
+    'Set OLLAMA_API_KEY="ollama-local" (any value works) or run "1p configure".',
   vllm:
     "vLLM requires authentication to be registered as a provider. " +
-    'Set VLLM_API_KEY (any value works) or run "1p configure". ' +
-    "See: https://docs.openclaw.ai/providers/vllm",
+    'Set VLLM_API_KEY (any value works) or run "1p configure".',
 };
 
 function buildUnknownModelError(provider: string, modelId: string, cfg?: PlayerOneConfig): string {

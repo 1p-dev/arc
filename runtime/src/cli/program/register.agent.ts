@@ -14,7 +14,6 @@ import {
 import { isConfigWriteConflictError } from "../../config/config.js";
 import { setVerbose } from "../../globals.js";
 import { defaultRuntime, type RuntimeEnv, writeRuntimeJson } from "../../runtime.js";
-import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
 import { runCommandWithRuntime } from "../cli-utils.js";
 import { hasExplicitOptions } from "../command-options.js";
@@ -73,18 +72,13 @@ ${formatHelpExamples([
     '1p agent --session-id 1234 --message "Summarize inbox" --thinking medium',
     "Target a session with explicit thinking level.",
   ],
-  [
-    '1p agent --to +15555550123 --message "Trace logs" --verbose on --json',
-    "Enable verbose logging and JSON output.",
-  ],
+  ['1p agent --to +15555550123 --message "Trace logs" --verbose on --json', "Enable verbose logging and JSON output."],
   ['1p agent --to +15555550123 --message "Summon reply" --deliver', "Deliver reply."],
   [
     '1p agent --agent ops --message "Generate report" --deliver --reply-channel slack --reply-to "#reports"',
     "Send reply to a different channel/target.",
   ],
-])}
-
-${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/agent")}`,
+])}`,
     )
     .action(async (opts) => {
       const verboseLevel = typeof opts.verbose === "string" ? opts.verbose.toLowerCase() : "";
@@ -96,13 +90,7 @@ ${theme.muted("Docs:")} ${formatDocsLink("/cli/agent", "docs.openclaw.ai/cli/age
       });
     });
 
-  const agents = program
-    .command("agents")
-    .description("Manage isolated agents (workspaces + auth + routing)")
-    .addHelpText(
-      "after",
-      () => `\n${theme.muted("Docs:")} ${formatDocsLink("/cli/agents", "docs.openclaw.ai/cli/agents")}\n`,
-    );
+  const agents = program.command("agents").description("Manage isolated agents (workspaces + auth + routing)");
 
   agents
     .command("list")

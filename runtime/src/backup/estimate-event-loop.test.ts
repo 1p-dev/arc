@@ -49,7 +49,7 @@ vi.mock("../flowdown/list.js", async (importOriginal) => {
   };
 });
 
-const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
+const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
 /** Flows across three Workspaces, among Workspaces with no flows folder: the shape that stalled mai. */
 const FLOWS = 40;

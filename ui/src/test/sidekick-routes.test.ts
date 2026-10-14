@@ -41,7 +41,7 @@ describe("parseSidekickRoute", () => {
   });
 
   it("is only the panel's own path", () => {
-    for (const pathname of ["/chat/mai", "/riders/mai", "/dashboard", "/"]) {
+    for (const pathname of ["/chat/mai", "/sidekicks/mai", "/dashboard", "/"]) {
       expect(parseSidekickRoute(pathname)).toBeNull();
       expect(isSidekickPath(pathname)).toBe(false);
     }

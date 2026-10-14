@@ -321,7 +321,7 @@ export class PlayerOneTestServiceAccessTokenProjector {
   async project(input: PlayerOneTestServiceMaterialProjectionInput): Promise<Buffer> {
     if (input.binding.consumer !== PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
       if (hasPlayerOneTestServiceProviderMarker(input.material)) {
-        throw new Error("Player One test service OAuth material requires the easy test service consumer");
+        throw new Error("Player One test service OAuth material requires the Player One test service consumer");
       }
       return input.material;
     }

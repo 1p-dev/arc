@@ -56,13 +56,11 @@
 #   SANDBOX_GID_MAX     default 21999
 #   SANDBOX_SHARES_ROOT default /var/sandbox/shares
 #   SANDBOX_KEY_DIR     explicit override; default is derived from the
-#                       runtime user's config home:
-#                       <gw-home>/.easy/sandbox-keys, or .openclaw on a host
-#                       that carries only the old name
+#                       runtime user's config home: <gw-home>/.1p/sandbox-keys
 #   GATEWAY_USER        runtime uid check target; default $SUDO_USER,
 #                       falling back to $USER
-#   EASY_CONFIG_PATH    explicit config file (OPENCLAW_CONFIG_PATH accepted)
-#   EASY_STATE_DIR      explicit state dir  (OPENCLAW_STATE_DIR accepted)
+#   PLAYER_ONE_CONFIG_PATH  explicit config file
+#   PLAYER_ONE_STATE_DIR    explicit state dir
 #
 # IDEMPOTENCE
 #   create/grant are safe to re-run. delete/revoke are no-ops when absent.
@@ -179,148 +177,53 @@ allocate_gid() {
 
 # ── the config location, as the canon resolves it ────────────────────
 #
-# THE PAIR. Easy is renamed from OpenClaw, so every path below answers to two
-# spellings: the config file is `easy.json` or `openclaw.json`, and the config
-# home is `~/.easy` or `~/.openclaw`. On a migrated host the two names are ONE
-# entry (the first-boot alias migration links them); on a host installed since
-# the flip only the Player One name exists; on a 171-era host only the old one does.
-#
-# runtime/src/canon/config-path.ts owns the rule -- prefer the Player One name
-# wherever it exists, real or link, fall back to the old name otherwise -- and
-# this is the copy that census cannot reach, exactly like runtime-principal.sh's
-# canonical_path: bash, run as root, before any TypeScript exists. Keep the two
-# in step, or this helper reads a different file from the runtime it serves.
-#
-# #674: the detector below knew `1p.json` and `.1p` alone. It found
-# nothing on an install born on the Player One names, and every branch it gates then
-# behaved as if the host had no config at all. mai hid it, because there
-# `easy.json` is a link onto a real `openclaw.json`.
+# runtime/src/canon/config-path.ts owns the rule: the config file is `1p.json`
+# in the state dir, and the config home is `~/.1p`. This is the copy that census
+# cannot reach, exactly like runtime-principal.sh's canonical_path: bash, run as
+# root, before any TypeScript exists. Keep the two in step, or this helper reads
+# a different file from the runtime it serves.
 PLAYER_ONE_CONFIG_FILENAME="1p.json"
-LEGACY_CONFIG_FILENAME="1p.json"
 PLAYER_ONE_STATE_DIRNAME=".1p"
-LEGACY_STATE_DIRNAME=".1p"
 
-# The canonical form of a path, for the split comparison below. `-m`, not `-f`:
-# `readlink -f` prints nothing when a component is missing and two empty strings
-# compare EQUAL, so a missing path would read as a match. runtime-principal.sh's
-# canonical_path is the same function for the same reason; this one returns
-# rather than dies, because detection is allowed to find nothing.
-canonical_path() {
-  local resolved
-  resolved=$(readlink -m -- "$1" 2>/dev/null) || return 1
-  [ -n "$resolved" ] || return 1
-  printf '%s' "$resolved"
-}
-
-# The split-tree valve, in shell (config-path.ts noteSplitSpelling). Two
-# distinct real entries are not an alias pair, and choosing the Player One one could
-# hand this helper a config the runtime never wrote, so the old name keeps
-# winning and one loud line names both -- the split gets found and fixed rather
-# than guessed at. The `[player-one-name-split]` tag is the runtime's own, so one grep
-# of the journal finds both halves of the platform complaining.
-warn_split_spelling() {
-  warn "[player-one-name-split] $1 and $2 are two different real entries, not an alias pair; keeping $1 as the live one. Remove or merge the unexpected $2 to converge on the Player One name."
-}
-
-# The canon's choice between an old-named path and its Player One twin
-# (config-path.ts preferPlayerOneSpelling). $1 is the existence test to apply: `-f`
-# for the config file, `-d` for the config home. Prints the winner and returns
-# 0; returns 1 when the Player One name is absent, so the caller carries on down its
-# own ladder.
-prefer_player_one_spelling() {
-  local test_op="$1" old_path="$2" player_one_path="$3"
-  [ "$test_op" "$player_one_path" ] || return 1
-  [ "$test_op" "$old_path" ] || { printf '%s\n' "$player_one_path"; return 0; }
-  if [ "$(canonical_path "$player_one_path")" = "$(canonical_path "$old_path")" ]; then
-    printf '%s\n' "$player_one_path"; return 0
-  fi
-  warn_split_spelling "$old_path" "$player_one_path"
-  printf '%s\n' "$old_path"
-}
-
-# The state-dir override, either spelling (canon/env-names.ts
-# EASY_STATE_DIR_ENV: `EASY_STATE_DIR`, with `OPENCLAW_STATE_DIR` still
-# accepted). A container gets both from start.sh's boot mapping; a bare-metal
-# host or a direct `sudo sandbox-agent ...` gets only whichever the operator
-# set, so both are read here. Empty when neither is set.
+# The state-dir override (PLAYER_ONE_STATE_DIR). Empty when it is not set.
 resolve_state_dir_override() {
-  local dir="${PLAYER_ONE_STATE_DIR:-${PLAYER_ONE_STATE_DIR:-}}"
+  local dir="${PLAYER_ONE_STATE_DIR:-}"
   printf '%s' "${dir%/}"
 }
 
-# The live config inside ONE directory: both filenames, the Player One one first.
+# The live config inside ONE directory.
 config_in_dir() {
-  local dir="${1%/}" player_one_path legacy_path chosen
+  local dir="${1%/}" config_path
   [ -n "$dir" ] || return 1
-  player_one_path="$dir/$PLAYER_ONE_CONFIG_FILENAME"
-  legacy_path="$dir/$LEGACY_CONFIG_FILENAME"
-  if chosen=$(prefer_player_one_spelling -f "$legacy_path" "$player_one_path"); then
-    printf '%s' "$chosen"; return 0
-  fi
-  [ -f "$legacy_path" ] || return 1
-  printf '%s' "$legacy_path"
+  config_path="$dir/$PLAYER_ONE_CONFIG_FILENAME"
+  [ -f "$config_path" ] || return 1
+  printf '%s' "$config_path"
 }
 
-# The config home under ONE home directory: the Player One name when it exists (real,
-# or the migration's link onto the old one), else an existing old name, else the
-# Player One name as the fresh-install default. Mirrors config-path.ts
-# resolvePreferredConfigHome -- and it must, because this is the directory
-# `agent create` CREATES: `install -d` makes the parents, so minting
-# `<home>/.openclaw` beside a real `<home>/.easy` would hand the runtime's own
-# resolver a split tree and flip its config home at the next boot.
+# The config home under ONE home directory. This is the directory `agent create`
+# CREATES: `install -d` makes the parents.
 resolve_config_home() {
-  local home="${1%/}" player_one_dir legacy_dir preferred
-  player_one_dir="$home/$PLAYER_ONE_STATE_DIRNAME"
-  legacy_dir="$home/$LEGACY_STATE_DIRNAME"
-  if preferred=$(prefer_player_one_spelling -d "$legacy_dir" "$player_one_dir"); then
-    printf '%s' "$preferred"; return 0
-  fi
-  [ -d "$legacy_dir" ] && { printf '%s' "$legacy_dir"; return 0; }
-  printf '%s' "$player_one_dir"
+  local home="${1%/}"
+  printf '%s' "$home/$PLAYER_ONE_STATE_DIRNAME"
 }
 
-# Both config-home spellings under one home, preferred first. Membership never
-# changes -- both names are always tried -- so only the ORDER carries the
-# preference and a config under either name is still found.
-config_home_order() {
-  local home="${1%/}" preferred player_one_dir legacy_dir
-  [ -n "$home" ] || return 1
-  player_one_dir="$home/$PLAYER_ONE_STATE_DIRNAME"
-  legacy_dir="$home/$LEGACY_STATE_DIRNAME"
-  preferred=$(resolve_config_home "$home")
-  if [ "$preferred" = "$legacy_dir" ]; then
-    printf '%s\n%s\n' "$legacy_dir" "$player_one_dir"
-  else
-    printf '%s\n%s\n' "$player_one_dir" "$legacy_dir"
-  fi
-}
-
-# The live config under ONE home directory: every config-home spelling, every
-# filename, first match wins.
+# The live config under ONE home directory.
 config_under_home() {
-  local home="${1%/}" dir chosen
+  local home="${1%/}"
   [ -n "$home" ] || return 1
-  while IFS= read -r dir; do
-    [ -n "$dir" ] || continue
-    if chosen=$(config_in_dir "$dir"); then
-      printf '%s' "$chosen"
-      return 0
-    fi
-  done < <(config_home_order "$home")
-  return 1
+  config_in_dir "$(resolve_config_home "$home")"
 }
 
 # ── agent ────────────────────────────────────────────────────────────
 
 # Detect the live config path in priority order. NO hardcoded usernames: this
 # script runs on every deployment (bare-metal, docker, k8s tenants) and the
-# runtime user differs per host. Every location is probed under both spellings
-# through the one pair of helpers above, so a Player One-named install, a migrated
-# link layout and a 171-era legacy-only install all resolve.
+# runtime user differs per host. Every location is probed through the helpers
+# above.
 detect_player_one_config() {
   local explicit state_dir sudo_home home found
   local matches=()
-  for explicit in "${PLAYER_ONE_CONFIG_PATH:-}" "${PLAYER_ONE_CONFIG_PATH:-}" "${PLAYER_ONE_CONFIG:-}"; do
+  for explicit in "${PLAYER_ONE_CONFIG_PATH:-}" "${PLAYER_ONE_CONFIG:-}"; do
     if [ -n "$explicit" ] && [ -f "$explicit" ]; then
       printf '%s' "$explicit"; return 0
     fi
@@ -352,7 +255,7 @@ detect_player_one_config() {
 # unreadable by the runtime (live failure shape: ssh-keygen "Saving key
 # ... Permission denied" during provisioning). Priority: SUDO_USER's home,
 # then the config owner's passwd home, then a config grandparent when it really
-# is a config-home directory under either spelling, then $HOME. Optional $1: an
+# is a config-home directory, then $HOME. Optional $1: an
 # already-known config path, consulted before re-running detection.
 resolve_gateway_home() {
   local cfg="${1:-}"
@@ -370,15 +273,14 @@ resolve_gateway_home() {
     fi
     cfg_parent=$(dirname "$cfg")
     case "$(basename "$cfg_parent")" in
-      "$PLAYER_ONE_STATE_DIRNAME"|"$LEGACY_STATE_DIRNAME") dirname "$cfg_parent"; return 0 ;;
+      "$PLAYER_ONE_STATE_DIRNAME") dirname "$cfg_parent"; return 0 ;;
     esac
   fi
   echo "$HOME"
 }
 
 # Key dir: explicit SANDBOX_KEY_DIR env override wins; otherwise derive from the
-# runtime user's config home, under the spelling the runtime itself resolves.
-# Optional $1: known config path.
+# runtime user's config home. Optional $1: known config path.
 resolve_key_dir() {
   if [ -n "$SANDBOX_KEY_DIR" ]; then echo "$SANDBOX_KEY_DIR"; return 0; fi
   echo "$(resolve_config_home "$(resolve_gateway_home "${1:-}")")/sandbox-keys"
@@ -622,15 +524,11 @@ cmd_agent_delete() {
   fi
   sudo rm -rf "$home_dir"
   # Remove from the resolved sandbox-keys dir, plus the under-sudo $HOME
-  # locations (/root) where script versions could mint stray keys. Both
-  # config-home spellings: which one a run would have used depends on the host
-  # it ran on, so a sweep that knows only one leaves half the strays behind.
+  # locations (/root) where script versions could mint stray keys.
   local del_key_dir; del_key_dir=$(resolve_key_dir)
   sudo rm -f "$del_key_dir/$agent_id" "$del_key_dir/$agent_id.pub"
-  local stray_home
-  for stray_home in "$HOME/$PLAYER_ONE_STATE_DIRNAME" "$HOME/$LEGACY_STATE_DIRNAME"; do
-    sudo rm -f "$stray_home/sandbox-keys/$agent_id" "$stray_home/sandbox-keys/$agent_id.pub" 2>/dev/null || true
-  done
+  local stray_home="$HOME/$PLAYER_ONE_STATE_DIRNAME"
+  sudo rm -f "$stray_home/sandbox-keys/$agent_id" "$stray_home/sandbox-keys/$agent_id.pub" 2>/dev/null || true
 
   printf '{"agentId":"%s","user":"%s","deleted":true,"configStatus":"%s"}\n' \
     "$agent_id" "$user" "owned-by-runtime"
@@ -914,8 +812,7 @@ PY
 # Resolve one agent's effective SSH identity requirement as JSON. Agent files
 # live under the canonical state root, which may differ from dirname(cfg) when
 # the gateway-home config is a symlink into /data/state. The state root comes
-# from the override under either spelling, so a bare-metal host that sets only
-# the legacy name is still read. Status is one of required, skip, or config.
+# from the override. Status is one of required, skip, or config.
 agent_sandbox_identity_status() {
   local cfg="$1" agent_id="$2" fallback_key_dir="$3" gateway_home="$4"
   local state_override; state_override=$(resolve_state_dir_override)
@@ -995,7 +892,7 @@ def validate_secret_input(value, label):
         valid_exec_id = bool(re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._:/-]{0,255}", ref_id))
         if not valid_exec_id or any(segment in {".", ".."} for segment in ref_id.split("/")):
             emit("config", f"{label} has an invalid exec secret id")
-    if source == "vault" and (provider != "easy" or not 1 <= len(ref_id.strip()) <= 128):
+    if source == "vault" and (provider != "player-one" or not 1 <= len(ref_id.strip()) <= 128):
         emit("config", f"{label} has an invalid Vault secret reference")
 
 def validate_ssh(value, label):

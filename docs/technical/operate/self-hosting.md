@@ -13,8 +13,8 @@ Use the compose route for anything you intend to keep. Running the runtime from 
 ## 1. Clone the repository
 
 ```bash
-git clone https://github.com/agency-agent/agency-agent.git
-cd player-one/ops/deploy
+git clone https://github.com/1p-dev/1p.git
+cd 1p/ops/deploy
 ```
 
 The coding CLI is a git submodule; the container build takes a prebuilt binary and does not need it initialised.

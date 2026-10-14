@@ -105,8 +105,7 @@ export function registerVoiceCallCli(params: {
   const { program, config, ensureRuntime, logger } = params;
   const root = program
     .command("voicecall")
-    .description("Voice call utilities")
-    .addHelpText("after", () => `\nDocs: https://docs.openclaw.ai/cli/voicecall\n`);
+    .description("Voice call utilities");
 
   root
     .command("call")

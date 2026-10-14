@@ -150,12 +150,11 @@ function parse(result: { content: Array<{ text: string }> }) {
 beforeAll(() => {
   stateDir = fs.mkdtempSync(path.join(os.tmpdir(), "fresh-sandbox-agent-live-"));
   homeDir = fs.mkdtempSync(path.join(os.tmpdir(), "fresh-sandbox-agent-home-"));
-  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME"]) {
+  for (const key of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_AGENT_FILES", "PLAYER_ONE_HOME"]) {
     savedEnv[key] = process.env[key];
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.PLAYER_ONE_AGENT_FILES = "only";
-  process.env.PLAYER_ONE_HOME = homeDir;
   process.env.PLAYER_ONE_HOME = homeDir;
   delete process.env.PLAYER_ONE_CONFIG_PATH;
 });

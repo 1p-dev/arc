@@ -474,7 +474,7 @@ describe("runReplyAgent authProfileId fallback scoping", () => {
         skillsSnapshot: {},
         provider: "anthropic",
         model: "claude-opus",
-        authProfileId: "anthropic:openclaw",
+        authProfileId: "anthropic:player-one",
         authProfileIdSource: "manual",
         thinkLevel: "low",
         verboseLevel: "off",

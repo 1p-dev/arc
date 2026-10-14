@@ -99,7 +99,7 @@ beforeAll(() => {
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   // Workspaces resolve under resolvePlayerOneConfigHome(), which derives from HOME
-  // -- EASY_STATE_DIR alone leaves them in the real ~/.openclaw.
+  // -- PLAYER_ONE_STATE_DIR alone leaves them in the real ~/.1p.
   process.env.HOME = stateDir;
   process.env.PLAYER_ONE_AGENT_FILES = "only";
   delete process.env.PLAYER_ONE_CONFIG_PATH;

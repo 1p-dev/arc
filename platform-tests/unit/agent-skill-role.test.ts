@@ -67,9 +67,9 @@ describe("resolveAgentSkillRole", () => {
   });
 
   it("resolves the default agent as main", () => {
-    writeConfig([{ id: "easy", default: true }]);
+    writeConfig([{ id: "player-one", default: true }]);
 
-    expect(resolveAgentSkillRole("easy")).toBe("main");
+    expect(resolveAgentSkillRole("player-one")).toBe("main");
   });
 
   it("resolves the well-known coordinator id as coordinator", () => {

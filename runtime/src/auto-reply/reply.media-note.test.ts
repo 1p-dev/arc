@@ -67,7 +67,7 @@ function makeCfg(home: string) {
   return {
     agents: {
       defaults: {
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
     },
     channels: { whatsapp: { allowFrom: ["*"] } },

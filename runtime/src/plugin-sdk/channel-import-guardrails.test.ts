@@ -52,23 +52,23 @@ type GuardedSource = {
 const SAME_CHANNEL_SDK_GUARDS: GuardedSource[] = [
   {
     path: "extensions/discord/src/shared.ts",
-    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/discord["']/, /plugin-sdk-internal\/discord/],
+    forbiddenPatterns: [/["']player-one\/plugin-sdk\/discord["']/, /plugin-sdk-internal\/discord/],
   },
   {
     path: "extensions/slack/src/shared.ts",
-    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/slack["']/, /plugin-sdk-internal\/slack/],
+    forbiddenPatterns: [/["']player-one\/plugin-sdk\/slack["']/, /plugin-sdk-internal\/slack/],
   },
   {
     path: "extensions/telegram/src/shared.ts",
-    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/telegram["']/, /plugin-sdk-internal\/telegram/],
+    forbiddenPatterns: [/["']player-one\/plugin-sdk\/telegram["']/, /plugin-sdk-internal\/telegram/],
   },
   {
     path: "extensions/whatsapp/src/shared.ts",
-    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/whatsapp["']/, /plugin-sdk-internal\/whatsapp/],
+    forbiddenPatterns: [/["']player-one\/plugin-sdk\/whatsapp["']/, /plugin-sdk-internal\/whatsapp/],
   },
   {
     path: "extensions/signal/src/shared.ts",
-    forbiddenPatterns: [/["'](?:easy|openclaw)\/plugin-sdk\/signal["']/, /plugin-sdk-internal\/signal/],
+    forbiddenPatterns: [/["']player-one\/plugin-sdk\/signal["']/, /plugin-sdk-internal\/signal/],
   },
 ];
 
@@ -393,10 +393,10 @@ describe("channel import guardrails", () => {
     for (const file of collectExtensionSourceFiles()) {
       const text = readSource(file);
       expect(text, `${file} should not import player-one/plugin-sdk root`).not.toMatch(
-        /["'](?:easy|openclaw)\/plugin-sdk["']/,
+        /["']player-one\/plugin-sdk["']/,
       );
       expect(text, `${file} should not import player-one/plugin-sdk/compat`).not.toMatch(
-        /["'](?:easy|openclaw)\/plugin-sdk\/compat["']/,
+        /["']player-one\/plugin-sdk\/compat["']/,
       );
     }
   });
@@ -452,7 +452,7 @@ describe("channel import guardrails", () => {
         }
         const text = readSource(file);
         expect(text, `${normalized} should import ${extensionId} helpers via the local api barrel`).not.toMatch(
-          new RegExp(`["'](?:easy|openclaw)/plugin-sdk/${extensionId}["']`, "u"),
+          new RegExp(`["']player-one/plugin-sdk/${extensionId}["']`, "u"),
         );
       }
     }

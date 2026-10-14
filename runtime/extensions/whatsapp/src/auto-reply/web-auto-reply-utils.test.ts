@@ -25,7 +25,7 @@ const makeMsg = (overrides: Partial<WebInboundMsg>): WebInboundMsg =>
   }) as WebInboundMsg;
 
 describe("isBotMentionedFromTargets", () => {
-  const mentionCfg = { mentionRegexes: [/\bopenclaw\b/i] };
+  const mentionCfg = { mentionRegexes: [/\bplayer one\b/i] };
 
   function expectMentioned(
     msg: WebInboundMsg,
@@ -58,7 +58,7 @@ describe("isBotMentionedFromTargets", () => {
 
   it("falls back to regex when no mentions are present", () => {
     const msg = makeMsg({
-      body: "openclaw can you help?",
+      body: "player one can you help?",
       selfE164: "+15551234567",
       selfJid: "15551234567@s.whatsapp.net",
     });
@@ -66,7 +66,7 @@ describe("isBotMentionedFromTargets", () => {
   });
 
   it("ignores JID mentions in self-chat mode", () => {
-    const cfg = { mentionRegexes: [/\bopenclaw\b/i], allowFrom: ["+999"] };
+    const cfg = { mentionRegexes: [/\bplayer one\b/i], allowFrom: ["+999"] };
     const msg = makeMsg({
       body: "@owner ping",
       mentionedJids: ["999@s.whatsapp.net"],
@@ -76,7 +76,7 @@ describe("isBotMentionedFromTargets", () => {
     expectMentioned(msg, cfg, false);
 
     const msgTextMention = makeMsg({
-      body: "openclaw ping",
+      body: "player one ping",
       selfE164: "+999",
       selfJid: "999@s.whatsapp.net",
     });
@@ -168,14 +168,14 @@ describe("web auto-reply util", () => {
     it("returns normalized debug fields and mention outcome", () => {
       const msg = makeMsg({
         from: "777@lid",
-        body: "openclaw ping",
+        body: "player one ping",
         selfE164: "+15551234567",
         selfJid: "15551234567@s.whatsapp.net",
       });
-      const result = debugMention(msg, { mentionRegexes: [/\bopenclaw\b/i] });
+      const result = debugMention(msg, { mentionRegexes: [/\bplayer one\b/i] });
       expect(result.wasMentioned).toBe(true);
-      expect(result.details.bodyLength).toBe("openclaw ping".length);
-      expect(JSON.stringify(result.details)).not.toContain("openclaw ping");
+      expect(result.details.bodyLength).toBe("player one ping".length);
+      expect(JSON.stringify(result.details)).not.toContain("player one ping");
       expect(result.details.normalizedMentionedJids).toBeNull();
     });
 

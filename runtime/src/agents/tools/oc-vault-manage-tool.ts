@@ -221,7 +221,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "item") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const item = await service.getManagedItem(authorization, ref.id);
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -230,7 +230,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "references") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const references = await service.listItemReferences(authorization, ref.id);
           return jsonResult({ ok: true, ref, references });
@@ -309,7 +309,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           const ref = parseRef(raw.ref);
           const metadata = parseMetadata(raw.metadata);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           if (!metadata) {
             return invalidRequest("metadata", "an object of item metadata fields");
@@ -321,7 +321,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "enable" || action === "disable") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const item = await service.setItemEnabled(authorization, ref.id, action === "enable");
           return jsonResult({ ok: true, item: publicItem(item) });
@@ -330,7 +330,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "delete") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const force = raw.force === true;
           const confirmation = force ? `force-delete:${ref.id}` : `delete:${ref.id}`;
@@ -378,7 +378,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "grants") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const grants = await service.listItemGrants(authorization, ref.id);
           return jsonResult({ ok: true, ref, grants });
@@ -401,7 +401,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           ) {
             return invalidRequest(
               "ref, principalType, principalId or actions",
-              `a a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}, principalType one of ${VAULT_PRINCIPAL_TYPES.join(", ")} ` +
+              `a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}, principalType one of ${VAULT_PRINCIPAL_TYPES.join(", ")} ` +
                 `(principalId required for agent, project and integration), and actions from ` +
                 `${VAULT_ACTIONS.join(", ")} (integration grants take "use" only)`,
             );
@@ -445,7 +445,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
           if (!ref || (accessMode !== "owner-managed" && accessMode !== "operator-managed")) {
             return invalidRequest(
               "ref or accessMode",
-              'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"} and accessMode "owner-managed" or "operator-managed"',
+              'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"} and accessMode "owner-managed" or "operator-managed"',
             );
           }
           const item = await service.setItemAccessMode(authorization, ref.id, accessMode);
@@ -602,7 +602,7 @@ export function createOcVaultManageTool(context: VaultToolContext, dependencies:
         if (action === "bindings") {
           const ref = parseRef(raw.ref);
           if (!ref) {
-            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"easy", id:"<item-id>"}');
+            return invalidRequest("ref", 'a vault reference, {source:"vault", provider:"player-one", id:"<item-id>"}');
           }
           const bindings = await service.listItemUseBindings(authorization, ref.id);
           return jsonResult({ ok: true, ref, bindings });

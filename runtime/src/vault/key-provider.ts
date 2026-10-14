@@ -1,16 +1,13 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { readPlayerOneEnv, requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { resolveStateDir } from "../config/paths.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 
-/** The vault's operator-supplied environment names, from the canon table. */
-const PLAYER_ONE_VAULT_KEY_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY");
-const PLAYER_ONE_VAULT_KEY_ID_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY_ID");
-const PLAYER_ONE_VAULT_ALLOW_ENV_KEY_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_ALLOW_ENV_KEY");
-const PLAYER_ONE_VAULT_KEY_FILE_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_KEY_FILE");
-const PLAYER_ONE_VAULT_AUTO_INIT_ENV = requirePlayerOneEnvAlias("PLAYER_ONE_VAULT_AUTO_INIT");
+function readVaultEnv(env: NodeJS.ProcessEnv | Record<string, string | undefined>, name: string): string | undefined {
+  const value = env[name]?.trim();
+  return value ? value : undefined;
+}
 
 const WRAPPING_ALGORITHM = "aes-256-gcm-v1";
 const KEY_BYTES = 32;
@@ -314,21 +311,13 @@ export function loadVaultKeyProviderFromEnvironment(
   env: NodeJS.ProcessEnv | Record<string, string | undefined> = process.env,
   options: LoadVaultKeyProviderOptions = {},
 ): VaultKeyProvider | undefined {
-  // Every name in this block is a canon pair, so every read goes through
-  // `readEasyEnv`: the Easy spelling wins, the OpenClaw spelling still answers
-  // (with the once-per-boot deprecation notice), and neither spelling is
-  // restated anywhere but the canon table. A bare `env.PLAYER_ONE_*` read here would
-  // only work for `process.env` after the boot-time alias mapping had run, and
-  // would silently miss the legacy spelling in the env objects this function is
-  // called with directly.
-  const vaultEnv = env as NodeJS.ProcessEnv;
-  const explicitFilePath = readPlayerOneEnv(vaultEnv, PLAYER_ONE_VAULT_KEY_FILE_ENV);
-  const encodedKey = readPlayerOneEnv(vaultEnv, PLAYER_ONE_VAULT_KEY_ENV);
-  if (!explicitFilePath && encodedKey && readPlayerOneEnv(vaultEnv, PLAYER_ONE_VAULT_ALLOW_ENV_KEY_ENV) === "1") {
-    const keyId = readPlayerOneEnv(vaultEnv, PLAYER_ONE_VAULT_KEY_ID_ENV) || "environment-v1";
+  const explicitFilePath = readVaultEnv(env, "PLAYER_ONE_VAULT_KEY_FILE");
+  const encodedKey = readVaultEnv(env, "PLAYER_ONE_VAULT_KEY");
+  if (!explicitFilePath && encodedKey && readVaultEnv(env, "PLAYER_ONE_VAULT_ALLOW_ENV_KEY") === "1") {
+    const keyId = readVaultEnv(env, "PLAYER_ONE_VAULT_KEY_ID") || "environment-v1";
     return new StaticVaultKeyProvider({
       activeKeyId: keyId,
-      keys: { [keyId]: decodeBase64UrlKey(encodedKey, PLAYER_ONE_VAULT_KEY_ENV.easy) },
+      keys: { [keyId]: decodeBase64UrlKey(encodedKey, "PLAYER_ONE_VAULT_KEY") },
       protection: "environment",
       name: "environment-key-ring",
     });
@@ -338,7 +327,7 @@ export function loadVaultKeyProviderFromEnvironment(
   const vaultDbPath = options.vaultDbPath ?? path.join(stateDir, "vault.db");
   const filePath = explicitFilePath || resolveDefaultVaultKeyRingPath(stateDir);
   if (!fs.existsSync(filePath)) {
-    const autoInitEnabled = readPlayerOneEnv(vaultEnv, PLAYER_ONE_VAULT_AUTO_INIT_ENV) !== "0";
+    const autoInitEnabled = readVaultEnv(env, "PLAYER_ONE_VAULT_AUTO_INIT") !== "0";
     if (!autoInitEnabled || fs.existsSync(vaultDbPath)) {
       return undefined;
     }

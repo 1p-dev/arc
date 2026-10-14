@@ -47,7 +47,7 @@ function writeBuiltInstallWithTypeScriptPlugin(): { sdkFile: string; pluginDir: 
   write(
     path.join(root, "package.json"),
     JSON.stringify({
-      name: "easy",
+      name: "player-one",
       type: "module",
       exports: {
         "./plugin-sdk": "./dist/plugin-sdk/index.js",
@@ -69,12 +69,9 @@ function writeBuiltInstallWithTypeScriptPlugin(): { sdkFile: string; pluginDir: 
   const pluginDir = path.join(root, "extensions", "ts-demo");
   write(
     path.join(pluginDir, "package.json"),
-    JSON.stringify({ name: "@player-one-test/ts-demo", type: "module", openclaw: { extensions: ["./index.ts"] } }),
+    JSON.stringify({ name: "@player-one-test/ts-demo", type: "module", "player-one": { extensions: ["./index.ts"] } }),
   );
-  write(
-    path.join(pluginDir, "1p.plugin.json"),
-    JSON.stringify({ id: "ts-demo", configSchema: EMPTY_PLUGIN_SCHEMA }),
-  );
+  write(path.join(pluginDir, "1p.plugin.json"), JSON.stringify({ id: "ts-demo", configSchema: EMPTY_PLUGIN_SCHEMA }));
   write(
     path.join(pluginDir, "index.ts"),
     `import { chunkState, sdkState } from "player-one/plugin-sdk/fixture";\n` +

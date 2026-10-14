@@ -99,7 +99,7 @@ describe("provider vault credentials", () => {
     expect(() =>
       parseProviderVaultRef({
         source: "vault",
-        provider: "easy",
+        provider: "player-one",
         id: "item-1",
         value: "must-not-travel",
       }),
@@ -132,13 +132,13 @@ describe("provider vault credentials", () => {
       {
         provider: "OpenAI",
         label: "work",
-        ref: { source: "vault", provider: "easy", id: captured.id },
+        ref: { source: "vault", provider: "player-one", id: captured.id },
         projectId: "project-a",
       },
       { service, context: projectOperator },
     );
 
-    expect(linked.ref).toEqual({ source: "vault", provider: "easy", id: captured.id });
+    expect(linked.ref).toEqual({ source: "vault", provider: "player-one", id: captured.id });
     expect(linked.item.id).toBe(captured.id);
     expect(linked.item.projectId).toBe("project-a");
     expect(await service.listItems(projectOperator)).toHaveLength(1);
@@ -226,7 +226,7 @@ describe("provider vault credentials", () => {
         {
           provider: "openai",
           label: "default",
-          ref: { source: "vault", provider: "easy", id: captured.id },
+          ref: { source: "vault", provider: "player-one", id: captured.id },
           projectId: "project-b",
         },
         { service, context: { ...operator, projectId: "project-b" } },

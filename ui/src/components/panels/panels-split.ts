@@ -4,8 +4,8 @@
  * the tab); the key's v2 dropped any split saved against the first default. Beside a page (ruling 35) the page is
  * what the person works in, so the tabs start at half and keep a split of their own.
  */
-export const CHAT_SPLIT = { key: "easy:panels-split:v2", fallback: 73 } as const;
-export const PAGE_SPLIT = { key: "easy:page-tabs-split", fallback: 50 } as const;
+export const CHAT_SPLIT = { key: "player-one:panels-split:v2", fallback: 73 } as const;
+export const PAGE_SPLIT = { key: "player-one:page-tabs-split", fallback: 50 } as const;
 
 export type PanelsSplit = { key: string; fallback: number };
 

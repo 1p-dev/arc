@@ -14,7 +14,6 @@ import { Loader2 } from "lucide-react";
 import { chatDebug } from "@/lib/chat-debug";
 import { cn } from "@/lib/utils";
 import type { ProgressEntry } from "@/lib/progress-entries";
-import { progressLineWording } from "@/lib/progress-line-wording";
 import { PROGRESS_HINT_LINE_CLASS, PROGRESS_HINT_SEPARATOR, splitProgressLabel } from "@/lib/progress-hints";
 import {
   MARK_CLASS,
@@ -98,20 +97,19 @@ export function ProgressLine({
     const el = wordsRef.current;
     if (!mounted || !el) return;
     const stage = createDomStage(el, (entry) => {
-      // The line's wording for the step; the log keeps the real name. The
-      // thing the step names wears its kind's colour.
+      // The thing the step names wears its kind's colour.
       const parts = entry ? splitProgressLabel(entry.label, entry.verb, entry.hint) : null;
       if (parts) {
-        const hintText = progressLineWording(parts.hint.text);
+        const hintText = parts.hint.text;
         const head = `${parts.verb}${PROGRESS_HINT_SEPARATOR}`;
-        writeLetters(el, `${head}${hintText}${progressLineWording(parts.suffix)}`, {
+        writeLetters(el, `${head}${hintText}${parts.suffix}`, {
           start: head.length,
           end: head.length + hintText.length,
           kind: parts.hint.kind,
           className: PROGRESS_HINT_LINE_CLASS[parts.hint.kind],
         });
       } else {
-        writeLetters(el, progressLineWording(entry?.label ?? ""));
+        writeLetters(el, entry?.label ?? "");
       }
       // A light chevron as the last character of the words, so it moves
       // with them (operator, 2026-09-06); not a letter, so the ripple leaves

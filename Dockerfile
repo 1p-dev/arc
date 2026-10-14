@@ -5,8 +5,8 @@
 # Build:
 #   docker build -t player-one-gateway:latest .
 #
-# The gateway runtime is compiled from runtime/ (our hard fork of OpenClaw,
-# vendored into this repo -- see runtime/README.md). There is no external
+# The gateway runtime is compiled from runtime/ (our own source, tracked in
+# this repo -- see runtime/README.md). There is no external
 # base-image dependency or commit pin any more: this Dockerfile builds
 # everything from the working tree.
 #
@@ -424,7 +424,6 @@ COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
-COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 # Bundled content (skills, skill-data, templates, docs, flow backbones,
 # release notes) plus the skills-index.json the build chain bakes: gateway
 # assets since ruling R4. Every layout answers `<package root>/assets/<dir>`
@@ -432,14 +431,10 @@ COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 # /app/assets. Copied from the build stage, not the context, so the baked
 # index rides along.
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
-# The CLI answers to both names on PATH. `easy` is the product's; `openclaw` is
-# what every script, unit and shell history still says. `1p.mjs` stays on
-# disk beside `1p.mjs` for the same reason: paths written down elsewhere
-# (ExecStart, a deploy script) keep resolving through the shim.
+# The CLI answers to `1p` on PATH.
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
-    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
-    && chmod 755 /app/1p.mjs /app/1p.mjs
+    && ln -sf /app/1p.mjs /usr/local/bin/1p \
+    && chmod 755 /app/1p.mjs
 
 ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 
@@ -461,7 +456,7 @@ COPY --chown=node:node flowdown/runtime /app/flowdown/runtime
 
 # (The node_modules/player-one symlink retired with the pre-flight's move: its one
 # consumer was docker-setup.mjs, and at /app/deploy the script sits INSIDE the
-# `easy` package, so Node answers `player-one/plugin-sdk/...` by self-reference
+# `player-one` package, so Node answers `player-one/plugin-sdk/...` by self-reference
 # through /app/package.json's exports map. The skills-index bake moved into the
 # gateway build chain with ruling R4, so nothing is built here any more.)
 

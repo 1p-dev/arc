@@ -35,7 +35,7 @@ function adapterName(value: string): string {
 function connectionRef(value: ConnectionRef): ConnectionRef {
   if (
     value?.source !== "connection" ||
-    value.provider !== "easy" ||
+    value.provider !== "player-one" ||
     typeof value.adapter !== "string" ||
     typeof value.id !== "string" ||
     !value.id.trim() ||
@@ -45,7 +45,7 @@ function connectionRef(value: ConnectionRef): ConnectionRef {
   }
   return {
     source: "connection",
-    provider: "easy",
+    provider: "player-one",
     adapter: adapterName(value.adapter),
     id: value.id.trim(),
   };

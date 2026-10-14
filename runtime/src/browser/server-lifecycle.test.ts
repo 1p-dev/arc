@@ -38,7 +38,7 @@ describe("reapUntrackedBrowserProfiles", () => {
   it("checks every configured profile through the ownership-safe stop path", async () => {
     const resolved = {
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
         external: {
           cdpUrl: "https://browser.example.test",
           color: "#0066CC",
@@ -55,7 +55,7 @@ describe("reapUntrackedBrowserProfiles", () => {
     expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledTimes(2);
     expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledWith(
       resolved,
-      expect.objectContaining({ name: "openclaw", cdpIsLoopback: true }),
+      expect.objectContaining({ name: "player-one", cdpIsLoopback: true }),
     );
     expect(stopUntrackedPlayerOneChromeMock).toHaveBeenCalledWith(
       resolved,
@@ -96,9 +96,9 @@ describe("ensureExtensionRelayForProfiles", () => {
 
 describe("stopKnownBrowserProfiles", () => {
   it("stops all known profiles and reports per-profile failures", async () => {
-    listKnownProfileNamesMock.mockReturnValue(["openclaw", "user"]);
+    listKnownProfileNamesMock.mockReturnValue(["player-one", "user"]);
     const stopMap: Record<string, ReturnType<typeof vi.fn>> = {
-      openclaw: vi.fn(async () => {}),
+      "player-one": vi.fn(async () => {}),
       user: vi.fn(async () => {
         throw new Error("profile stop failed");
       }),
@@ -116,7 +116,7 @@ describe("stopKnownBrowserProfiles", () => {
       onWarn,
     });
 
-    expect(stopMap.openclaw).toHaveBeenCalledTimes(1);
+    expect(stopMap["player-one"]).toHaveBeenCalledTimes(1);
     expect(stopMap.user).toHaveBeenCalledTimes(1);
     expect(onWarn).toHaveBeenCalledWith('Player One browser stop failed for profile "user": Error: profile stop failed');
   });
@@ -131,7 +131,7 @@ describe("stopKnownBrowserProfiles", () => {
     const localRuntime = {
       profile: {
         name: "deleted-local",
-        driver: "openclaw",
+        driver: "player-one",
       },
       running: {
         pid: 42,

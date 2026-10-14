@@ -23,7 +23,7 @@ On a Compose deployment the route is a Traefik `Path(\`/mcp\`)` router to the ru
 2. The harness adds the server. The MCP page shows one line per client with `<key>` where the key goes, and the key-created dialog shows the same lines with the key filled in. Both draw them from one module, `ui/src/lib/harnessConnect.ts`, which cites each client's own documentation. For Claude Code:
 
    ```
-   claude mcp add --transport http easy https://<installation>/mcp --header "Authorization: Bearer <key>"
+   claude mcp add --transport http player-one https://<installation>/mcp --header "Authorization: Bearer <key>"
    ```
 
    A client that only runs local (stdio) servers goes through `npx mcp-remote <installation>/mcp --header "Authorization: Bearer <key>"`. Player One ships no stdio package.

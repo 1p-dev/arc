@@ -49,7 +49,6 @@ export async function ensureConfigReady(params: {
       (await import("../../commands/doctor-config-preflight.js")).runDoctorConfigPreflight({
         // Keep ordinary CLI startup on the lightweight validation path.
         migrateState: false,
-        migrateLegacyConfig: false,
         invalidConfigNote: false,
       });
     if (params.doctorStdoutToStderr && !params.suppressDoctorStdout) {

@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { PLAYER_ONE_HOME_ENV } from "../../runtime/src/canon/env-names.js";
 
 /**
  * The shipped gallery index must be built from BUNDLED templates only, whatever
@@ -55,7 +54,6 @@ beforeEach(() => {
   writeTemplate(bundled, "bundled-only", "Bundled Only");
   writeTemplate(bundled, "shared-id", "Bundled Shared");
   // The developer's own templates: one new, and one that SHADOWS a bundled id.
-  // `.easy` is created, so the canon prefers it over `.openclaw`.
   writeTemplate(path.join(home, ".1p", "agent-templates"), "user-only", "User Only");
   writeTemplate(path.join(home, ".1p", "agent-templates"), "shared-id", "User Shadow");
 });
@@ -71,8 +69,6 @@ describe("the gallery index build", () => {
       env: {
         ...process.env,
         PLAYER_ONE_HOME: home,
-        // The legacy twin, composed from the canon pair.
-        [PLAYER_ONE_HOME_ENV.legacy]: home,
         AGENCY_BUNDLED_TEMPLATES_DIR: bundled,
         AGENCY_GALLERY_INDEX_OUT: indexOut,
       },

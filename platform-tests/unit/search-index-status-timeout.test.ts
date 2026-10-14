@@ -39,7 +39,7 @@ import {
 const HEALTHY = {
   ok: true,
   version: "1.4.0",
-  indexName: "easy",
+  indexName: "player-one",
   documents: { total: 1200 },
   runs: { total: 50, successful: 50, failed: 0 },
 };

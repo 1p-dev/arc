@@ -1,4 +1,4 @@
-export const API_KEY_WARNING_DISABLED_STORAGE_KEY = "easy:chat-api-key-warning-disabled";
+export const API_KEY_WARNING_DISABLED_STORAGE_KEY = "player-one:chat-api-key-warning-disabled";
 
 export type PotentialApiKeyShape =
   | "private-key"

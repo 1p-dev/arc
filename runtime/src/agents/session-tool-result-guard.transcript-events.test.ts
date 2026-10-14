@@ -99,7 +99,7 @@ describe("guardSessionManager transcript updates", () => {
       role: "assistant",
       content: [{ type: "text", text: "seeded" }],
       api: "openai-responses",
-      provider: "openclaw",
+      provider: "player-one",
       model: "test",
       usage: {
         input: 0,
@@ -254,7 +254,7 @@ describe("guardSessionManager transcript updates", () => {
       role: "assistant",
       content: [{ type: "text", text: "initial reply" }],
       api: "openai-responses",
-      provider: "openclaw",
+      provider: "player-one",
       model: "test",
       usage: {
         input: 0,

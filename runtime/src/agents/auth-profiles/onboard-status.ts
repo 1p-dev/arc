@@ -25,7 +25,7 @@ import { createRequire } from "node:module";
 import * as path from "node:path";
 import { authProfileDeclinedPlan, authProfileOnPlan } from "../../canon/account-plan.js";
 import { isProviderSwitchedOff, resolveOperatorDisabledProviderIds } from "../../canon/availability.js";
-import { CONFIG_FILENAME, PLAYER_ONE_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
+import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import {
   resolvePlayerOneCanonicalAuthDir,
   resolvePlayerOneConfigPath as getConfigPath,
@@ -149,15 +149,9 @@ export function findConfigFiles(stateDir: string): string[] {
 
   const found: string[] = [];
   for (const dir of searchDirs) {
-    // The canon's filename vocabulary: the old name, the pre-openclaw legacy
-    // one, and the Player One name a fresh install is born with (amended 1.1
-    // ruling). Probing only the old spellings reported "no config" on a
-    // fresh-player-one install (census finding, rename chunk 1.1).
-    for (const name of [CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES, PLAYER_ONE_CONFIG_FILENAME]) {
-      const p = path.join(dir, name);
-      if (fs.existsSync(p)) {
-        found.push(p);
-      }
+    const p = path.join(dir, PLAYER_ONE_CONFIG_FILENAME);
+    if (fs.existsSync(p)) {
+      found.push(p);
     }
   }
   return found;

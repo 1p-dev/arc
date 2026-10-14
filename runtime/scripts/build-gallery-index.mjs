@@ -49,7 +49,7 @@ const outputPath =
 //    it directly from node (avoids pulling a ts-node / tsx dependency).
 // ---------------------------------------------------------------------------
 
-const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.now()}.cjs`);
+const tmpFile = path.join(tmpdir(), `player-one-gallery-index-${process.pid}-${Date.now()}.cjs`);
 
 // The registry resolves the USER templates dir through the runtime's path
 // canon. This script runs at BUILD time, so the canon is replaced by a stub
@@ -68,12 +68,12 @@ const tmpFile = path.join(tmpdir(), `agency-gallery-index-${process.pid}-${Date.
 // The filter matches the canon module by PATH, not the plugin-sdk subpath it
 // used to be imported through. Any other plugin-sdk import that reaches this
 // bundle still fails the build here, before the image does.
-const buildTimeConfigHome = path.join(tmpdir(), `agency-gallery-index-${process.pid}-no-config-home`);
+const buildTimeConfigHome = path.join(tmpdir(), `player-one-gallery-index-${process.pid}-no-config-home`);
 const stubPlayerOnePathsPlugin = {
   name: "stub-player-one-paths-at-build-time",
   setup(build) {
     build.onResolve(
-      { filter: /(?:^(?:easy|openclaw)\/plugin-sdk\/player-one-paths$|[\\/]canon[\\/]paths\.js$)/ },
+      { filter: /(?:^player-one\/plugin-sdk\/player-one-paths$|[\\/]canon[\\/]paths\.js$)/ },
       (args) => ({ path: args.path, namespace: "player-one-paths-build-stub" }),
     );
     build.onLoad({ filter: /.*/, namespace: "player-one-paths-build-stub" }, () => ({
@@ -105,7 +105,7 @@ const playerOneInfraSrc = path.join(runtimePackageRoot, "src", "plugin-sdk", "pl
 const realPlayerOneInfraPlugin = {
   name: "real-player-one-infra-at-build-time",
   setup(build) {
-    build.onResolve({ filter: /^(?:easy|openclaw)\/plugin-sdk\/player-one-infra$/ }, () => ({
+    build.onResolve({ filter: /^player-one\/plugin-sdk\/player-one-infra$/ }, () => ({
       path: playerOneInfraSrc,
     }));
   },

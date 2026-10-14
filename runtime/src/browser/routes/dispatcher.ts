@@ -151,7 +151,7 @@ export function createBrowserRouteDispatcher(ctx: BrowserRouteContext) {
         if (shouldTrackAgentActivity(path) && isAgentBrowserExecution()) {
           try {
             const profile = ctx.forProfile(requestedProfileName(query, body)).profile;
-            if (profile.driver === "openclaw") {
+            if (profile.driver === "player-one") {
               agentProfile = { name: profile.name, cdpUrl: profile.cdpUrl };
             }
           } catch {

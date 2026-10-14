@@ -38,12 +38,12 @@ describe("vault HTTP API", () => {
           JSON.stringify({
             receipt: {
               id: "receipt-1",
-              ref: { source: "vault", provider: "easy", id: "item-1" },
+              ref: { source: "vault", provider: "player-one", id: "item-1" },
               itemVersion: 1,
               capturedAt: 1,
             },
             item: {
-              ref: { source: "vault", provider: "easy", id: "item-1" },
+              ref: { source: "vault", provider: "player-one", id: "item-1" },
               status: "active",
               currentVersion: 1,
               policyEpoch: 1,
@@ -128,7 +128,7 @@ describe("vault HTTP API", () => {
 
   it("scopes management calls to the selected project and loads one item", async () => {
     const item = {
-      ref: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      ref: { source: "vault" as const, provider: "player-one" as const, id: "item-1" },
       projectId: "project-current",
       status: "active",
       currentVersion: 1,
@@ -159,7 +159,7 @@ describe("vault HTTP API", () => {
   });
 
   it("preflights references and sends a distinct force-delete confirmation", async () => {
-    const ref = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
+    const ref = { source: "vault" as const, provider: "player-one" as const, id: "item-1" };
     const references = [
       {
         referenceId: "voice:default",

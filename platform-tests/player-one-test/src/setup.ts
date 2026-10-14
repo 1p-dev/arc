@@ -40,25 +40,13 @@ function normaliseWsUrl(raw: string): string {
  * Load test configuration from environment variables.
  * Reads from process.env; call with a .env loader if needed.
  */
-/**
- * An explicit dual-read, and one of the few places the rule allows one.
- *
- * This package compiles with `rootDir: "src"`, so it cannot import the canon
- * pair table; and the values arrive from a `.env.test` file loaded INTO the
- * test process after `applyPlayerOneEnvAliases` would have run -- which under vitest
- * it does not run at all. So neither half of the boot mapping reaches these two
- * names, and a bare Player One read would stop seeing every `.env.test` written
- * before the flip. Easy wins, empty is not a value, and the legacy spelling
- * keeps working for the compat window (r2-envs, 2026-09-03).
- */
-function readHarnessEnv(easy: string, legacy: string): string {
-  const playerOneValue = (process.env[easy] ?? "").trim();
-  return playerOneValue || (process.env[legacy] ?? "").trim();
+function readHarnessEnv(name: string): string {
+  return (process.env[name] ?? "").trim();
 }
 
 export function loadConfig(): TestConfig {
-  const rawUrl = readHarnessEnv("PLAYER_ONE_URL", "PLAYER_ONE_URL");
-  const token = readHarnessEnv("PLAYER_ONE_TOKEN", "PLAYER_ONE_TOKEN");
+  const rawUrl = readHarnessEnv("PLAYER_ONE_URL");
+  const token = readHarnessEnv("PLAYER_ONE_TOKEN");
 
   if (!rawUrl) throw new Error("PLAYER_ONE_URL is required");
   if (!token) throw new Error("PLAYER_ONE_TOKEN is required");
@@ -145,11 +133,10 @@ export async function createTestContext(
         console.log(`[player-one-test] Device pairing required. Auto-approving via SSH (requestId: ${err.requestId})...`);
         // The Player One CLI approves through the running gateway (device.pair.approve)
         // and falls back to the store on its own. Absolute paths: a
-        // non-interactive SSH login does not carry ~/.npm-global/bin on PATH,
-        // and the clawdbot package dir this once shelled into no longer exists.
+        // non-interactive SSH login does not carry ~/.npm-global/bin on PATH.
         const requestId = err.requestId.replace(/[^A-Za-z0-9_-]/g, "");
-        await ssh.exec(`~/.npm-global/bin/player-one devices approve ${requestId}`).catch(async () => {
-          await ssh.exec(`~/.npm-global/bin/player-one devices approve ${requestId} 2>/dev/null || true`);
+        await ssh.exec(`~/.npm-global/bin/1p devices approve ${requestId}`).catch(async () => {
+          await ssh.exec(`~/.npm-global/bin/1p devices approve ${requestId} 2>/dev/null || true`);
         });
         // Brief pause for pairing to propagate
         await new Promise((r) => setTimeout(r, 1000));

@@ -159,7 +159,7 @@ describe("PageWithTabs on the desktop", () => {
     expect(screen.queryByTestId("host")).toBeNull();
     expect(screen.getByTestId("toggle").textContent).toBe("show");
     expect(screen.getByTestId("sidebar").textContent).toBe("pinned");
-    expect(localStorage.getItem("easy:page-tabs-collapsed:workspace:ws1")).toBe("1");
+    expect(localStorage.getItem("player-one:page-tabs-collapsed:workspace:ws1")).toBe("1");
 
     // A file opened while collapsed brings the stack back.
     fireEvent.click(screen.getByText("open notes.md"));

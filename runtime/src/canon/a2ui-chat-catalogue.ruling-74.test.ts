@@ -90,8 +90,8 @@ describe("Card.href: the page a card is about", () => {
   ])("refuses the literal %j at its pointer with the allow-list as the hint", (href) => {
     const [error] = refusal(linkedCard(href));
     expect(error.path).toBe("/components/0/href");
-    expect(error.message).toMatch(/^a card opens https:, mailto:, tel: or a page in PlayerOne/);
-    expect(error.hint).toMatch(/allowed: https:, mailto:, tel:, or a path in PlayerOne/);
+    expect(error.message).toMatch(/^a card opens https:, mailto:, tel: or a page in Player One/);
+    expect(error.hint).toMatch(/allowed: https:, mailto:, tel:, or a path in Player One/);
   });
 
   it("refuses a value that is not a string or a binding, and one past the cap", () => {

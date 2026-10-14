@@ -89,7 +89,7 @@ describeLaunchdIntegration("launchd integration", () => {
     homeDir = await fs.mkdtemp(path.join(os.tmpdir(), `player-one-launchd-int-${testId}-`));
     env = {
       HOME: homeDir,
-      PLAYER_ONE_LAUNCHD_LABEL: `ai.openclaw.launchd-int-${testId}`,
+      PLAYER_ONE_LAUNCHD_LABEL: `ai.player-one.launchd-int-${testId}`,
       PLAYER_ONE_LOG_PREFIX: `gateway-launchd-int-${testId}`,
     };
   });

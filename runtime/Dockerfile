@@ -12,25 +12,13 @@
 # Two runtime variants:
 #   Default (bookworm):      docker build .
 #   Slim (bookworm-slim):    docker build --build-arg PLAYER_ONE_VARIANT=slim .
-# 1.2 flip (2026-09-02): the PLAYER_ONE_* build args are canonical; each legacy
-# PLAYER_ONE_* arg is declared beside its pair and keeps working for the compat
-# window (operator ruling 2026-09-01). The legacy arg carries the default; the
-# Player One arg defaults to the legacy value, so either --build-arg works and the
-# Player One one wins when both are passed.
 ARG PLAYER_ONE_EXTENSIONS=""
-ARG PLAYER_ONE_EXTENSIONS=${PLAYER_ONE_EXTENSIONS}
 ARG PLAYER_ONE_VARIANT=default
-ARG PLAYER_ONE_VARIANT=${PLAYER_ONE_VARIANT}
 ARG PLAYER_ONE_DOCKER_APT_UPGRADE=1
-ARG PLAYER_ONE_DOCKER_APT_UPGRADE=${PLAYER_ONE_DOCKER_APT_UPGRADE}
 ARG PLAYER_ONE_NODE_BOOKWORM_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
-ARG PLAYER_ONE_NODE_BOOKWORM_IMAGE=${PLAYER_ONE_NODE_BOOKWORM_IMAGE}
 ARG PLAYER_ONE_NODE_BOOKWORM_DIGEST="sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"
-ARG PLAYER_ONE_NODE_BOOKWORM_DIGEST=${PLAYER_ONE_NODE_BOOKWORM_DIGEST}
 ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
-ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE=${PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE}
 ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_DIGEST="sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"
-ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_DIGEST=${PLAYER_ONE_NODE_BOOKWORM_SLIM_DIGEST}
 
 # Base images are pinned to SHA256 digests for reproducible builds.
 # Trade-off: digests must be updated manually when upstream tags move.
@@ -120,12 +108,8 @@ ARG PLAYER_ONE_VARIANT
 ARG PLAYER_ONE_DOCKER_APT_UPGRADE
 
 # OCI base-image metadata for downstream image consumers.
-# If you change these annotations, also update:
-# - docs/install/docker.md ("Base image metadata" section)
-# - https://docs.openclaw.ai/install/docker
-LABEL org.opencontainers.image.source="https://github.com/openclaw/openclaw" \
-  org.opencontainers.image.url="https://openclaw.ai" \
-  org.opencontainers.image.documentation="https://docs.openclaw.ai/install/docker" \
+LABEL org.opencontainers.image.source="https://github.com/1p-dev/1p" \
+  org.opencontainers.image.url="https://1p.dev" \
   org.opencontainers.image.licenses="MIT" \
   org.opencontainers.image.title="Player One" \
   org.opencontainers.image.description="Player One gateway and CLI runtime container image"
@@ -151,16 +135,10 @@ COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
-COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 COPY --from=runtime-assets --chown=node:node /app/extensions ./extensions
 
 # In npm-installed Docker images, prefer the copied source extension tree for
 # bundled discovery so package metadata that points at source entries stays valid.
-# DELIBERATELY the legacy spelling (1.2 flip): an image-baked EASY_* default
-# would outrank a chart-set legacy override under the Player One-wins mapping in
-# start.sh. On the legacy name the chart's env override collides with this ENV
-# by NAME and wins, and the mapping block then carries the winner to both
-# spellings. Flips to the Player One spelling only with the infra chart migration.
 ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/extensions
 
 # Keep pnpm available in the runtime image for container-local workflows.
@@ -183,7 +161,6 @@ RUN install -d -m 0755 "$COREPACK_HOME" && \
 # Install additional system packages needed by your skills or extensions.
 # Example: docker build --build-arg PLAYER_ONE_DOCKER_APT_PACKAGES="python3 wget" .
 ARG PLAYER_ONE_DOCKER_APT_PACKAGES=""
-ARG PLAYER_ONE_DOCKER_APT_PACKAGES=${PLAYER_ONE_DOCKER_APT_PACKAGES}
 RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=player-one-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$PLAYER_ONE_DOCKER_APT_PACKAGES" ]; then \
@@ -196,7 +173,6 @@ RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sh
 # Adds ~300MB but eliminates the 60-90s Playwright install on every container start.
 # Must run after node_modules COPY so playwright-core is available.
 ARG PLAYER_ONE_INSTALL_BROWSER=""
-ARG PLAYER_ONE_INSTALL_BROWSER=${PLAYER_ONE_INSTALL_BROWSER}
 RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=player-one-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$PLAYER_ONE_INSTALL_BROWSER" ]; then \
@@ -215,9 +191,7 @@ RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sh
 # Adds ~50MB. Only the CLI is installed — no Docker daemon.
 # Required for agents.defaults.sandbox to function in Docker deployments.
 ARG PLAYER_ONE_INSTALL_DOCKER_CLI=""
-ARG PLAYER_ONE_INSTALL_DOCKER_CLI=${PLAYER_ONE_INSTALL_DOCKER_CLI}
 ARG PLAYER_ONE_DOCKER_GPG_FINGERPRINT="9DC858229FC7DD38854AE2D88D81803C0EBFCD88"
-ARG PLAYER_ONE_DOCKER_GPG_FINGERPRINT=${PLAYER_ONE_DOCKER_GPG_FINGERPRINT}
 RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,id=player-one-bookworm-apt-lists,target=/var/lib/apt,sharing=locked \
     if [ -n "$PLAYER_ONE_INSTALL_DOCKER_CLI" ]; then \
@@ -245,9 +219,8 @@ RUN --mount=type=cache,id=player-one-bookworm-apt-cache,target=/var/cache/apt,sh
     fi
 
 # Expose the CLI binary without requiring npm global writes as non-root.
-RUN ln -sf /app/1p.mjs /usr/local/bin/player-one \
- && ln -sf /app/1p.mjs /usr/local/bin/player-one \
- && chmod 755 /app/1p.mjs /app/1p.mjs
+RUN ln -sf /app/1p.mjs /usr/local/bin/1p \
+ && chmod 755 /app/1p.mjs
 
 ENV NODE_ENV=production
 

@@ -63,7 +63,7 @@ Forwarding, auto-forwarding, delegates and send-as aliases need a Google permiss
 ```json
 {
   "command": "gws gmail users messages attachments get --params '{\"userId\":\"me\",\"messageId\":\"<message-id>\",\"id\":\"<attachment-id>\"}'",
-  "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "<connected-account-id>" },
+  "connectionRef": { "source": "connection", "provider": "player-one", "adapter": "google-workspace", "id": "<connected-account-id>" },
   "outputFile": "attachments/invoice.json"
 }
 ```

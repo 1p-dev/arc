@@ -28,7 +28,7 @@ vi.mock("./vault-resolution.js", () => ({
 import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./runtime.js";
 
 const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
-const vaultRef = (id: string) => ({ source: "vault", provider: "easy", id }) as const;
+const vaultRef = (id: string) => ({ source: "vault", provider: "player-one", id }) as const;
 
 // On mai one config refresh resolved 17 vault items 285 times: each of 39
 // agents' auth stores names the same seven provider items, and every use was a

@@ -191,7 +191,6 @@ describe("subagent announce formatting", () => {
     // Set FAST_TEST_MODE before importing the module to ensure the module-level
     // constant picks it up. This fixes flaky Windows CI failures where the test
     // timeout budget is too tight without fast mode enabled.
-    // See: https://github.com/openclaw/openclaw/issues/31298
     previousFastTestEnv = process.env.PLAYER_ONE_TEST_FAST;
     process.env.PLAYER_ONE_TEST_FAST = "1";
     ({ matrixPlugin } = await import("../../extensions/matrix/src/channel.js"));
@@ -338,12 +337,10 @@ describe("subagent announce formatting", () => {
     };
     const msg = call?.params?.message as string;
     expect(call?.params?.sessionKey).toBe("agent:main:main");
-    // The block the parent turn carries opens with the neutral marker; the
-    // legacy spellings stay accepted by readers (canon/internal-context-marker.ts)
-    // but are no longer emitted.
+    // The block the parent turn carries opens with the neutral marker, which
+    // names no product.
     expect(msg).toContain(INTERNAL_CONTEXT_MARKER);
     expect(msg).toContain("Runtime context (internal):");
-    expect(msg).not.toContain("Player One runtime context (internal):");
     expect(msg).not.toContain("Player One runtime context (internal):");
     expect(msg).toContain("[Internal task completion event]");
     expect(msg).toContain("session_id: child-session-123");

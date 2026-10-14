@@ -2,7 +2,6 @@ import fsSync from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { PLAYER_ONE_STATE_DIR_ENV, requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 import { FIELD_HELP } from "./schema.help.js";
 import type { ConfigSchemaResponse } from "./schema.js";
@@ -357,23 +356,17 @@ export type ConfigDocBaselineSources = {
  * - No workspace, and the catalogs the checkout does not ship are pointed at a file that does not
  *   exist: `dist/channel-catalog.json` is build output (a stale build would leak), and the others
  *   live in the user's config dir.
- *
- * The state dir and bundled dir are pinned under both spellings, the Player One name so the canon's read
- * cannot lose to a host-set value, the legacy name for any direct reader in the discovery graph.
  */
 export function openConfigDocBaselineSources(repoRoot: string): ConfigDocBaselineSources {
   const scratchDir = fsSync.mkdtempSync(path.join(os.tmpdir(), "player-one-config-doc-baseline-"));
   const stateDir = path.join(scratchDir, "state");
   const bundledPluginsDir = path.join(repoRoot, "extensions");
-  const bundledPluginsDirEnv = requirePlayerOneEnvAlias("PLAYER_ONE_BUNDLED_PLUGINS_DIR");
   const noCatalog = [path.join(scratchDir, "no-catalog.json")];
   return {
     env: {
       HOME: scratchDir,
-      [PLAYER_ONE_STATE_DIR_ENV.easy]: stateDir,
-      [PLAYER_ONE_STATE_DIR_ENV.legacy]: stateDir,
-      [bundledPluginsDirEnv.easy]: bundledPluginsDir,
-      [bundledPluginsDirEnv.legacy]: bundledPluginsDir,
+      PLAYER_ONE_STATE_DIR: stateDir,
+      PLAYER_ONE_BUNDLED_PLUGINS_DIR: bundledPluginsDir,
     },
     catalogPaths: noCatalog,
     officialCatalogPaths: noCatalog,

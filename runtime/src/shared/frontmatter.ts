@@ -38,8 +38,6 @@ export function resolvePlayerOneManifestBlock(params: {
   }
 
   try {
-    // Both spellings, canonical first: shipped files carry the Player One key, and a
-    // skill or hook authored anywhere else keeps its own (canon/frontmatter-metadata-key.ts).
     return readFrontmatterMetadataBlock(JSON5.parse(raw));
   } catch {
     return undefined;
@@ -53,7 +51,9 @@ export type PlayerOneManifestRequires = {
   config: string[];
 };
 
-export function resolvePlayerOneManifestRequires(metadataObj: Record<string, unknown>): PlayerOneManifestRequires | undefined {
+export function resolvePlayerOneManifestRequires(
+  metadataObj: Record<string, unknown>,
+): PlayerOneManifestRequires | undefined {
   const requiresRaw =
     typeof metadataObj.requires === "object" && metadataObj.requires !== null
       ? (metadataObj.requires as Record<string, unknown>)

@@ -33,7 +33,7 @@ const CONNECTION_INPUT = {
   agentId: WORKSPACE.agentId,
   workspaceRoot: WORKSPACE.workspaceRoot,
   workdir: WORKSPACE.workdir,
-  connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+  connectionRef: { source: "vault" as const, provider: "player-one" as const, id: "item-1" },
 };
 const IMPORT_INPUT = { ...WORKSPACE, metadata: { name: "generated-api-key" } };
 const RELEASE_INPUT = { ...WORKSPACE, sessionIds: ["session-1"] };
@@ -84,7 +84,7 @@ describe("agent exec vault-use bridge", () => {
     const handler = vi.fn(async () => ({ itemId: "item-1", consumer: "google-workspace" }));
     registerAgentExecVaultConnectionHandler(handler);
     const input = {
-      connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      connectionRef: { source: "vault" as const, provider: "player-one" as const, id: "item-1" },
       agentId: "worker-a",
       sessionKey: "agent:worker-a:test:connection",
       workspaceRoot: "/workspace/worker-a",

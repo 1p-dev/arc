@@ -20,9 +20,7 @@ function hasConfiguredGatewayPasswordForInstall(cfg: PlayerOneConfig): boolean {
 
 function hasDurableGatewayPasswordEnvForInstall(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {
   const durableServiceEnv = collectDurableServiceEnvVars({ env, config: cfg });
-  return Boolean(
-    durableServiceEnv.PLAYER_ONE_GATEWAY_PASSWORD?.trim() || durableServiceEnv.CLAWDBOT_GATEWAY_PASSWORD?.trim(),
-  );
+  return Boolean(durableServiceEnv.PLAYER_ONE_GATEWAY_PASSWORD?.trim());
 }
 
 export function shouldRequireGatewayTokenForInstall(cfg: PlayerOneConfig, env: NodeJS.ProcessEnv): boolean {

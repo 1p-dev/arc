@@ -116,7 +116,7 @@ site_admin({
     providers: {
       elevenlabs: {
         voiceId: "EXAVITQu4vr4xnSDxMaL",
-        apiKey: { source: "vault", provider: "easy", id: "vault-item-id" }
+        apiKey: { source: "vault", provider: "player-one", id: "vault-item-id" }
       }
     }
   }

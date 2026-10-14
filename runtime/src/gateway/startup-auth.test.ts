@@ -350,7 +350,7 @@ describe("ensureGatewayStartupAuth", () => {
           gateway: {
             auth: {
               mode: "token",
-              token: { source: "vault", provider: "easy", id: "missing-gateway-vault-item" },
+              token: { source: "vault", provider: "player-one", id: "missing-gateway-vault-item" },
             },
           },
         },

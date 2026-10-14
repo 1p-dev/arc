@@ -75,7 +75,7 @@ describe("collectPublishablePluginPackageErrors", () => {
         packageJson: {
           name: "@1p-dev/zalo",
           version: "2026.3.15",
-          openclaw: {
+          "player-one": {
             extensions: ["./index.ts"],
             release: {
               publishToNpm: true,
@@ -95,7 +95,7 @@ describe("collectPublishablePluginPackageErrors", () => {
           name: "broken",
           version: "latest",
           private: true,
-          openclaw: {
+          "player-one": {
             extensions: [""],
             release: {
               publishToNpm: true,

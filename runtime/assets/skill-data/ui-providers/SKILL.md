@@ -80,7 +80,7 @@ An Anthropic subscription with **extra usage** switched on (paid credits once a 
 
 ## Where the credentials actually live
 
-API-key material lives in the encrypted Easy vault. An auth profile contains account metadata, failover order and a native `{source:"vault",provider:"easy",id}` reference; `openclaw.json` holds only the connection (base URL, API type and enabled state). A raw key in config, ENV or an auth-profile value is a legacy migration candidate. On this page a key from an environment variable shows as a card tagged **Legacy env key** with **Migrate**, which moves it into the vault with no restart once the data terms box is ticked.
+API-key material lives in the encrypted Player One vault. An auth profile contains account metadata, failover order and a native `{source:"vault",provider:"player-one",id}` reference; `1p.json` holds only the connection (base URL, API type and enabled state). A raw key in config, ENV or an auth-profile value is a legacy migration candidate. On this page a key from an environment variable shows as a card tagged **Legacy env key** with **Migrate**, which moves it into the vault with no restart once the data terms box is ticked.
 
 Profiles are keyed `provider:label`, for example `anthropic:default`, `anthropic:work` and `zai:default`. The label adds another account without mixing credentials. How a profile binds authentication depends on the type:
 

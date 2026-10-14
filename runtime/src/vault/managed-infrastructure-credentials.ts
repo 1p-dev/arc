@@ -190,7 +190,7 @@ function profileReferencesItem(credential: AuthProfileCredential, itemIds: Set<s
   return (
     credential.type === "api_key" &&
     credential.keyRef?.source === "vault" &&
-    credential.keyRef.provider === "easy" &&
+    credential.keyRef.provider === "player-one" &&
     itemIds.has(credential.keyRef.id)
   );
 }
@@ -222,7 +222,7 @@ function managedProfileCredential(existing: AuthProfileCredential | undefined, i
   return {
     type: "api_key",
     provider: PLAYER_ONE_VOICE_PROVIDER_ID,
-    keyRef: { source: "vault", provider: "easy", id: itemId },
+    keyRef: { source: "vault", provider: "player-one", id: itemId },
     ...(existing && "email" in existing && existing.email ? { email: existing.email } : {}),
     metadata: {
       ...existing?.metadata,

@@ -508,11 +508,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                   anyOf: [
                     {
                       type: "string",
-                      const: "openclaw",
-                    },
-                    {
-                      type: "string",
-                      const: "clawd",
+                      const: "player-one",
                     },
                     {
                       type: "string",
@@ -1056,7 +1052,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                             provider: {
                               type: "string",
-                              const: "easy",
+                              const: "player-one",
                             },
                             id: {
                               type: "string",
@@ -1183,7 +1179,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               provider: {
                                 type: "string",
-                                const: "easy",
+                                const: "player-one",
                               },
                               id: {
                                 type: "string",
@@ -2188,7 +2184,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -3464,7 +3460,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -3550,7 +3546,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -3636,7 +3632,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -3971,7 +3967,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     provider: {
                                       type: "string",
-                                      const: "easy",
+                                      const: "player-one",
                                     },
                                     id: {
                                       type: "string",
@@ -4813,7 +4809,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     provider: {
                                       type: "string",
-                                      const: "easy",
+                                      const: "player-one",
                                     },
                                     id: {
                                       type: "string",
@@ -4899,7 +4895,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     provider: {
                                       type: "string",
-                                      const: "easy",
+                                      const: "player-one",
                                     },
                                     id: {
                                       type: "string",
@@ -4985,7 +4981,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                     },
                                     provider: {
                                       type: "string",
-                                      const: "easy",
+                                      const: "player-one",
                                     },
                                     id: {
                                       type: "string",
@@ -5693,7 +5689,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               provider: {
                                 type: "string",
-                                const: "easy",
+                                const: "player-one",
                               },
                               id: {
                                 type: "string",
@@ -5782,7 +5778,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -5883,7 +5879,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -5981,7 +5977,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -6079,7 +6075,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -6180,7 +6176,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -6283,7 +6279,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -6423,7 +6419,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                                   },
                                   provider: {
                                     type: "string",
-                                    const: "easy",
+                                    const: "player-one",
                                   },
                                   id: {
                                     type: "string",
@@ -9064,7 +9060,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               provider: {
                                 type: "string",
-                                const: "easy",
+                                const: "player-one",
                               },
                               id: {
                                 type: "string",
@@ -9206,7 +9202,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               provider: {
                                 type: "string",
-                                const: "easy",
+                                const: "player-one",
                               },
                               id: {
                                 type: "string",
@@ -10101,7 +10097,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       },
                       provider: {
                         type: "string",
-                        const: "easy",
+                        const: "player-one",
                       },
                       id: {
                         type: "string",
@@ -10468,7 +10464,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       },
                       provider: {
                         type: "string",
-                        const: "easy",
+                        const: "player-one",
                       },
                       id: {
                         type: "string",
@@ -11135,7 +11131,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                             provider: {
                               type: "string",
-                              const: "easy",
+                              const: "player-one",
                             },
                             id: {
                               type: "string",
@@ -11243,7 +11239,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                       },
                       provider: {
                         type: "string",
-                        const: "easy",
+                        const: "player-one",
                       },
                       id: {
                         type: "string",
@@ -11440,7 +11436,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           provider: {
                             type: "string",
-                            const: "easy",
+                            const: "player-one",
                           },
                           id: {
                             type: "string",
@@ -11526,7 +11522,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           provider: {
                             type: "string",
-                            const: "easy",
+                            const: "player-one",
                           },
                           id: {
                             type: "string",
@@ -11744,7 +11740,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           provider: {
                             type: "string",
-                            const: "easy",
+                            const: "player-one",
                           },
                           id: {
                             type: "string",
@@ -11830,7 +11826,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                           },
                           provider: {
                             type: "string",
-                            const: "easy",
+                            const: "player-one",
                           },
                           id: {
                             type: "string",
@@ -12671,7 +12667,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                             },
                             provider: {
                               type: "string",
-                              const: "easy",
+                              const: "player-one",
                             },
                             id: {
                               type: "string",
@@ -12762,7 +12758,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
                               },
                               provider: {
                                 type: "string",
-                                const: "easy",
+                                const: "player-one",
                               },
                               id: {
                                 type: "string",
@@ -13819,7 +13815,7 @@ export const GENERATED_BASE_CONFIG_SCHEMA = {
     },
     "browser.profiles.*.driver": {
       label: "Browser Profile Driver",
-      help: 'Per-profile browser driver mode. Use "openclaw" (or legacy "clawd") for CDP-based profiles, or use "existing-session" for host-local Chrome DevTools MCP attachment.',
+      help: 'Per-profile browser driver mode. Use "player-one" for CDP-based profiles, or use "existing-session" for host-local Chrome DevTools MCP attachment.',
       tags: ["storage"],
     },
     "browser.profiles.*.attachOnly": {

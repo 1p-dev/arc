@@ -2,7 +2,7 @@
 
 One repository holds the whole platform: the runtime, the web UI, five small deployable services, the shared Flowdown library, the test harness and the repository tooling. This page says what each directory is for and where to start reading in it.
 
-Paths are quoted exactly as they appear in the tree. The runtime lives in `runtime/`, and the package it publishes is `easy`.
+Paths are quoted exactly as they appear in the tree. The runtime lives in `runtime/`, and the package it publishes is `player-one`.
 
 ## Top-level directories
 
@@ -30,7 +30,7 @@ Both images build from the repository root, so the root `.dockerignore` governs 
 
 The runtime image copies in:
 
-- the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and the `easy.mjs` launcher (plus the `openclaw.mjs` shim beside it, so paths written down elsewhere keep resolving)
+- the compiled runtime from `runtime/` as `/app/dist`, with its `node_modules`, `package.json` and the `1p.mjs` launcher
 - `runtime/assets/` as `/app/assets`
 - `plugin/` as `/app/team-orchestration`
 - `flowdown/runtime/` as `/app/flowdown/runtime`

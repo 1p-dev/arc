@@ -9,7 +9,7 @@ import {
 } from "./references.js";
 import type { VaultStoredItem } from "./types.js";
 
-const DYNAMIC_TOOL_SLOT_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
+const DYNAMIC_TOOL_SLOT_ALIAS_PREFIX = "player-one:dynamic-tool-secret:";
 
 type FoldSourceReferenceRecord = {
   id: string;

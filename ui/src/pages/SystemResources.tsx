@@ -44,7 +44,6 @@ import {
   diskCategoryName,
   diskMountBreakdowns,
   diskMountName,
-  displayProcessName,
   isStale,
   pressureTone,
   type BrowserResourceStatus,
@@ -1882,7 +1881,7 @@ export default function SystemResources() {
                     {snapshot.topProcesses.map((proc) => (
                       <tr key={proc.pid} className="border-t border-border">
                         <td className="max-w-[320px] py-2 text-sm text-foreground">
-                          <div className="truncate">{displayProcessName(proc.name)}</div>
+                          <div className="truncate">{proc.name}</div>
                           {proc.owner ? (
                             <div className="text-[11px] text-muted-foreground">Managed command</div>
                           ) : null}

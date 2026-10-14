@@ -1,5 +1,4 @@
-// Legacy compat surface for plugins that still import player-one/extension-api (or its pre-rename
-// spelling player-one/extension-api, accepted for one release).
+// Legacy compat surface for plugins that still import player-one/extension-api.
 // Keep this file intentionally narrow and forward-only.
 
 const shouldWarnExtensionApiImport =
@@ -9,11 +8,11 @@ const shouldWarnExtensionApiImport =
 
 if (shouldWarnExtensionApiImport) {
   process.emitWarning(
-    "player-one/extension-api is deprecated. Migrate to api.runtime.agent.* or focused player-one/plugin-sdk/<subpath> imports. See https://docs.openclaw.ai/plugins/sdk-migration",
+    "player-one/extension-api is deprecated. Migrate to api.runtime.agent.* or focused player-one/plugin-sdk/<subpath> imports.",
     {
       code: "PLAYER_ONE_EXTENSION_API_DEPRECATED",
       detail:
-        "This compatibility bridge is temporary. Bundled plugins should use the injected plugin runtime instead of importing host-side agent helpers directly. Migration guide: https://docs.openclaw.ai/plugins/sdk-migration",
+        "This compatibility bridge is temporary. Bundled plugins should use the injected plugin runtime instead of importing host-side agent helpers directly.",
     },
   );
 }

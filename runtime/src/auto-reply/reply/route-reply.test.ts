@@ -255,7 +255,7 @@ describe("routeReply", () => {
   it("applies responsePrefix when routing", async () => {
     mocks.sendMessageSlack.mockClear();
     const cfg = {
-      messages: { responsePrefix: "[openclaw]" },
+      messages: { responsePrefix: "[player-one]" },
     } as unknown as PlayerOneConfig;
     await routeReply({
       payload: { text: "hi" },
@@ -263,7 +263,7 @@ describe("routeReply", () => {
       to: "channel:C123",
       cfg,
     });
-    expect(mocks.sendMessageSlack).toHaveBeenCalledWith("channel:C123", "[openclaw] hi", expect.any(Object));
+    expect(mocks.sendMessageSlack).toHaveBeenCalledWith("channel:C123", "[player-one] hi", expect.any(Object));
   });
 
   it("routes directive-only Slack replies when interactive replies are enabled", async () => {

@@ -17,7 +17,7 @@ describe("SUPERVISOR_HINT_ENV_VARS", () => {
 
 describe("detectRespawnSupervisor", () => {
   it("detects launchd and systemd only from non-blank platform-specific hints", () => {
-    expect(detectRespawnSupervisor({ LAUNCH_JOB_LABEL: " ai.openclaw.gateway " }, "darwin")).toBe("launchd");
+    expect(detectRespawnSupervisor({ LAUNCH_JOB_LABEL: " ai.player-one.gateway " }, "darwin")).toBe("launchd");
     expect(detectRespawnSupervisor({ LAUNCH_JOB_LABEL: "   " }, "darwin")).toBeNull();
 
     expect(detectRespawnSupervisor({ INVOCATION_ID: "abc123" }, "linux")).toBe("systemd");
@@ -29,7 +29,7 @@ describe("detectRespawnSupervisor", () => {
     expect(
       detectRespawnSupervisor(
         {
-          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_MARKER: "player-one",
           PLAYER_ONE_SERVICE_KIND: "gateway",
         },
         "win32",
@@ -38,7 +38,7 @@ describe("detectRespawnSupervisor", () => {
     expect(
       detectRespawnSupervisor(
         {
-          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_MARKER: "player-one",
           PLAYER_ONE_SERVICE_KIND: "worker",
         },
         "win32",
@@ -50,12 +50,12 @@ describe("detectRespawnSupervisor", () => {
     expect(
       detectRespawnSupervisor(
         {
-          PLAYER_ONE_SERVICE_MARKER: "openclaw",
+          PLAYER_ONE_SERVICE_MARKER: "player-one",
           PLAYER_ONE_SERVICE_KIND: "gateway",
         },
         "linux",
       ),
     ).toBeNull();
-    expect(detectRespawnSupervisor({ LAUNCH_JOB_LABEL: "ai.openclaw.gateway" }, "freebsd")).toBeNull();
+    expect(detectRespawnSupervisor({ LAUNCH_JOB_LABEL: "ai.player-one.gateway" }, "freebsd")).toBeNull();
   });
 });

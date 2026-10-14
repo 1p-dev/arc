@@ -66,7 +66,7 @@ export interface FlowVaultBindingDefinition {
   purpose?: string;
   connectionRef?: {
     source: "connection";
-    provider: "easy";
+    provider: "player-one";
     adapter: string;
     id: string;
   };
@@ -473,8 +473,8 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
       if (connection.source !== "connection") {
         faults.push(`connectionRef.source must be "connection"`);
       }
-      if (connection.provider !== "easy") {
-        faults.push(`connectionRef.provider must be "easy"`);
+      if (connection.provider !== "player-one") {
+        faults.push(`connectionRef.provider must be "player-one"`);
       }
       if (!/^[a-z0-9][a-z0-9-]{0,63}$/u.test(connectionAdapter)) {
         faults.push(
@@ -522,7 +522,7 @@ export function parseFlowVaultBindingDefinitions(value: unknown): FlowVaultBindi
         name,
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: connectionAdapter,
           id: connectionId,
         },

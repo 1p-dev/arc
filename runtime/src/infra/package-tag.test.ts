@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { normalizePackageTagInput } from "./package-tag.js";
 
 describe("normalizePackageTagInput", () => {
-  const packageNames = ["openclaw", "@1p-dev/plugin"] as const;
+  const packageNames = ["player-one", "@1p-dev/plugin"] as const;
 
   it("returns null for blank inputs", () => {
     expect(normalizePackageTagInput(undefined, packageNames)).toBeNull();
@@ -16,13 +16,13 @@ describe("normalizePackageTagInput", () => {
   });
 
   it("treats exact known package names as an empty tag", () => {
-    expect(normalizePackageTagInput("openclaw", packageNames)).toBeNull();
+    expect(normalizePackageTagInput("player-one", packageNames)).toBeNull();
     expect(normalizePackageTagInput(" @1p-dev/plugin ", packageNames)).toBeNull();
   });
 
   it("returns trimmed raw values when no package prefix matches", () => {
     expect(normalizePackageTagInput(" latest ", packageNames)).toBe("latest");
     expect(normalizePackageTagInput("@other/plugin@beta", packageNames)).toBe("@other/plugin@beta");
-    expect(normalizePackageTagInput("openclawer@beta", packageNames)).toBe("openclawer@beta");
+    expect(normalizePackageTagInput("player-oner@beta", packageNames)).toBe("player-oner@beta");
   });
 });

@@ -50,12 +50,7 @@ const SPELLINGS: Array<{ name: string; emoji: string; lines: string[] }> = [
   {
     name: "spelling-nested-yaml",
     emoji: "🔨",
-    lines: ["metadata:", "  easy:", '    emoji: "🔨"', "    always: false"],
-  },
-  {
-    name: "spelling-legacy-nested",
-    emoji: "🕰️",
-    lines: ["metadata:", "  openclaw:", '    emoji: "🕰️"', "    always: false"],
+    lines: ["metadata:", "  player-one:", '    emoji: "🔨"', "    always: false"],
   },
   {
     name: "spelling-flow-multiline",
@@ -76,7 +71,7 @@ const SPELLINGS: Array<{ name: string; emoji: string; lines: string[] }> = [
     // way; the old reader put the backslashes in the index verbatim.
     name: "spelling-yaml-escape",
     emoji: "🔀",
-    lines: ["metadata:", "  easy:", '    emoji: "\\U0001F500"'],
+    lines: ["metadata:", "  player-one:", '    emoji: "\\U0001F500"'],
   },
 ];
 
@@ -121,7 +116,7 @@ function shipEverySpelling(root: string): void {
     skillFile(PRECEDENCE.name, [
       `emoji: "${PRECEDENCE.top}"`,
       "metadata:",
-      "  easy:",
+      "  player-one:",
       `    emoji: "${PRECEDENCE.metadata}"`,
     ]),
   );

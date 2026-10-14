@@ -132,12 +132,10 @@ COPY --from=runtime-assets --chown=node:node /app/node_modules ./node_modules
 COPY --from=runtime-assets --chown=node:node /app/dist ./dist
 COPY --from=runtime-assets --chown=node:node /app/package.json .
 COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
-COPY --from=runtime-assets --chown=node:node /app/1p.mjs .
 COPY --from=runtime-assets --chown=node:node /app/assets ./assets
 RUN ln -s /app/dist/extensions /app/extensions \
-    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
-    && ln -sf /app/1p.mjs /usr/local/bin/player-one \
-    && chmod 755 /app/1p.mjs /app/1p.mjs
+    && ln -sf /app/1p.mjs /usr/local/bin/1p \
+    && chmod 755 /app/1p.mjs
 
 ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/dist/extensions
 

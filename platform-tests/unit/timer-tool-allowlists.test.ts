@@ -34,7 +34,7 @@ describe("timer tool policy", () => {
     }
     expect(getEffectiveToolsConfig(EMPTY_CONFIG, "main").forceLoaded).toContain("timer");
     expect(getEffectiveToolsConfig(EMPTY_CONFIG, "support-1", true).forceLoaded).toContain("timer");
-    expect(getTool("timer")?.source).toBe("openclaw");
+    expect(getTool("timer")?.source).toBe("player-one");
   });
 
   it("keeps timer out of Engram and passthrough", () => {

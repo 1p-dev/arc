@@ -85,9 +85,11 @@ export async function importProviderEnvironmentMigration(
 }
 
 export async function scanPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
-  return await entryPoints("scan openclaw config").scanPlayerOneConfig(runtime);
+  return await entryPoints("scan Player One config").scanPlayerOneConfig(runtime);
 }
 
-export async function importPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
-  return await entryPoints("import openclaw config").importPlayerOneConfig(runtime);
+export async function importPlayerOneConfigMigration(
+  runtime: ConfigMigrationRuntime,
+): Promise<VaultMigrationImportResult> {
+  return await entryPoints("import Player One config").importPlayerOneConfig(runtime);
 }

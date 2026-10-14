@@ -129,14 +129,14 @@ describe("vault items through a full backup", () => {
 
     // A restored `vault:{id}` reference resolves, through the carried grant.
     const resolve = createVaultSecretRefResolver(integration("provider:openai"));
-    await expect(resolve({ source: "vault", provider: "easy", id: seeded.openai.id })).resolves.toBe(
+    await expect(resolve({ source: "vault", provider: "player-one", id: seeded.openai.id })).resolves.toBe(
       "openai-material-canary-1",
     );
     // And only through a carried grant.
     await expect(
       createVaultSecretRefResolver(integration("provider:other"))({
         source: "vault",
-        provider: "easy",
+        provider: "player-one",
         id: seeded.openai.id,
       }),
     ).rejects.toThrow();

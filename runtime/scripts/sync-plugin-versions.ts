@@ -28,10 +28,10 @@ function ensureChangelogEntry(changelogPath: string, version: string): boolean {
 
 function stripWorkspacePlayerOneDevDependency(pkg: PackageJson): boolean {
   const devDeps = pkg.devDependencies;
-  if (!devDeps || devDeps.openclaw !== "workspace:*") {
+  if (!devDeps || devDeps["player-one"] !== "workspace:*") {
     return false;
   }
-  delete devDeps.openclaw;
+  delete devDeps["player-one"];
   if (Object.keys(devDeps).length === 0) {
     delete pkg.devDependencies;
   }

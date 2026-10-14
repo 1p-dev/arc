@@ -757,5 +757,3 @@ vi.mock("/src/plugins/runtime/runtime-whatsapp-boundary.js", () => ({
 
 process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
 process.env.PLAYER_ONE_SKIP_CRON = "1";
-process.env.PLAYER_ONE_SKIP_CHANNELS = "1";
-process.env.PLAYER_ONE_SKIP_CRON = "1";

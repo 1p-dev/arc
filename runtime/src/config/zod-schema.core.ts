@@ -72,7 +72,7 @@ const ExecSecretRefSchema = z
 const VaultSecretRefSchema = z
   .object({
     source: z.literal("vault"),
-    provider: z.literal("easy"),
+    provider: z.literal("player-one"),
     id: z.string().trim().min(1).max(128),
   })
   .strict();

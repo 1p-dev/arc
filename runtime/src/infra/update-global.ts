@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { pathExists } from "../utils.js";
 import { applyPathPrepend } from "./path-prepend.js";
 
@@ -11,10 +12,9 @@ export type CommandRunner = (
   options: { timeoutMs: number; cwd?: string; env?: NodeJS.ProcessEnv },
 ) => Promise<{ stdout: string; stderr: string; code: number | null }>;
 
-const PRIMARY_PACKAGE_NAME = "openclaw";
-const ALL_PACKAGE_NAMES = [PRIMARY_PACKAGE_NAME] as const;
+const ALL_PACKAGE_NAMES = [PLAYER_ONE_PACKAGE_NAME] as const;
 const GLOBAL_RENAME_PREFIX = ".";
-export const PLAYER_ONE_MAIN_PACKAGE_SPEC = "github:player-one/player-one#main";
+export const PLAYER_ONE_MAIN_PACKAGE_SPEC = "github:1p-dev/1p#main";
 const NPM_GLOBAL_INSTALL_QUIET_FLAGS = ["--no-fund", "--no-audit", "--loglevel=error"] as const;
 const NPM_GLOBAL_INSTALL_OMIT_OPTIONAL_FLAGS = ["--omit=optional", ...NPM_GLOBAL_INSTALL_QUIET_FLAGS] as const;
 
@@ -154,7 +154,7 @@ export async function resolveGlobalPackageRoot(
   if (!root) {
     return null;
   }
-  return path.join(root, PRIMARY_PACKAGE_NAME);
+  return path.join(root, PLAYER_ONE_PACKAGE_NAME);
 }
 
 export async function detectGlobalInstallManagerForRoot(

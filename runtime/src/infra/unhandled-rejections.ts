@@ -200,7 +200,7 @@ export function isUnhandledRejectionHandled(reason: unknown): boolean {
       }
     } catch (err) {
       console.error(
-        "[openclaw] Unhandled rejection handler failed:",
+        "[player-one] Unhandled rejection handler failed:",
         err instanceof Error ? (err.stack ?? err.message) : err,
       );
     }
@@ -213,7 +213,7 @@ export function installUnhandledRejectionHandler(): void {
     // Runtime-corruption signals remain process-fatal even when a plugin created
     // them. An account boundary must never hide an exhausted or broken runtime.
     if (isFatalError(reason)) {
-      console.error("[openclaw] FATAL unhandled rejection:", formatUncaughtError(reason));
+      console.error("[player-one] FATAL unhandled rejection:", formatUncaughtError(reason));
       process.exit(1);
       return;
     }
@@ -225,7 +225,7 @@ export function installUnhandledRejectionHandler(): void {
     // AbortError is typically an intentional cancellation (e.g., during shutdown)
     // Log it but don't crash - these are expected during graceful shutdown
     if (isAbortError(reason)) {
-      console.warn("[openclaw] Suppressed AbortError:", formatUncaughtError(reason));
+      console.warn("[player-one] Suppressed AbortError:", formatUncaughtError(reason));
       return;
     }
 
@@ -234,17 +234,17 @@ export function installUnhandledRejectionHandler(): void {
     }
 
     if (isConfigError(reason)) {
-      console.error("[openclaw] CONFIGURATION ERROR - requires fix:", formatUncaughtError(reason));
+      console.error("[player-one] CONFIGURATION ERROR - requires fix:", formatUncaughtError(reason));
       process.exit(1);
       return;
     }
 
     if (isTransientNetworkError(reason)) {
-      console.warn("[openclaw] Non-fatal unhandled rejection (continuing):", formatUncaughtError(reason));
+      console.warn("[player-one] Non-fatal unhandled rejection (continuing):", formatUncaughtError(reason));
       return;
     }
 
-    console.error("[openclaw] Unhandled promise rejection:", formatUncaughtError(reason));
+    console.error("[player-one] Unhandled promise rejection:", formatUncaughtError(reason));
     process.exit(1);
   });
 }
@@ -263,7 +263,7 @@ export function installUncaughtExceptionHandler(): void {
     // Runtime-corruption signals remain process-fatal even when a plugin created
     // them. An account boundary must never hide an exhausted or broken runtime.
     if (isFatalError(error)) {
-      console.error("[openclaw] FATAL uncaught exception:", formatUncaughtError(error));
+      console.error("[player-one] FATAL uncaught exception:", formatUncaughtError(error));
       process.exit(1);
       return;
     }
@@ -273,7 +273,7 @@ export function installUncaughtExceptionHandler(): void {
     }
 
     if (isAbortError(error)) {
-      console.warn("[openclaw] Suppressed AbortError (uncaught):", formatUncaughtError(error));
+      console.warn("[player-one] Suppressed AbortError (uncaught):", formatUncaughtError(error));
       return;
     }
 
@@ -282,17 +282,17 @@ export function installUncaughtExceptionHandler(): void {
     }
 
     if (isConfigError(error)) {
-      console.error("[openclaw] CONFIGURATION ERROR - requires fix:", formatUncaughtError(error));
+      console.error("[player-one] CONFIGURATION ERROR - requires fix:", formatUncaughtError(error));
       process.exit(1);
       return;
     }
 
     if (isTransientNetworkError(error)) {
-      console.warn("[openclaw] Non-fatal uncaught exception (continuing):", formatUncaughtError(error));
+      console.warn("[player-one] Non-fatal uncaught exception (continuing):", formatUncaughtError(error));
       return;
     }
 
-    console.error("[openclaw] Uncaught exception:", formatUncaughtError(error));
+    console.error("[player-one] Uncaught exception:", formatUncaughtError(error));
     process.exit(1);
   });
 }

@@ -205,7 +205,7 @@ export async function appendAssistantMessageToSessionTranscript(params: {
     role: "assistant" as const,
     content: [{ type: "text", text: mirrorText }],
     api: "openai-responses",
-    provider: "openclaw",
+    provider: "player-one",
     model: "delivery-mirror",
     usage: {
       input: 0,

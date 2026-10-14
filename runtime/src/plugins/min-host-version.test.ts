@@ -29,9 +29,9 @@ describe("min-host-version", () => {
     expect(validateMinHostVersion(">=2026.3.22 garbage")).toBe(MIN_HOST_VERSION_FORMAT);
   });
 
-  // Player One fork: host-version gating is disabled. The runtime version is the
-  // platform release tag (e.g. 0.2.91) or a dev/date stamp, which upstream
-  // calendar-version floors would always reject; bundled plugins ship in-tree
+  // Host-version gating is disabled. The runtime version is the platform
+  // release tag (e.g. 0.2.91) or a dev/date stamp, which calendar-version
+  // floors would always reject; bundled plugins ship in-tree
   // with the runtime, so compatibility is by construction. checkMinHostVersion
   // therefore always passes, whatever the inputs.
   it("never gates: invalid floors pass", () => {

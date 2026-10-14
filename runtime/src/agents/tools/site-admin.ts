@@ -15,7 +15,6 @@ import * as path from "path";
 // PLAYER_ONE_CONFIG_PATH and PLAYER_ONE_STATE_DIR (k8s tenants put the real file at
 // `<state-dir>/1p.json`, NOT `~/.1p/1p.json`). Use the getter
 // at every read/write site, never cache the value.
-import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../canon/env-names.js";
 import {
   CHANNEL_EXEC_APPROVALS_LABEL,
   changedChannelExecApprovalsPaths,
@@ -86,16 +85,9 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
     // Write candidate config to a temp file
     await fs.writeFile(tmpPath, JSON.stringify(config, null, 2) + "\n", "utf-8");
 
-    // Point the config reader at our temp file. Both spellings are pinned:
-    // the PLAYER_ONE name so the canon's own read stays silent (a legacy-only pin
-    // fired a false [deprecated-env] notice and consumed the dedup slot,
-    // R1/D1 2026-09-02) and wins over any host-set env, the legacy name so a
-    // not-yet-converted direct reader in the window sees the same path it
-    // always did. Both are restored.
-    const origPlayerOneEnv = process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
-    const origLegacyEnv = process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
-    process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = tmpPath;
-    process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = tmpPath;
+    // Point the config reader at our temp file, and restore it after.
+    const origConfigPath = process.env.PLAYER_ONE_CONFIG_PATH;
+    process.env.PLAYER_ONE_CONFIG_PATH = tmpPath;
     try {
       const { snapshot } = await readConfigFileSnapshotForWrite();
       if (snapshot.valid) {
@@ -105,16 +97,10 @@ async function validateConfig(config: Record<string, any>): Promise<string[] | n
         i.path ? `${i.path}: ${i.message}` : i.message,
       );
     } finally {
-      // Restore original env
-      if (origPlayerOneEnv === undefined) {
-        delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
+      if (origConfigPath === undefined) {
+        delete process.env.PLAYER_ONE_CONFIG_PATH;
       } else {
-        process.env[PLAYER_ONE_CONFIG_PATH_ENV.easy] = origPlayerOneEnv;
-      }
-      if (origLegacyEnv === undefined) {
-        delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
-      } else {
-        process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = origLegacyEnv;
+        process.env.PLAYER_ONE_CONFIG_PATH = origConfigPath;
       }
     }
   } catch (err) {
@@ -258,7 +244,7 @@ async function backupConfigRaw(current: string | null): Promise<string | null> {
   // Keep the ring bounded; ISO names sort chronologically.
   try {
     const entries = (await fs.readdir(backupDir()))
-      .filter((f) => f.startsWith("openclaw.") && f.endsWith(".bak.json"))
+      .filter((f) => f.startsWith("player-one.") && f.endsWith(".bak.json"))
       .toSorted();
     for (let i = 0; i < entries.length - 30; i++) {
       await fs.unlink(path.join(backupDir(), entries[i])).catch(() => {});
@@ -447,9 +433,8 @@ async function writeConfig(
     // Persist via Player One's writeConfigFile rather than a raw atomic write so
     // the change is visible to the RUNNING runtime immediately -- not just on
     // disk until a restart. writeConfigFile writes atomically to the resolved
-    // config path (the $EASY_STATE_DIR real file; the ~/.openclaw symlink is
-    // left intact, same as the old realpath dance) AND re-pins the in-process
-    // runtime config snapshot. A raw file write leaves the edit invisible to the
+    // config path (the real file under $PLAYER_ONE_STATE_DIR) AND re-pins the
+    // in-process runtime config snapshot. A raw file write leaves the edit invisible to the
     // live runtime because loadConfig() serves a pinned snapshot and the
     // config-file watcher does not fire on k8s volumes (atomic writes onto
     // /data/state deliver no fs events). `config` is the full disk-read config,

@@ -32,36 +32,12 @@ beforeAll(async () => {
   }
 });
 
-// The workspace dir hangs off the config home (`resolvePlayerOneConfigHome`), so it
-// follows the config-home ladder exactly. 03652c89d ("feat(canon): [BEHAVIOUR]
-// fresh installs are born on the Player One names") flipped the neither-exists end of
-// that ladder: a FRESH home is born on `.easy`, while an existing `.openclaw`
-// still wins and is never moved. Both ends are pinned below against real
-// directories -- the fresh case needs a home that provably has no `.1p`
-// in it, which a literal path on the test host cannot promise.
+// The workspace dir hangs off the config home (`resolvePlayerOneConfigHome`):
+// `<home>/.1p/workspace`, whether or not `.1p` exists yet.
 describe("resolveDefaultAgentWorkspaceDir", () => {
-  it("uses PLAYER_ONE_HOME for default workspace resolution, born on the Player One name", async () => {
+  it("uses PLAYER_ONE_HOME for default workspace resolution", async () => {
     const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-fresh-"));
     try {
-      const dir = resolveDefaultAgentWorkspaceDir({
-        PLAYER_ONE_HOME: home,
-        HOME: "/home/other",
-      } as NodeJS.ProcessEnv);
-
-      expect(dir).toBe(path.join(path.resolve(home), ".1p", "workspace"));
-    } finally {
-      await fs.rm(home, { recursive: true, force: true });
-    }
-  });
-
-  // The other end of the same ladder, and the reason the fresh default is safe:
-  // an existing install keeps its old name for ever. Without this case the flip
-  // left the resolver's old-wins branch unpinned here.
-  it("uses PLAYER_ONE_HOME and keeps an existing .1p for default workspace resolution", async () => {
-    const home = await fs.mkdtemp(path.join(os.tmpdir(), "player-one-workspace-existing-"));
-    try {
-      await fs.mkdir(path.join(home, ".1p"), { recursive: true });
-
       const dir = resolveDefaultAgentWorkspaceDir({
         PLAYER_ONE_HOME: home,
         HOME: "/home/other",

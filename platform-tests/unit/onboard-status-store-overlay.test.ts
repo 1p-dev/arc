@@ -147,18 +147,18 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
         type: "oauth",
         provider: "anthropic",
         expires: Date.now() + 60_000,
-        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
       },
       "openai:primary": {
         type: "api_key",
         provider: "openai",
-        keyRef: { source: "vault", provider: "easy", id: "key-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "key-item" },
         metadata: { displayName: "D2" },
       },
       "operator-provider:slot": {
         type: "token",
         provider: "operator-provider",
-        tokenRef: { source: "vault", provider: "easy", id: "token-item" },
+        tokenRef: { source: "vault", provider: "player-one", id: "token-item" },
       },
     });
 
@@ -205,7 +205,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
           type: "oauth",
           provider: "openai-codex",
           expires: Date.now() + 60_000,
-          oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+          oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
         },
       },
       order: {
@@ -231,7 +231,7 @@ describe("checkOnboardStatus -- providers-store overlay (#94)", () => {
       "groq:player-one-infrastructure": {
         type: "api_key",
         provider: "groq",
-        keyRef: { source: "vault", provider: "easy", id: "managed-groq-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "managed-groq-item" },
         metadata: { vaultManaged: "managed-infrastructure-groq-v1" },
       },
     });

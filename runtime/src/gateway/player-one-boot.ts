@@ -117,7 +117,7 @@ const bootOnce = resolveGlobalSingleton<{
  *
  * Both halves used to run later: the config's pins in a background task of the
  * boot sequence, and the routing store's chains when the router first primed
- * its catalogue, after the listener was up. On instance.example.com (0.3.255 to
+ * its catalogue, after the listener was up. On one tenant (0.3.255 to
  * 0.3.274) routes resolved in between still named claude-opus-5,
  * claude-sonnet-5 and gpt-5.6-sol/terra, which were flagged unavailable, and
  * the router failed open onto them (`route.quarantine_fail_open`) for about ten

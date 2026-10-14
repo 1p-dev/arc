@@ -827,7 +827,7 @@ function createAlertPayload(params: { nodeId: string; title: string; body: strin
       },
       sound: "default",
     },
-    openclaw: toPushMetadata({
+    "player-one": toPushMetadata({
       kind: "push.test",
       nodeId: params.nodeId,
     }),
@@ -839,7 +839,7 @@ function createBackgroundPayload(params: { nodeId: string; wakeReason?: string }
     aps: {
       "content-available": 1,
     },
-    openclaw: toPushMetadata({
+    "player-one": toPushMetadata({
       kind: "node.wake",
       reason: params.wakeReason ?? "node.invoke",
       nodeId: params.nodeId,

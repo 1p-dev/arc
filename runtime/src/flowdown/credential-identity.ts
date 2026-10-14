@@ -53,7 +53,7 @@ export const FlowdownCredentialIdentitySchema = {
       required: ["source", "provider", "adapter", "id"],
       properties: {
         source: { type: "string", enum: ["connection"] },
-        provider: { type: "string", enum: ["easy"] },
+        provider: { type: "string", enum: ["player-one"] },
         adapter: {
           type: "string",
           pattern: FLOWDOWN_CONNECTION_ID_PATTERN,

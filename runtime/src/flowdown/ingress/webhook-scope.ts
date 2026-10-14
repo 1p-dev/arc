@@ -122,7 +122,7 @@ function isVaultRef(value: unknown): boolean {
   }
   return (
     value.source === "vault" &&
-    value.provider === "easy" &&
+    value.provider === "player-one" &&
     typeof value.id === "string" &&
     Boolean(value.id.trim()) &&
     Object.keys(value).every((key) => ["source", "provider", "id"].includes(key))

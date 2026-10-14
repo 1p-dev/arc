@@ -31,7 +31,7 @@ import { checkShellCompletionStatus, ensureCompletionCacheExists } from "../src/
 import { stylePromptMessage } from "../src/terminal/prompt-style.js";
 import { theme } from "../src/terminal/theme.js";
 
-const CLI_NAME = "openclaw";
+const CLI_NAME = "1p";
 
 interface Options {
   checkOnly: boolean;
@@ -64,7 +64,7 @@ function printHelp(): void {
 ${theme.heading("Shell Completion Test Script")}
 
 This script simulates the shell completion checks that run during
-\`openclaw update\`, \`openclaw doctor\`, and \`openclaw onboard\`.
+\`1p update\`, \`1p doctor\`, and \`1p onboard\`.
 
 ${theme.heading("Usage (run from repo root):")}
   node --import tsx scripts/test-shell-completion.ts [options]

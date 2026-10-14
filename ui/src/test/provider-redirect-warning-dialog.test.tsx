@@ -196,7 +196,7 @@ describe("Kimi product guidance", () => {
         return new Response(
           JSON.stringify({
             receipt: { id: "receipt-1" },
-            item: { ref: { source: "vault", provider: "easy", id: "captured-kimi-key" } },
+            item: { ref: { source: "vault", provider: "player-one", id: "captured-kimi-key" } },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -207,7 +207,7 @@ describe("Kimi product guidance", () => {
         return new Response(
           JSON.stringify({
             ok: true,
-            deleted: { source: "vault", provider: "easy", id: "captured-kimi-key" },
+            deleted: { source: "vault", provider: "player-one", id: "captured-kimi-key" },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );
@@ -245,7 +245,7 @@ describe("Kimi product guidance", () => {
         return new Response(
           JSON.stringify({
             receipt: { id: "receipt-2" },
-            item: { ref: { source: "vault", provider: "easy", id: "ambiguous-kimi-key" } },
+            item: { ref: { source: "vault", provider: "player-one", id: "ambiguous-kimi-key" } },
           }),
           { status: 200, headers: { "content-type": "application/json" } },
         );

@@ -23,7 +23,7 @@ You're an agent running inside the runtime container. You do not have the source
 
 | Path | What's there |
 | --- | --- |
-| The State directory in your system prompt (`$EASY_STATE_DIR` when set) | Runtime state: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.openclaw`; treat it as authoritative. |
+| The State directory in your system prompt (`$PLAYER_ONE_STATE_DIR` when set) | Runtime state: config, sessions, transcripts, jobs DB, plugin state and cron state. On k8s this is commonly a different mount from `$HOME/.1p`; treat it as authoritative. |
 | `$HOME/.1p` | Intentional home-managed data such as workspaces, installed skills and the canonical auth store, plus legacy copies awaiting checked recovery. Never keep using a legacy copy after recovering a missing file into its resolved location. |
 | Workspace dirs under `$HOME/.1p/workspaces/` | Per-workspace files, attachments, `.prompt-capture.json` |
 | `localhost:18789` (runtime) | The runtime WS endpoint (your own process) |
@@ -110,7 +110,7 @@ Table `sessions` is keyed by `agent_id` plus `session_key`. Its `data_json` obje
 
 **State-dir sanity check:**
 
-If a scan says many sessions point at missing JSONLs, first confirm it opened the live `$EASY_STATE_DIR/sessions.db` and transcript root. On k8s, `$HOME/.openclaw` can be a different tree from `$EASY_STATE_DIR`; an empty or newly-created database under the wrong root produces false ‘missing JSONL’ evidence. Verify the file exists before opening it and use read-only mode for diagnostics so SQLite cannot create a zero-byte database at a guessed path.
+If a scan says many sessions point at missing JSONLs, first confirm it opened the live `$PLAYER_ONE_STATE_DIR/sessions.db` and transcript root. On k8s, `$HOME/.1p` can be a different tree from `$PLAYER_ONE_STATE_DIR`; an empty or newly-created database under the wrong root produces false ‘missing JSONL’ evidence. Verify the file exists before opening it and use read-only mode for diagnostics so SQLite cannot create a zero-byte database at a guessed path.
 
 **Auth profiles:**
 
@@ -126,7 +126,7 @@ Auth profiles hold account metadata, expiry and native vault references. Legacy 
 <stateDir>/1p.json
 ```
 
-The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `EASY_STATE_DIR=/data/state`; on bare metal it is `~/.openclaw`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the runtime logs for the rejected key.
+The actual path is in the "System paths" block of your prompt. On k8s tenants the state dir is `PLAYER_ONE_STATE_DIR=/data/state`; on bare metal it is `~/.1p`. Channels, providers, schedules and plugin entries live here. Invalid keys can leave warm-up `/health` failing after a SIGUSR1 reload. Check the runtime logs for the rejected key.
 
 **Never print `1p.json`, `auth-profiles.json` or vault files. Use structural checks and the redacted vault/provider tools. A legacy copy may still contain credentials.**
 
@@ -241,7 +241,7 @@ A scheduled task can be fired on demand — the cleanest way to confirm "does th
 
 - **Agent tool `oc_cron`** — the in-tenant agent tool that wraps the cron RPCs. Actions: `status`, `list`, `add`, `update`, `remove`, `run`, `wake`, `runs`. To fire a job: `oc_cron(action: "run", jobId: "...", runMode: "force")`. `runMode: "force"` runs even if disabled or not due (the default); `runMode: "due"` only fires if the scheduler considers it due now.
 - **Runtime RPC `cron.run`** — the underlying RPC. Params `{ jobId, mode: "force" | "due" }`. Write-scope — a bare shared-token `ws-rpc.cjs` client gets `operator.read` only and will be rejected; needs a paired Ed25519 device identity (e.g. via `player-one-test`).
-- **CLI `easy cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `openclaw` binary is on PATH inside the container.
+- **CLI `1p cron run <jobId>`** — equivalent to `mode: "force"`. Available if the `1p` binary is on PATH inside the container.
 
 Companion reads (read-scope, all available via `oc_cron` actions or the matching RPCs):
 
@@ -282,7 +282,7 @@ A rough router — pick the smallest surface that can answer the question, then 
 | "Everything is slow / no responses" | `debug.eventloop` first (group 2), then `[event-loop] blocked` lines (group 1), then `debug.profile.*` (group 2) |
 | "Token spend looks wrong" | `debug_job_trace` and `debug_session_read(tokenAnalysis: true)` (group 2); `.prompt-capture.json` for the literal prompt (group 3) |
 | "Agent silently not answering / no LLM reply" | Provider account expiry/reference, vault status and `usage` log lines. Check `migration_status` for legacy-exposed ENV/plaintext or an incomplete consumer conversion. If stored state is valid but calls still 401, the runtime auth snapshot may be stale: flush, do not restart. See `heal-models-providers`. |
-| "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `openclaw.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `easy-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
+| "Unknown model: `<provider>/<id>`" / retired model still in picker / refreshed token not taking effect / catalogue edit not showing | `1p.json` `models.providers` + `agents.defaults.model` (group 3) for stale rows/pins; the in-memory + `player-one-models` disk caches for staleness. Flush is the non-destructive fix; remove stale config rows first if the truth itself is wrong. See `heal-models-providers`. |
 | "Fold not indexing" | fold log + `/providers/embedding` (group 1 + 5) |
 | "Session spawn fails 1006 but other RPCs work" | workspace attachments size (group 3); event-loop blockage during the spawn (group 1 + 2) |
 | "Skill list is stale after a deploy" | `sessions.data_json.skillsSnapshot` in `$PLAYER_ONE_STATE_DIR/sessions.db` (group 3). See dev-skills/operations/SKILL.md ‘stale skill snapshots’. |

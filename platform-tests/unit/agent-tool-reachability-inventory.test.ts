@@ -126,7 +126,7 @@ function resolveSourceModule(fromFile: string, moduleSpecifier: string): string 
   // own source. The alternative -- an EXTERNAL_FACTORY_NAMES entry per tool --
   // would restate the names the guard exists to read, so a rename inside the
   // factory would stop being caught.
-  const seam = /^(?:easy|openclaw)\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
+  const seam = /^player-one\/plugin-sdk\/([\w-]+)$/.exec(moduleSpecifier);
   if (seam) {
     const seamFile = path.join(repoRoot, "runtime", "src", "plugin-sdk", `${seam[1]}.ts`);
     return fs.existsSync(seamFile) ? seamFile : undefined;
@@ -520,11 +520,11 @@ describe("agent tool reachability inventory", () => {
     // worthless and invisible: the runtime would protect it, the plugin would
     // keep it visible, and the model would find nothing to call. Renaming any
     // of the three without updating both layers fails here, not in a chat.
-    // teammate is gateway-native (registered with source "openclaw"), the other
+    // teammate is gateway-native (registered with source "player-one"), the other
     // two are plugin tools; both kinds are real, a name in neither is not.
     const nativeNames = new Set(
       listTools()
-        .filter((tool) => tool.source === "openclaw")
+        .filter((tool) => tool.source === "player-one")
         .map((tool) => tool.name),
     );
     for (const name of [TOOLS_LOAD_NAME, TEAMMATE_TOOL_NAME, OPERATOR_NOTIFY_TOOL_NAME]) {
@@ -539,7 +539,7 @@ describe("agent tool reachability inventory", () => {
     const deferredPolicy = deferredRolePolicyNames();
     const manualNativeNames = new Set(
       listTools()
-        .filter((tool) => tool.source === "openclaw")
+        .filter((tool) => tool.source === "player-one")
         .map((tool) => tool.name),
     );
     const nativePolicyNames = new Set(

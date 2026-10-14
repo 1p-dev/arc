@@ -67,7 +67,7 @@ describe("hasVaultCutoverForProvider", () => {
       "openai:legacy": {
         type: "api_key",
         provider: "openai",
-        keyRef: { source: "vault", provider: "easy", id: "item-1" },
+        keyRef: { source: "vault", provider: "player-one", id: "item-1" },
         metadata,
       },
     },

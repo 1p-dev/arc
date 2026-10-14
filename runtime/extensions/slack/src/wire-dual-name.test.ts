@@ -1,54 +1,38 @@
 import { describe, expect, it } from "vitest";
 import {
-  LEGACY_SLACK_REPLY_BUTTON_ACTION_ID,
-  LEGACY_SLACK_REPLY_SELECT_ACTION_ID,
   SLACK_REPLY_BUTTON_ACTION_ID,
   SLACK_REPLY_SELECT_ACTION_ID,
   buildSlackInteractiveBlocks,
   isSlackReplyActionId,
 } from "./blocks-render.js";
-import {
-  LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX,
-  SLACK_EXTERNAL_ARG_MENU_PREFIX,
-  createSlackExternalArgMenuStore,
-} from "./monitor/external-arg-menu-store.js";
+import { SLACK_EXTERNAL_ARG_MENU_PREFIX, createSlackExternalArgMenuStore } from "./monitor/external-arg-menu-store.js";
 
 /**
- * R2 lane C: Slack's interactive ids are dual-named.
+ * Slack's interactive ids are wire values Slack keeps: an `action_id` and a
+ * `block_id` are written into a message that sits in a channel indefinitely.
  *
- * These are the sharpest wire values in the extension set, because Slack keeps
- * them. An `action_id` and a `block_id` are written into a message that sits in
- * a channel indefinitely; the click that sends them back can arrive a year
- * after the message was posted, from a build that no longer exists. So the old
- * spellings are accepted forever and only the emitted ones move.
+ * The reply ids are matched by `isSlackReplyActionId` rather than by equality
+ * checks at the call site, so there is one place that knows them. The
+ * external-arg-menu block id carries a lookup TOKEN after its prefix.
  *
- * The reply ids are matched by `isSlackReplyActionId` rather than by two
- * equality checks at the call site, so there is one place that knows which
- * spellings exist. The external-arg-menu block id carries a lookup TOKEN after
- * its prefix, and the store's reader takes either prefix and the same token.
- *
- * The `player_one_reply_buttons_N` / `player_one_reply_select_N` block ids are the
- * one case with no reader to widen: the confirmation rewrite matches the
- * inbound `block_id` against the blocks of the SAME inbound message, so both
- * sides always come off one wire payload and a message posted under the old
- * prefix keeps working untouched. Pinned below so that stays true.
+ * The `player_one_reply_buttons_N` / `player_one_reply_select_N` block ids are
+ * matched by the confirmation rewrite against the blocks of the SAME inbound
+ * message, so both sides always come off one wire payload.
  */
 describe("slack reply action ids", () => {
-  it("emits the Player One spelling and accepts the Player One one", () => {
-    expect(SLACK_REPLY_BUTTON_ACTION_ID).toBe("easy:reply_button");
-    expect(SLACK_REPLY_SELECT_ACTION_ID).toBe("easy:reply_select");
-    expect(LEGACY_SLACK_REPLY_BUTTON_ACTION_ID).toBe("openclaw:reply_button");
-    expect(LEGACY_SLACK_REPLY_SELECT_ACTION_ID).toBe("openclaw:reply_select");
+  it("names the reply action ids", () => {
+    expect(SLACK_REPLY_BUTTON_ACTION_ID).toBe("player-one:reply_button");
+    expect(SLACK_REPLY_SELECT_ACTION_ID).toBe("player-one:reply_select");
   });
 
-  it("recognises a click on a message posted under either spelling", () => {
-    for (const id of ["easy:reply_button", "easy:reply_select", "openclaw:reply_button", "openclaw:reply_select"]) {
+  it("recognises a click on a reply block", () => {
+    for (const id of ["player-one:reply_button", "player-one:reply_select"]) {
       expect(isSlackReplyActionId(id), id).toBe(true);
     }
     // Controls: a plugin's own action id is not a reply id, and neither is a
     // near miss on the prefix.
     expect(isSlackReplyActionId("player_one_cmdarg")).toBe(false);
-    expect(isSlackReplyActionId("easy:reply_buttons")).toBe(false);
+    expect(isSlackReplyActionId("player-one:reply_buttons")).toBe(false);
     expect(isSlackReplyActionId("")).toBe(false);
   });
 
@@ -74,12 +58,12 @@ describe("slack reply action ids", () => {
     for (const id of ids) {
       expect(isSlackReplyActionId(id), id).toBe(true);
     }
-    expect(isSlackReplyActionId("openclaw:reply_button:2")).toBe(true);
-    expect(isSlackReplyActionId("easy:reply_button:x")).toBe(false);
+    expect(isSlackReplyActionId("player-one:reply_button:2")).toBe(true);
+    expect(isSlackReplyActionId("player-one:reply_button:x")).toBe(false);
     expect(isSlackReplyActionId("codex:1")).toBe(false);
   });
 
-  it("renders new messages under the Player One action ids and block ids", () => {
+  it("renders new messages under the reply action ids and block ids", () => {
     const blocks = buildSlackInteractiveBlocks({
       blocks: [
         { type: "buttons", buttons: [{ label: "Yes", value: "yes" }] },
@@ -90,24 +74,20 @@ describe("slack reply action ids", () => {
     const selectBlock = blocks.find((b) => b.block_id?.startsWith("player_one_reply_select_"));
     expect(buttonBlock?.block_id).toBe("player_one_reply_buttons_1");
     expect(selectBlock?.block_id).toBe("player_one_reply_select_1");
-    expect(buttonBlock?.elements?.[0]?.action_id).toBe("easy:reply_button:0");
-    expect(selectBlock?.elements?.[0]?.action_id).toBe("easy:reply_select");
-    // Control: nothing renders the old prefix any more.
-    expect(blocks.some((b) => b.block_id?.startsWith("player_one_"))).toBe(false);
+    expect(buttonBlock?.elements?.[0]?.action_id).toBe("player-one:reply_button:0");
+    expect(selectBlock?.elements?.[0]?.action_id).toBe("player-one:reply_select");
   });
 });
 
 describe("slack external arg menu block id", () => {
-  it("emits the Player One prefix and accepts the Player One one", () => {
+  it("names the prefix", () => {
     expect(SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("player_one_cmdarg_ext:");
-    expect(LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX).toBe("player_one_cmdarg_ext:");
   });
 
-  it("reads the same token back under either prefix", () => {
+  it("reads the token back from a prefixed block id", () => {
     const store = createSlackExternalArgMenuStore();
     const token = store.create({ choices: [{ label: "a", value: "a" }], userId: "U1" });
     expect(store.readToken(`${SLACK_EXTERNAL_ARG_MENU_PREFIX}${token}`)).toBe(token);
-    expect(store.readToken(`${LEGACY_SLACK_EXTERNAL_ARG_MENU_PREFIX}${token}`)).toBe(token);
     expect(store.get(token)?.userId).toBe("U1");
     // Controls: an unprefixed block id and a malformed token are still refused,
     // which is what stops the menu becoming a lookup oracle.

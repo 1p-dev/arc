@@ -8,7 +8,7 @@ import {
 import { INPUT_PROVENANCE_KIND_VALUES } from "../../../sessions/input-provenance.js";
 import { SESSION_LABEL_MAX_LENGTH } from "../../../sessions/session-label.js";
 import { TEAM_CHAT_DELIVERY_MODES, TEAM_CHAT_DIRECTIONS } from "../../../sessions/team-chat.js";
-import { ACCEPTED_GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../client-info.js";
+import { GATEWAY_CLIENT_IDS, GATEWAY_CLIENT_MODES } from "../client-info.js";
 
 export const NonEmptyString = Type.String({ minLength: 1 });
 export const CHAT_SEND_SESSION_KEY_MAX_LENGTH = 512;
@@ -144,10 +144,9 @@ export const TeamChatRunContextSchema = Type.Object(
   { additionalProperties: false },
 );
 
-// Both spellings of a dual-named id are admitted here, because the schema
-// validates what a client SENT. Canonicalising happens later, at the
-// comparison, through `normalizeGatewayClientId`.
-export const GatewayClientIdSchema = Type.Union(ACCEPTED_GATEWAY_CLIENT_IDS.map((value) => Type.Literal(value)));
+export const GatewayClientIdSchema = Type.Union(
+  Object.values(GATEWAY_CLIENT_IDS).map((value) => Type.Literal(value)),
+);
 
 export const GatewayClientModeSchema = Type.Union(
   Object.values(GATEWAY_CLIENT_MODES).map((value) => Type.Literal(value)),
@@ -194,7 +193,7 @@ const ExecSecretRefSchema = Type.Object(
 const VaultSecretRefSchema = Type.Object(
   {
     source: Type.Literal("vault"),
-    provider: Type.Literal("easy"),
+    provider: Type.Literal("player-one"),
     id: Type.String({ minLength: 1, maxLength: 128 }),
   },
   { additionalProperties: false },

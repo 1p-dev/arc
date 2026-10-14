@@ -42,7 +42,7 @@ const DYNAMIC_ARCHIVE_TEMPLATE_PRESETS = [
     packageJson: {
       name: "@evil/..",
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
     } as Record<string, unknown>,
   },
   {
@@ -51,7 +51,7 @@ const DYNAMIC_ARCHIVE_TEMPLATE_PRESETS = [
     packageJson: {
       name: "@evil/.",
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
     } as Record<string, unknown>,
   },
   {
@@ -298,7 +298,7 @@ function setupDualFormatInstallFixture(params: { bundleFormat: "codex" | "claude
     JSON.stringify({
       name: "@1p-dev/native-dual",
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
       dependencies: { "left-pad": "1.3.0" },
     }),
     "utf-8",
@@ -330,7 +330,7 @@ async function expectArchiveInstallReservedSegmentRejection(params: { packageNam
     packageJson: {
       name: params.packageName,
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
     },
     outName: params.outName,
     withDistIndex: true,
@@ -430,7 +430,7 @@ beforeAll(async () => {
     JSON.stringify({
       name: "@1p-dev/test-plugin",
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
       dependencies: { "left-pad": "1.3.0" },
     }),
     "utf-8",
@@ -444,7 +444,7 @@ beforeAll(async () => {
     JSON.stringify({
       name: "@1p-dev/cognee-player-one",
       version: "0.0.1",
-      openclaw: { extensions: ["./dist/index.js"] },
+      "player-one": { extensions: ["./dist/index.js"] },
     }),
     "utf-8",
   );
@@ -539,7 +539,7 @@ describe("installPluginFromArchive", () => {
       packageJson: {
         name: "@1p-dev/rootless",
         version: "0.0.1",
-        openclaw: { extensions: ["./dist/index.js"] },
+        "player-one": { extensions: ["./dist/index.js"] },
       },
       outName: "rootless-plugin.tgz",
       withDistIndex: true,
@@ -619,7 +619,7 @@ describe("installPluginFromArchive", () => {
       JSON.stringify({
         name: "dangerous-plugin",
         version: "1.0.0",
-        openclaw: { extensions: ["index.js"] },
+        "player-one": { extensions: ["index.js"] },
       }),
     );
     fs.writeFileSync(
@@ -642,7 +642,7 @@ describe("installPluginFromArchive", () => {
       JSON.stringify({
         name: "hidden-entry-plugin",
         version: "1.0.0",
-        openclaw: { extensions: [".hidden/index.js"] },
+        "player-one": { extensions: [".hidden/index.js"] },
       }),
     );
     fs.writeFileSync(
@@ -669,7 +669,7 @@ describe("installPluginFromArchive", () => {
       JSON.stringify({
         name: "scan-fail-plugin",
         version: "1.0.0",
-        openclaw: { extensions: ["index.js"] },
+        "player-one": { extensions: ["index.js"] },
       }),
     );
     fs.writeFileSync(path.join(pluginDir, "index.js"), "export {};");
@@ -713,7 +713,7 @@ describe("installPluginFromDir", () => {
   it("strips workspace devDependencies before npm install", async () => {
     const { pluginDir, extensionsDir } = setupInstallPluginFromDirFixture({
       devDependencies: {
-        openclaw: "workspace:*",
+        "player-one": "workspace:*",
         vitest: "^3.0.0",
       },
     });
@@ -740,14 +740,13 @@ describe("installPluginFromDir", () => {
     const manifest = JSON.parse(fs.readFileSync(path.join(res.targetDir, "package.json"), "utf-8")) as {
       devDependencies?: Record<string, string>;
     };
-    expect(manifest.devDependencies?.openclaw).toBeUndefined();
+    expect(manifest.devDependencies?.["player-one"]).toBeUndefined();
     expect(manifest.devDependencies?.vitest).toBe("^3.0.0");
   });
 
-  // NOTE: host-version gating (INCOMPATIBLE/INVALID/UNKNOWN_HOST_VERSION) was
-  // deliberately disabled in this fork -- checkMinHostVersion is a permanent
-  // no-op (src/plugins/min-host-version.ts), so the three upstream rejection
-  // tests that used to live here can never pass and were removed.
+  // NOTE: host-version gating (INCOMPATIBLE/INVALID/UNKNOWN_HOST_VERSION) is
+  // deliberately disabled -- checkMinHostVersion is a permanent no-op
+  // (src/plugins/min-host-version.ts), so there are no rejection tests here.
 
   it("uses 1p.plugin.json id as install key when it differs from package name", async () => {
     const { pluginDir, extensionsDir } = setupManifestInstallFixture({

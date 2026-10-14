@@ -22,8 +22,8 @@ Nothing else is needed to reach a first chat from source. A complete installatio
 ## 1. Clone the repository
 
 ```bash
-git clone https://github.com/agency-agent/agency-agent.git
-cd player-one
+git clone https://github.com/1p-dev/1p.git
+cd 1p
 ```
 
 `services/claw-code` is the repository's only submodule and is needed only for the coding harness CLI. Fetch it with `git submodule update --init --recursive` if you want it.
@@ -116,7 +116,7 @@ Expected result: the chat opens, and a first message gets a reply.
 
 If you want the whole stack rather than a checkout to edit, use Docker Compose: [Self-hosting](../operate/self-hosting.md) brings up the runtime with the vault broker, the web UI, Traefik, the search indexer, and Fold with Qdrant from one file in `ops/deploy/`, and adds the voice bot and the relay. That is the route for anything you intend to keep.
 
-`runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair inherited from the fork, on the default ports and with no web UI.
+`runtime/docker-compose.yml` and `runtime/docker-setup.sh` are a different thing: a runtime-and-CLI container pair on the default ports and with no web UI.
 
 ## The other components
 

@@ -55,11 +55,10 @@ const statePath = playerOneStatePath;
  *
  *  1. the extensions the runtime build ships, under the running dist
  *     directory. `resolvePlayerOneDistDir` is the same probe the boot warm-up
- *     uses -- ask the module system for the package (`easy`, then `openclaw`
- *     for an image built before the rename), fall back to the process entry
- *     point, and only then to the image's own layout. It answers `/app/dist`
- *     on a container and the install directory on bare metal, without either
- *     being written here.
+ *     uses -- ask the module system for the `player-one` package, fall back to
+ *     the process entry point, and only then to the image's own layout. It
+ *     answers `/app/dist` on a container and the install directory on bare
+ *     metal, without either being written here.
  *  2. anything installed into the RESOLVED state directory: the symlink the
  *     Docker auto-install creates, and the one `1p plugins install`
  *     creates on bare metal. `playerOneStatePath` is the canon resolver, so a split

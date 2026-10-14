@@ -1,7 +1,5 @@
 export type BundledPluginBuildEntry = {
   id: string;
-  /** The manifest spelling this extension actually carries. */
-  manifestFilename: string;
   hasPackageJson: boolean;
   packageJson: unknown;
   sourceEntries: string[];

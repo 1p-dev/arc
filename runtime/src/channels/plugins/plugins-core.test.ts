@@ -136,7 +136,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@1p-dev/demo-channel",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "demo-channel",
                 label: "Demo Channel",
@@ -166,7 +166,7 @@ describe("channel plugin catalog", () => {
       path.join(pluginDir, "package.json"),
       JSON.stringify({
         name: "@vendor/demo-channel-plugin",
-        openclaw: {
+        "player-one": {
           extensions: ["./index.js"],
           channel: {
             id: "demo-channel",
@@ -210,7 +210,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@1p-dev/env-demo-channel",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "env-demo-channel",
                 label: "Env Demo Channel",
@@ -250,7 +250,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@1p-dev/default-env-demo",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "default-env-demo",
                 label: "Default Env Demo",
@@ -281,12 +281,12 @@ describe("channel plugin catalog", () => {
     const packageRoot = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-bundled-catalog-"));
     const bundledDir = path.join(packageRoot, "dist", "extensions", "whatsapp");
     fs.mkdirSync(bundledDir, { recursive: true });
-    fs.writeFileSync(path.join(packageRoot, "package.json"), JSON.stringify({ name: "openclaw" }), "utf8");
+    fs.writeFileSync(path.join(packageRoot, "package.json"), JSON.stringify({ name: "player-one" }), "utf8");
     fs.writeFileSync(
       path.join(bundledDir, "package.json"),
       JSON.stringify({
         name: "@1p-dev/whatsapp",
-        openclaw: {
+        "player-one": {
           extensions: ["./index.js"],
           channel: {
             id: "whatsapp",
@@ -331,7 +331,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@1p-dev/whatsapp",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "whatsapp",
                 label: "WhatsApp",
@@ -373,7 +373,7 @@ describe("channel plugin catalog", () => {
       path.join(bundledDir, "package.json"),
       JSON.stringify({
         name: "@1p-dev/whatsapp",
-        openclaw: {
+        "player-one": {
           channel: {
             id: "whatsapp",
             label: "WhatsApp Bundled",
@@ -394,7 +394,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@1p-dev/whatsapp",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "whatsapp",
                 label: "WhatsApp Official",
@@ -417,7 +417,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@vendor/whatsapp-fork",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "whatsapp",
                 label: "WhatsApp Fork",
@@ -458,7 +458,7 @@ describe("channel plugin catalog", () => {
       path.join(pluginDir, "package.json"),
       JSON.stringify({
         name: "@vendor/demo-channel-plugin",
-        openclaw: {
+        "player-one": {
           extensions: ["./index.js"],
           channel: {
             id: "demo-channel",
@@ -489,7 +489,7 @@ describe("channel plugin catalog", () => {
         entries: [
           {
             name: "@vendor/demo-channel-catalog",
-            openclaw: {
+            "player-one": {
               channel: {
                 id: "demo-channel",
                 label: "Demo Channel Catalog",
@@ -512,7 +512,6 @@ describe("channel plugin catalog", () => {
       env: {
         ...process.env,
         PLAYER_ONE_STATE_DIR: stateDir,
-        CLAWDBOT_STATE_DIR: undefined,
         PLAYER_ONE_BUNDLED_PLUGINS_DIR: "/nonexistent/bundled/plugins",
       },
     }).find((item) => item.id === "demo-channel");

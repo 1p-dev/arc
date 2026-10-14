@@ -107,7 +107,7 @@ describe("run-node script", () => {
         JSON.stringify(
           {
             name: "demo",
-            openclaw: {
+            "player-one": {
               extensions: ["./src/index.ts", "./nested/entry.mts"],
             },
           },

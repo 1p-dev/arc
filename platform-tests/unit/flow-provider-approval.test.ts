@@ -192,6 +192,6 @@ describe("rejectChannelAdapterLifecycle", () => {
         { managedBy: "channel-adapter", name: "telegram" } as never,
         "start",
       ),
-    ).toThrow(/flow\.providers\.start is not supported.*openclaw\.json/su);
+    ).toThrow(/flow\.providers\.start is not supported.*1p\.json/su);
   });
 });

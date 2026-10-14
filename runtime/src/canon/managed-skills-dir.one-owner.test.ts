@@ -265,7 +265,7 @@ describe("the managed skills root has one owner", () => {
 
 describe("what the resolver answers", () => {
   const savedEnv: Record<string, string | undefined> = {};
-  const envKeys = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_HOME", "PLAYER_ONE_HOME", "HOME"];
+  const envKeys = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_HOME", "HOME"];
   const tempDirs: string[] = [];
 
   function makeTempDir(prefix: string): string {
@@ -303,7 +303,6 @@ describe("what the resolver answers", () => {
     fs.mkdirSync(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME), { recursive: true });
     process.env.HOME = home;
     delete process.env.PLAYER_ONE_HOME;
-    delete process.env.PLAYER_ONE_HOME;
     process.env.PLAYER_ONE_STATE_DIR = stateDir;
 
     const resolved = resolvePlayerOneManagedSkillsDir();
@@ -316,8 +315,6 @@ describe("what the resolver answers", () => {
     fs.mkdirSync(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME), { recursive: true });
     process.env.HOME = home;
     delete process.env.PLAYER_ONE_HOME;
-    delete process.env.PLAYER_ONE_HOME;
-    delete process.env.PLAYER_ONE_STATE_DIR;
     delete process.env.PLAYER_ONE_STATE_DIR;
 
     expect(resolvePlayerOneManagedSkillsDir()).toBe(path.join(home, ".1p", MANAGED_SKILLS_DIRNAME));
@@ -328,7 +325,6 @@ describe("what the resolver answers", () => {
     // pinned about it, and why the live fix needed a process restart.
     const first = makeTempDir("managed-skills-home-a-");
     const second = makeTempDir("managed-skills-home-b-");
-    delete process.env.PLAYER_ONE_HOME;
     delete process.env.PLAYER_ONE_HOME;
     process.env.HOME = first;
     const a = resolvePlayerOneManagedSkillsDir();
@@ -369,15 +365,15 @@ describe("the search indexer is told its roots rather than resolving them", () =
   /** A home this process looks up for itself, under any of the usual spellings. */
   const OWN_HOME_LOOKUP = /\bos\s*\.\s*homedir\b|\bhomedir\s*\(\s*\)|process\.env\.HOME\b/;
   /** The config home's directory name written out by hand. */
-  const CONFIG_HOME_SPELLING = /["'`]\.(?:easy|openclaw)["'`]/;
+  const CONFIG_HOME_SPELLING = /["'`]\.1p["'`]/;
 
   it("catches both idioms in a synthetic line", () => {
     // The positive control. Without it a clean sweep below would be equally
     // consistent with two patterns that match nothing at all.
     expect(OWN_HOME_LOOKUP.test("  const home = homeDir?.trim() || os.homedir();")).toBe(true);
-    expect(CONFIG_HOME_SPELLING.test('  const easy = path.join(home, ".1p");')).toBe(true);
-    // And the shapes that are not this fact: the variable NAMES carry the old
-    // brand, and the personal agents tree is a different directory entirely.
+    expect(CONFIG_HOME_SPELLING.test('  const configHome = path.join(home, ".1p");')).toBe(true);
+    // And the shapes that are not this fact: a variable NAME that carries the
+    // product, and the personal agents tree, a different directory entirely.
     expect(CONFIG_HOME_SPELLING.test('  requiredPath(env, "SEARCH_INDEXER_PLAYER_ONE_CONFIG_HOME")')).toBe(false);
     expect(CONFIG_HOME_SPELLING.test('  roots.add(path.join(params.homeDir, ".agents", "skills"));')).toBe(false);
   });
@@ -394,8 +390,8 @@ describe("the search indexer is told its roots rather than resolving them", () =
   });
 
   it("carries no hand-written copy of the config home's directory name", () => {
-    // This was a deliberate mirror of `resolvePreferredConfigHome` above, kept
-    // as a bare-metal fallback. Two owners of one fact, and the copy is the one
+    // This was a deliberate mirror of the canon's config home, kept as a
+    // bare-metal fallback. Two owners of one fact, and the copy is the one
     // that cannot be corrected from here.
     for (const [name, text] of [
       [configSourcePath, source],

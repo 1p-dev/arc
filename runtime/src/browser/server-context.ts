@@ -234,7 +234,7 @@ export function createBrowserRouteContext(opts: ContextOptions): BrowserRouteCon
     const runtimes: NativeBrowserRuntimeInfo[] = [];
     for (const [name, runtime] of current.profiles) {
       const running = runtime.running;
-      if (!running || runtime.profile.driver !== "openclaw" || !runtime.profile.cdpIsLoopback) {
+      if (!running || runtime.profile.driver !== "player-one" || !runtime.profile.cdpIsLoopback) {
         continue;
       }
       const lastUsedAtMs = runtime.lastUsedAtMs ?? running.startedAt;

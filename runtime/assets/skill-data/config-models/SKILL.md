@@ -44,7 +44,7 @@ The rest of this skill still matters for ONE case: a custom OpenAI-compatible pr
     "providers": {
       "<provider-id>": {       // string id, e.g. "openai", "anthropic", "my-vllm"
         "baseUrl": "https://api.openai.com/v1",      // required, non-empty
-        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" }, // legacy inline window only
+        "apiKey": { "source": "vault", "provider": "player-one", "id": "vault-item-id" }, // legacy inline window only
         "auth": "api-key",     // optional: "api-key" | "aws-sdk" | "oauth" | "token"
         "api": "openai-completions",  // optional, enum -- see below
         "headers": { "X-Tenant": "..." },  // optional, values are SecretRef-compatible
@@ -137,7 +137,7 @@ If you don't know whether a quirk applies, leave the field unset. The defaults a
 Provider credentials are not written into `models.providers.*.apiKey`. The `providers` tool or Settings -> Providers stores material in the encrypted vault and places its native reference in the auth profile. A raw `apiKey`, or even a SecretRef, in a provider block is a legacy conversion candidate. Existing installations retain that source until its consumers are inventoried, converted and tested; new installations write only the native vault reference.
 
 Non-secret custom-provider `headers` can still be set on the connection. The
-native `{source:"vault",provider:"easy",id}` SecretRef governs other config
+native `{source:"vault",provider:"player-one",id}` SecretRef governs other config
 secrets such as channel tokens and plugin keys. ENV, file and exec remain explicit
 external adapters and legacy migration inputs. See `config-secrets`.
 

@@ -57,7 +57,6 @@ export async function setupWizardCommand(opts: OnboardOptions, runtime: RuntimeE
     runtime.error(
       [
         "Non-interactive setup requires explicit risk acknowledgement.",
-        "Read: https://docs.openclaw.ai/security",
         `Re-run with: ${formatCliCommand("1p onboard --non-interactive --accept-risk ...")}`,
       ].join("\n"),
     );
@@ -79,7 +78,6 @@ export async function setupWizardCommand(opts: OnboardOptions, runtime: RuntimeE
         "Windows detected - Player One runs great on WSL2!",
         "Native Windows might be trickier.",
         "Quick setup: wsl --install (one command, one reboot)",
-        "Guide: https://docs.openclaw.ai/windows",
       ].join("\n"),
     );
   }

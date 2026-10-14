@@ -67,7 +67,7 @@ A shell command inside a scheduled run can also read **`$PLAYER_ONE_CRON_JOB_ID`
 - **`agent`** (`POST /hooks/agent` or a mapping) -- run one isolated agent turn on the posted content and deliver the result (`deliver` + `channel` + `to`). Use when the inbound payload needs reasoning before it is worth a message.
 - **`wake`** (`POST /hooks/wake` or a mapping) -- drop a system event into the main session, optionally waking it now.
 
-All are token-authed (`Authorization: Bearer` or `X-Easy-Token`, with the older `X-OpenClaw-Token` still accepted), POST-only, and reject the token in the query string. Mappings dedupe on `Idempotency-Key`, so a retried POST will not double-send. Flowdown's `/webhooks/{name}` is the *flow*-coupled inbound path -- only reach for it when a compiled flow should run; for "POST here, message me", a `notify` mapping is the answer. Outbound (we POST to someone else when a task finishes) is a scheduled task with `delivery.mode:"webhook"` -- see `cron-scheduling`; that POST is SSRF-guarded.
+All are token-authed (`Authorization: Bearer` or `X-Player-One-Token`), POST-only, and reject the token in the query string. Mappings dedupe on `Idempotency-Key`, so a retried POST will not double-send. Flowdown's `/webhooks/{name}` is the *flow*-coupled inbound path -- only reach for it when a compiled flow should run; for "POST here, message me", a `notify` mapping is the answer. Outbound (we POST to someone else when a task finishes) is a scheduled task with `delivery.mode:"webhook"` -- see `cron-scheduling`; that POST is SSRF-guarded.
 
 ## Not this
 

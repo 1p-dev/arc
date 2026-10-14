@@ -122,12 +122,11 @@ function invalidContentsPayload(message: string) {
   return {
     error: "invalid_contents",
     message,
-    docs: "https://docs.openclaw.ai/tools/web",
   };
 }
 
-function isErrorPayload(value: unknown): value is { error: string; message: string; docs: string } {
-  return Boolean(value && typeof value === "object" && "error" in value && "message" in value && "docs" in value);
+function isErrorPayload(value: unknown): value is { error: string; message: string } {
+  return Boolean(value && typeof value === "object" && "error" in value && "message" in value);
 }
 
 function resolveExaSearchCount(value: unknown, fallback: number): number {
@@ -140,7 +139,7 @@ function resolveExaSearchCount(value: unknown, fallback: number): number {
 
 function parseExaContents(
   rawContents: unknown,
-): { value?: ExaContentsArgs } | { error: string; message: string; docs: string } {
+): { value?: ExaContentsArgs } | { error: string; message: string } {
   if (rawContents === undefined) {
     return { value: undefined };
   }
@@ -160,7 +159,7 @@ function parseExaContents(
 
   const parsed: ExaContentsArgs = {};
 
-  const parseText = (value: unknown): ExaTextContentsOption | { error: string; message: string; docs: string } => {
+  const parseText = (value: unknown): ExaTextContentsOption | { error: string; message: string } => {
     if (typeof value === "boolean") {
       return value;
     }
@@ -183,7 +182,7 @@ function parseExaContents(
 
   const parseHighlights = (
     value: unknown,
-  ): ExaHighlightsContentsOption | { error: string; message: string; docs: string } => {
+  ): ExaHighlightsContentsOption | { error: string; message: string } => {
     if (typeof value === "boolean") {
       return value;
     }
@@ -223,7 +222,7 @@ function parseExaContents(
 
   const parseSummary = (
     value: unknown,
-  ): ExaSummaryContentsOption | { error: string; message: string; docs: string } => {
+  ): ExaSummaryContentsOption | { error: string; message: string } => {
     if (typeof value === "boolean") {
       return value;
     }
@@ -339,7 +338,7 @@ async function runExaSearch(params: {
           Accept: "application/json",
           "Content-Type": "application/json",
           "x-api-key": params.apiKey,
-          "x-exa-integration": "openclaw",
+          "x-exa-integration": "player-one",
         },
         body: JSON.stringify(body),
       },
@@ -417,7 +416,6 @@ function missingExaKeyPayload() {
     error: "missing_exa_api_key",
     message:
       "web_search (exa) needs an Exa API key. Set EXA_API_KEY in the Gateway environment, or configure tools.web.search.exa.apiKey.",
-    docs: "https://docs.openclaw.ai/tools/web",
   };
 }
 
@@ -446,7 +444,6 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
         return {
           error: "invalid_freshness",
           message: 'freshness must be one of "day", "week", "month", or "year".',
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
@@ -456,7 +453,6 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
         return {
           error: "conflicting_time_filters",
           message: "freshness cannot be combined with date_after or date_before. Use one time-filter mode.",
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
@@ -465,7 +461,6 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
         return {
           error: "invalid_date",
           message: "date_after must be YYYY-MM-DD format.",
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
@@ -474,7 +469,6 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
         return {
           error: "invalid_date",
           message: "date_before must be YYYY-MM-DD format.",
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
@@ -482,7 +476,6 @@ function createExaToolDefinition(searchConfig?: SearchConfigRecord): WebSearchPr
         return {
           error: "invalid_date_range",
           message: "date_after must be earlier than or equal to date_before.",
-          docs: "https://docs.openclaw.ai/tools/web",
         };
       }
 
@@ -573,7 +566,6 @@ export function createExaWebSearchProvider(): WebSearchProviderPlugin {
     envVars: ["EXA_API_KEY"],
     placeholder: "exa-...",
     signupUrl: "https://exa.ai/",
-    docsUrl: "https://docs.openclaw.ai/tools/web",
     autoDetectOrder: 65,
     credentialPath: "plugins.entries.exa.config.webSearch.apiKey",
     inactiveSecretPaths: ["plugins.entries.exa.config.webSearch.apiKey"],

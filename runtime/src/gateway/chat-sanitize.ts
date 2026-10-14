@@ -85,7 +85,7 @@ const MIME_TYPE_RE = new RegExp(
  * Is this note line exactly what the runtime wrote for a file a channel saved:
  * a media-store file name directly in the store's `inbound` folder, a MIME type
  * token, and a URL that is the same path (the only URL channels on the shared
- * pipeline ever gave it)? Compared as written, in either spelling of the root.
+ * pipeline ever gave it)? Compared as written.
  * Anything else is somebody's text, and the row is shown as stored.
  */
 function isRuntimeWrittenNoteEntry(attachment: InboundMediaNoteAttachment): boolean {

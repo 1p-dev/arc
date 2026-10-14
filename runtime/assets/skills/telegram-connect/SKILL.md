@@ -54,7 +54,7 @@ site_admin({ action: "update_config", section: "channels", updates: {
   telegram: { accounts: { "<account-id>": {
     name: "<human label>",
     enabled: true,
-    botToken: { source: "vault", provider: "easy", id: "<vault item id>" },
+    botToken: { source: "vault", provider: "player-one", id: "<vault item id>" },
     dmPolicy: "allowlist",
     allowFrom: ["<telegram user id>"],
     groupPolicy: "disabled",

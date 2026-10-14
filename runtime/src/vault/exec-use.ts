@@ -182,7 +182,7 @@ export async function prepareVaultExecConnection(
   dependencies: VaultExecUseDependencies = {},
 ): Promise<AgentExecVaultConnection> {
   const ref = input.connectionRef;
-  if (ref.source !== "vault" || ref.provider !== "easy" || !ref.id.trim()) {
+  if (ref.source !== "vault" || ref.provider !== "player-one" || !ref.id.trim()) {
     throw new Error("Google Workspace connection ref is invalid");
   }
   const context = {

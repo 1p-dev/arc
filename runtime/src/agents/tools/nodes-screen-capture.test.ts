@@ -330,7 +330,7 @@ describe("pickSidekickComputer", () => {
   });
 });
 
-describe("rider refusals", () => {
+describe("Sidekick refusals", () => {
   it("turns a mode refusal into the one instruction that helps", () => {
     expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Off" })).toBe(
       "the user's Sidekick is in Off; this needs Observe only or higher; ask the user to raise it, do not retry",

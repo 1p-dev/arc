@@ -49,7 +49,7 @@
     },
     "history": {
       "request": "GET /sessions/:sessionKey/history?after=<seq>&limit=<n> (Authorization: Bearer <history.read key>)",
-      "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __player_one locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
+      "notes": "items and messages carry the same array; the indexer reads items. Transcript item bodies are producer-owned and evolve freely, so only the fields the indexer consumes are pinned (mode \"required\"). The __playerOne locator is the durable contract: id, seq and epoch-ms ts always, turnNo once the session is turn-stamped.",
       "shape": {
         "$": {
           "mode": "exact",
@@ -73,10 +73,10 @@
           "required": {
             "role": "string",
             "content": "string|array",
-            "__player_one": "object"
+            "__playerOne": "object"
           }
         },
-        "$.items[].__player_one": {
+        "$.items[].__playerOne": {
           "mode": "required",
           "required": {
             "id": "string",
@@ -100,11 +100,11 @@
               }
             ],
             "api": "openai-responses",
-            "provider": "openclaw",
+            "provider": "player-one",
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__player_one": {
+            "__playerOne": {
               "id": "015393fd",
               "seq": 1,
               "ts": 1787144807704
@@ -121,11 +121,11 @@
               }
             ],
             "api": "openai-responses",
-            "provider": "openclaw",
+            "provider": "player-one",
             "model": "delivery-mirror",
             "stopReason": "stop",
             "timestamp": 1787144807702,
-            "__player_one": {
+            "__playerOne": {
               "id": "015393fd",
               "seq": 1,
               "ts": 1787144807704

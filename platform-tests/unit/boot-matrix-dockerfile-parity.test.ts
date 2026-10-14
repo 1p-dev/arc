@@ -32,9 +32,8 @@ describe("boot-matrix harness image parity", () => {
     expect(missing, `harness Dockerfile misses: ${missing.join(", ")}`).toEqual([]);
   });
 
-  it("copies both CLI entry files", () => {
+  it("copies the CLI entry file", () => {
     const harness = copiedFromRuntimeAssets("scripts/boot-matrix/Dockerfile");
-    expect(harness).toContain("/app/1p.mjs");
     expect(harness).toContain("/app/1p.mjs");
   });
 });

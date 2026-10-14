@@ -5,13 +5,13 @@ describe("irc monitor inbound target", () => {
   it("keeps channel target for group messages", () => {
     expect(
       resolveIrcInboundTarget({
-        target: "#openclaw",
+        target: "#player-one",
         senderNick: "alice",
       }),
     ).toEqual({
       isGroup: true,
-      target: "#openclaw",
-      rawTarget: "#openclaw",
+      target: "#player-one",
+      rawTarget: "#player-one",
     });
   });
 

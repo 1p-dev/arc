@@ -32,9 +32,9 @@ import {
 } from "../canon/a2ui-chat-catalogue.mjs";
 import commonTypes from "../canon/a2ui/common_types.json" with { type: "json" };
 import serverToClient from "../canon/a2ui/server_to_client.json" with { type: "json" };
-import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { GATEWAY_CLIENT_NAMES } from "../gateway/protocol/client-info.js";
 import { migration } from "../migrations/2026-10-07-ui-instances.js";
+import { migratePlayerOneDb } from "../player-one-db/schema.js";
 import { StaticVaultKeyProvider } from "../vault/key-provider.js";
 import { VaultService } from "../vault/service.js";
 import { VaultStore } from "../vault/store.js";
@@ -181,7 +181,14 @@ async function showStripeCard(
     finalActions: ["submit"],
     data: { answers: { account: "" } },
     components: [
-      { id: "root", component: "FormFlow", action: { event: { name: "submit" } }, children: ["account", ...secretFields.map((field) => field.id)], title: "Connect Stripe", allowSkip: false },
+      {
+        id: "root",
+        component: "FormFlow",
+        action: { event: { name: "submit" } },
+        children: ["account", ...secretFields.map((field) => field.id)],
+        title: "Connect Stripe",
+        allowSkip: false,
+      },
       { id: "account", component: "TextField", label: "Account id", value: { path: "/answers/account" } },
       ...secretFields,
     ],
@@ -323,13 +330,13 @@ describe("staging and promotion", () => {
     }
     const item = await storedStripeItem();
     expect(item).toBeTruthy();
-    const ref = { source: "vault", provider: "easy", id: item!.id };
+    const ref = { source: "vault", provider: "player-one", id: item!.id };
     // The bytes the agent reads, pinned.
     expect(result.message).toBe(
       [
         "Connect Stripe: submit",
         "answers/account: acct-placeholder",
-        `__vault/stripe_key: {"source":"vault","provider":"easy","id":"${item!.id}"}`,
+        `__vault/stripe_key: {"source":"vault","provider":"player-one","id":"${item!.id}"}`,
         "",
         `<!-- ui_response:${uiId} {"action":"submit","round":1,"revision":1,"values":{"answers/account":"acct-placeholder","__vault/stripe_key":${JSON.stringify(ref)}}} -->`,
       ].join("\n"),

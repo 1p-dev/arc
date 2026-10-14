@@ -84,12 +84,9 @@ describe("nodes camera helpers", () => {
   });
 
   /**
-   * The capture filename carries the CLI's own name (`resolveCliName`), so it
-   * followed the command rename from `openclaw` to `easy`. Nothing reads the
-   * prefix back -- the path is minted fresh per capture, handed out as a
-   * `MEDIA:` marker and deleted -- so the pins move with the product rather
-   * than the product being held to a retired spelling. The legacy half is
-   * pinned below: someone who typed `openclaw` still gets `player-one-` files.
+   * The capture filename carries the CLI's own name (`resolveCliName`). Nothing
+   * reads the prefix back -- the path is minted fresh per capture, handed out as
+   * a `MEDIA:` marker and deleted.
    */
   it("builds stable temp paths when id provided", () => {
     const p = cameraTempPath({
@@ -99,28 +96,7 @@ describe("nodes camera helpers", () => {
       tmpDir: "/tmp",
       id: "id1",
     });
-    expect(p).toBe(path.join("/tmp", "player-one-camera-snap-front-id1.jpg"));
-  });
-
-  it("keeps the legacy prefix for an invocation under the old bin name", () => {
-    const argv1 = process.argv[1];
-    process.argv[1] = "/usr/local/bin/player-one";
-    try {
-      const p = cameraTempPath({
-        kind: "snap",
-        facing: "front",
-        ext: "jpg",
-        tmpDir: "/tmp",
-        id: "id1",
-      });
-      expect(p).toBe(path.join("/tmp", "player-one-camera-snap-front-id1.jpg"));
-    } finally {
-      if (argv1 === undefined) {
-        process.argv.splice(1, 1);
-      } else {
-        process.argv[1] = argv1;
-      }
-    }
+    expect(p).toBe(path.join("/tmp", "1p-camera-snap-front-id1.jpg"));
   });
 
   it("writes camera clip payload to temp path", async () => {
@@ -136,7 +112,7 @@ describe("nodes camera helpers", () => {
         tmpDir: dir,
         id: "clip1",
       });
-      expect(out).toBe(path.join(dir, "player-one-camera-clip-front-clip1.mp4"));
+      expect(out).toBe(path.join(dir, "1p-camera-clip-front-clip1.mp4"));
       await expect(readFileUtf8AndCleanup(out)).resolves.toBe("hi");
     });
   });
@@ -157,7 +133,7 @@ describe("nodes camera helpers", () => {
         id: "clip2",
         expectedHost,
       });
-      expect(out).toBe(path.join(dir, "player-one-camera-clip-back-clip2.mp4"));
+      expect(out).toBe(path.join(dir, "1p-camera-clip-back-clip2.mp4"));
       await expect(readFileUtf8AndCleanup(out)).resolves.toBe("url-clip");
     });
   });
@@ -317,6 +293,6 @@ describe("nodes screen helpers", () => {
       tmpDir: "/tmp",
       id: "id1",
     });
-    expect(p).toBe(path.join("/tmp", "player-one-screen-record-id1.mp4"));
+    expect(p).toBe(path.join("/tmp", "1p-screen-record-id1.mp4"));
   });
 });

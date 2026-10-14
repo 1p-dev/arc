@@ -8,7 +8,7 @@ export type PluginPackageJson = {
   name?: string;
   version?: string;
   private?: boolean;
-  openclaw?: {
+  "player-one"?: {
     extensions?: string[];
     install?: {
       npmSpec?: string;
@@ -150,7 +150,7 @@ export function collectPublishablePluginPackageErrors(candidate: PublishablePlug
   const errors: string[] = [];
   const packageName = packageJson.name?.trim() ?? "";
   const packageVersion = packageJson.version?.trim() ?? "";
-  const extensions = packageJson.openclaw?.extensions ?? [];
+  const extensions = packageJson["player-one"]?.extensions ?? [];
 
   if (!packageName.startsWith("@1p-dev/")) {
     errors.push(`package name must start with "@1p-dev/"; found "${packageName || "<missing>"}".`);
@@ -191,7 +191,7 @@ export function collectPublishablePluginPackages(rootDir = resolve(".")): Publis
       continue;
     }
 
-    if (packageJson.openclaw?.release?.publishToNpm !== true) {
+    if (packageJson["player-one"]?.release?.publishToNpm !== true) {
       continue;
     }
 
@@ -222,7 +222,7 @@ export function collectPublishablePluginPackages(rootDir = resolve(".")): Publis
       version,
       channel: parsedVersion.channel,
       publishTag: parsedVersion.channel === "beta" ? "beta" : "latest",
-      installNpmSpec: packageJson.openclaw?.install?.npmSpec?.trim() || undefined,
+      installNpmSpec: packageJson["player-one"]?.install?.npmSpec?.trim() || undefined,
     });
   }
 

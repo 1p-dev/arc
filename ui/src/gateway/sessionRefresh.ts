@@ -36,7 +36,7 @@ export type SessionRefreshOutcome =
   /** The server says the session is over, and storage now says so too. */
   | { kind: "signed-out" };
 
-export const SESSION_REFRESH_LOCK = "easy:auth-session-refresh";
+export const SESSION_REFRESH_LOCK = "player-one:auth-session-refresh";
 /** How long a tab waits for a sibling's refresh before carrying on without it. */
 const LOCK_WAIT_MS = 15_000;
 /** How long a lockless tab looks for a sibling's token after a 401. */

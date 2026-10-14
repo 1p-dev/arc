@@ -38,26 +38,13 @@ function fakeApi(isGateway: boolean | undefined) {
 }
 
 describe("resolvePlayerOneDistDir", () => {
-  it("prefers the `easy` package and never asks for `openclaw` when it resolves", () => {
+  it("asks for the `player-one` package", () => {
     const asked: string[] = [];
     const dir = resolvePlayerOneDistDir((name) => {
       asked.push(name);
       return "/srv/app/node_modules/player-one/dist/index.js";
     });
-    expect(asked).toEqual(["easy"]);
-    expect(dir).toBe("/srv/app/node_modules/player-one/dist");
-  });
-
-  it("falls back to `openclaw` for an image built before the rename", () => {
-    const asked: string[] = [];
-    const dir = resolvePlayerOneDistDir((name) => {
-      asked.push(name);
-      if (name === "easy") {
-        throw new Error("not found");
-      }
-      return "/srv/app/node_modules/player-one/dist/index.js";
-    });
-    expect(asked).toEqual(["easy", "openclaw"]);
+    expect(asked).toEqual(["player-one"]);
     expect(dir).toBe("/srv/app/node_modules/player-one/dist");
   });
 
@@ -89,8 +76,8 @@ describe("resolvePlayerOneDistDir", () => {
     expect(
       resolvePlayerOneDistDir(() => {
         throw new Error("no");
-      }, "C:\\easy\\dist\\1p.mjs"),
-    ).toBe("C:\\easy\\dist");
+      }, "C:\\player-one\\dist\\1p.mjs"),
+    ).toBe("C:\\player-one\\dist");
     expect(
       resolvePlayerOneDistDir(() => {
         throw new Error("no");

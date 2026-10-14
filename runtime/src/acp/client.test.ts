@@ -2,7 +2,6 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { RequestPermissionRequest } from "@agentclientprotocol/sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { createTrackedTempDirs } from "../test-utils/tracked-temp-dirs.js";
 import {
   resolveAcpBridgeSpawnEnv,
@@ -68,14 +67,6 @@ describe("resolveAcpClientSpawnEnv", () => {
     });
 
     expect(env.PLAYER_ONE_SHELL).toBe("acp-client");
-    // The marker is a contract with things this repository does not own -- a
-    // tenant's shell startup file reads whichever spelling it was written
-    // against -- so BOTH names are set for the compat window (R2, 2026-09-03).
-    // The legacy name is composed from the canon pair, so a mechanical flip
-    // cannot quietly collapse the two into one.
-    const legacyShellMarker = requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy;
-    expect(legacyShellMarker).not.toBe("PLAYER_ONE_SHELL");
-    expect(env[legacyShellMarker]).toBe("acp-client");
     expect(env.PATH).toBe("/usr/bin");
     expect(env.TERM).toBe("xterm-256color");
     expect(env.CUSTOM_VALUE).toBeUndefined();
@@ -147,7 +138,6 @@ describe("resolveAcpBridgeSpawnEnv", () => {
       PLAYER_ONE_CONFIG_PATH: "/srv/player-one/1p.json",
       PLAYER_ONE_GATEWAY_URL: "ws://127.0.0.1:18789",
       PLAYER_ONE_SHELL: "acp-client",
-      [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "acp-client",
     });
     expect("UNSET_VALUE" in env).toBe(false);
     expect(baseEnv.PLAYER_ONE_SHELL).toBeUndefined();
@@ -157,7 +147,7 @@ describe("resolveAcpBridgeSpawnEnv", () => {
 describe("resolveAcpClientSpawnInvocation", () => {
   it("keeps non-windows invocation unchanged", () => {
     const resolved = resolveAcpClientSpawnInvocation(
-      { serverCommand: "openclaw", serverArgs: ["acp", "--verbose"] },
+      { serverCommand: "1p", serverArgs: ["acp", "--verbose"] },
       {
         platform: "darwin",
         env: {},
@@ -165,7 +155,7 @@ describe("resolveAcpClientSpawnInvocation", () => {
       },
     );
     expect(resolved).toEqual({
-      command: "openclaw",
+      command: "1p",
       args: ["acp", "--verbose"],
       shell: undefined,
       windowsHide: undefined,
@@ -174,11 +164,11 @@ describe("resolveAcpClientSpawnInvocation", () => {
 
   it("unwraps .cmd shim entrypoint on windows", async () => {
     const dir = await createTempDir();
-    const scriptPath = path.join(dir, "openclaw", "dist", "entry.js");
-    const shimPath = path.join(dir, "player-one.cmd");
+    const scriptPath = path.join(dir, "player-one", "dist", "entry.js");
+    const shimPath = path.join(dir, "1p.cmd");
     await mkdir(path.dirname(scriptPath), { recursive: true });
     await writeFile(scriptPath, "console.log('ok')\n", "utf8");
-    await writeFile(shimPath, `@ECHO off\r\n"%~dp0\\openclaw\\dist\\entry.js" %*\r\n`, "utf8");
+    await writeFile(shimPath, `@ECHO off\r\n"%~dp0\\player-one\\dist\\entry.js" %*\r\n`, "utf8");
 
     const resolved = resolveAcpClientSpawnInvocation(
       { serverCommand: shimPath, serverArgs: ["acp", "--verbose"] },
@@ -196,7 +186,7 @@ describe("resolveAcpClientSpawnInvocation", () => {
 
   it("falls back to shell mode for unresolved wrappers on windows", async () => {
     const dir = await createTempDir();
-    const shimPath = path.join(dir, "player-one.cmd");
+    const shimPath = path.join(dir, "1p.cmd");
     await writeFile(shimPath, "@ECHO off\r\necho wrapper\r\n", "utf8");
 
     const resolved = resolveAcpClientSpawnInvocation(

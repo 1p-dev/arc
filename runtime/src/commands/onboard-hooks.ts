@@ -14,8 +14,6 @@ export async function setupInternalHooks(
     [
       "Hooks let you automate actions when agent commands are issued.",
       "Example: Save session context to memory when a chat is reset.",
-      "",
-      "Learn more: https://docs.openclaw.ai/automation/hooks",
     ].join("\n"),
     "Hooks",
   );

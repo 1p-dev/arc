@@ -217,7 +217,7 @@ describe("secrets runtime snapshot integration", () => {
           entries: {
             tavily: {
               config: {
-                webSearch: { apiKey: { source: "vault", provider: "easy", id: "item-tavily" } },
+                webSearch: { apiKey: { source: "vault", provider: "player-one", id: "item-tavily" } },
               },
             },
           },

@@ -79,7 +79,7 @@ function snapshot(): ResourceSnapshot {
       {
         pid: 101,
         ppid: 1,
-        name: "player-one-gatewa",
+        name: "1p-gateway",
         rssBytes: 500_000_000,
         owner: {
           runId: "run-101",
@@ -448,7 +448,7 @@ describe("SystemResources page", () => {
         recentReleases: [],
         profiles: [
           {
-            profile: "easy",
+            profile: "player-one",
             transport: "cdp",
             tabCount: 3,
             processCount: null,
@@ -473,7 +473,7 @@ describe("SystemResources page", () => {
     expect(screen.getByText("Running")).toBeInTheDocument();
     expect(screen.getByText("Agent browser use")).toBeInTheDocument();
     expect(screen.getByText("1 active now")).toBeInTheDocument();
-    const profileRow = screen.getByText("easy").closest("tr");
+    const profileRow = screen.getByText("player-one").closest("tr");
     expect(profileRow).toBeTruthy();
     expect(within(profileRow!).getByText("3 tabs")).toBeInTheDocument();
     expect(within(profileRow!).getByText("Active now")).toBeInTheDocument();
@@ -490,7 +490,7 @@ describe("SystemResources page", () => {
         recentReleases: [],
         profiles: [
           {
-            profile: "easy",
+            profile: "player-one",
             transport: "cdp",
             tabCount: 3,
             processCount: 9,
@@ -512,7 +512,7 @@ describe("SystemResources page", () => {
     renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("1 attached")).toBeInTheDocument();
-    const profileRow = screen.getByText("easy").closest("tr");
+    const profileRow = screen.getByText("player-one").closest("tr");
     expect(profileRow).toBeTruthy();
     expect(within(profileRow!).getByText("Agent attached")).toBeInTheDocument();
   });
@@ -525,7 +525,7 @@ describe("SystemResources page", () => {
         recentReleases: [],
         profiles: [
           {
-            profile: "easy",
+            profile: "player-one",
             transport: "cdp",
             tabCount: 3,
             processCount: 9,
@@ -547,7 +547,7 @@ describe("SystemResources page", () => {
     renderPage("/admin/resources#browser-processes");
 
     expect(screen.getByText("No agent activity")).toBeInTheDocument();
-    const profileRow = screen.getByText("easy").closest("tr");
+    const profileRow = screen.getByText("player-one").closest("tr");
     expect(profileRow).toBeTruthy();
     expect(within(profileRow!).getByText("No agent attached")).toBeInTheDocument();
     expect(screen.getByText(/opening a viewer alone does not count/i)).toBeInTheDocument();

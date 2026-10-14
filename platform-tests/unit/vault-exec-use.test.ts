@@ -158,7 +158,7 @@ describe("trusted vault exec bridge", () => {
     await expect(
       prepareVaultExecConnection(
         {
-          connectionRef: { source: "vault", provider: "easy", id: "item-1" },
+          connectionRef: { source: "vault", provider: "player-one", id: "item-1" },
           agentId: "worker-a",
           sessionKey: "agent:worker-a:test:gws-connection",
           workspaceRoot: "/workspace/worker-a",
@@ -192,7 +192,7 @@ describe("trusted vault exec bridge", () => {
       })),
     };
     const input = {
-      connectionRef: { source: "vault" as const, provider: "easy" as const, id: "item-1" },
+      connectionRef: { source: "vault" as const, provider: "player-one" as const, id: "item-1" },
       agentId: "worker-a",
       sessionKey: "agent:worker-a:test:gws-connection-error",
       workspaceRoot: "/workspace/worker-a",

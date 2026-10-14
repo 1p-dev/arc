@@ -35,7 +35,7 @@ disable-model-invocation: true
     "entries": {
       "<skill-name>": {
         "enabled": true,
-        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" }, // trusted in-process integration only
+        "apiKey": { "source": "vault", "provider": "player-one", "id": "vault-item-id" }, // trusted in-process integration only
         "config": { /* skill-defined */ }
       }
     }
@@ -66,7 +66,7 @@ Store long-lived material in the encrypted Player One vault. A reviewed in-proce
 site_admin({ action: "update_config", section: "skills", updates: {
   entries: {
     "<reviewed-trusted-integration>": {
-      apiKey: { source: "vault", provider: "easy", id: "vault-item-id" }
+      apiKey: { source: "vault", provider: "player-one", id: "vault-item-id" }
     }
   }
 } })

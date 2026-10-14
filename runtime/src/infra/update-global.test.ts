@@ -31,10 +31,10 @@ describe("update global helpers", () => {
     envSnapshot = captureEnv(["PLAYER_ONE_UPDATE_PACKAGE_SPEC"]);
     process.env.PLAYER_ONE_UPDATE_PACKAGE_SPEC = "file:/tmp/player-one.tgz";
 
-    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "latest" })).toBe("file:/tmp/player-one.tgz");
+    expect(resolveGlobalInstallSpec({ packageName: "player-one", tag: "latest" })).toBe("file:/tmp/player-one.tgz");
     expect(
       resolveGlobalInstallSpec({
-        packageName: "openclaw",
+        packageName: "player-one",
         tag: "beta",
         env: { PLAYER_ONE_UPDATE_PACKAGE_SPEC: "player-one@next" },
       }),
@@ -58,21 +58,21 @@ describe("update global helpers", () => {
       path.join(".bun", "install", "global", "node_modules"),
     );
     await expect(resolveGlobalPackageRoot("npm", runCommand, 1000)).resolves.toBe(
-      path.join("/tmp/npm-root", "openclaw"),
+      path.join("/tmp/npm-root", "player-one"),
     );
   });
 
   it("maps main and explicit install specs for global installs", () => {
-    expect(resolveGlobalInstallSpec({ packageName: "openclaw", tag: "main" })).toBe(PLAYER_ONE_MAIN_PACKAGE_SPEC);
+    expect(resolveGlobalInstallSpec({ packageName: "player-one", tag: "main" })).toBe(PLAYER_ONE_MAIN_PACKAGE_SPEC);
     expect(
       resolveGlobalInstallSpec({
-        packageName: "openclaw",
-        tag: "github:player-one/player-one#feature/my-branch",
+        packageName: "player-one",
+        tag: "github:1p-dev/1p#feature/my-branch",
       }),
-    ).toBe("github:player-one/player-one#feature/my-branch");
+    ).toBe("github:1p-dev/1p#feature/my-branch");
     expect(
       resolveGlobalInstallSpec({
-        packageName: "openclaw",
+        packageName: "player-one",
         tag: "https://example.com/player-one-main.tgz",
       }),
     ).toBe("https://example.com/player-one-main.tgz");
@@ -83,7 +83,7 @@ describe("update global helpers", () => {
     expect(isMainPackageTarget(" MAIN ")).toBe(true);
     expect(isMainPackageTarget("beta")).toBe(false);
 
-    expect(isExplicitPackageInstallSpec("github:player-one/player-one#main")).toBe(true);
+    expect(isExplicitPackageInstallSpec("github:1p-dev/1p#main")).toBe(true);
     expect(isExplicitPackageInstallSpec("https://example.com/player-one-main.tgz")).toBe(true);
     expect(isExplicitPackageInstallSpec("file:/tmp/player-one-main.tgz")).toBe(true);
     expect(isExplicitPackageInstallSpec("beta")).toBe(false);
@@ -91,7 +91,7 @@ describe("update global helpers", () => {
     expect(canResolveRegistryVersionForPackageTarget("latest")).toBe(true);
     expect(canResolveRegistryVersionForPackageTarget("2026.3.22")).toBe(true);
     expect(canResolveRegistryVersionForPackageTarget("main")).toBe(false);
-    expect(canResolveRegistryVersionForPackageTarget("github:player-one/player-one#main")).toBe(false);
+    expect(canResolveRegistryVersionForPackageTarget("github:1p-dev/1p#main")).toBe(false);
   });
 
   it("detects install managers from resolved roots and on-disk presence", async () => {
@@ -99,10 +99,10 @@ describe("update global helpers", () => {
     const npmRoot = path.join(base, "npm-root");
     const pnpmRoot = path.join(base, "pnpm-root");
     const bunRoot = path.join(base, ".bun", "install", "global", "node_modules");
-    const pkgRoot = path.join(pnpmRoot, "openclaw");
+    const pkgRoot = path.join(pnpmRoot, "player-one");
     await fs.mkdir(pkgRoot, { recursive: true });
-    await fs.mkdir(path.join(npmRoot, "openclaw"), { recursive: true });
-    await fs.mkdir(path.join(bunRoot, "openclaw"), { recursive: true });
+    await fs.mkdir(path.join(npmRoot, "player-one"), { recursive: true });
+    await fs.mkdir(path.join(bunRoot, "player-one"), { recursive: true });
 
     envSnapshot = captureEnv(["BUN_INSTALL"]);
     process.env.BUN_INSTALL = path.join(base, ".bun");
@@ -120,8 +120,8 @@ describe("update global helpers", () => {
     await expect(detectGlobalInstallManagerForRoot(runCommand, pkgRoot, 1000)).resolves.toBe("pnpm");
     await expect(detectGlobalInstallManagerByPresence(runCommand, 1000)).resolves.toBe("npm");
 
-    await fs.rm(path.join(npmRoot, "openclaw"), { recursive: true, force: true });
-    await fs.rm(path.join(pnpmRoot, "openclaw"), { recursive: true, force: true });
+    await fs.rm(path.join(npmRoot, "player-one"), { recursive: true, force: true });
+    await fs.rm(path.join(pnpmRoot, "player-one"), { recursive: true, force: true });
     await expect(detectGlobalInstallManagerByPresence(runCommand, 1000)).resolves.toBe("bun");
   });
 
@@ -156,17 +156,17 @@ describe("update global helpers", () => {
     await fs.mkdir(path.join(root, ".player-one-123"), { recursive: true });
     await fs.mkdir(path.join(root, ".player-one-456"), { recursive: true });
     await fs.writeFile(path.join(root, ".player-one-file"), "nope", "utf8");
-    await fs.mkdir(path.join(root, "openclaw"), { recursive: true });
+    await fs.mkdir(path.join(root, "player-one"), { recursive: true });
 
     await expect(
       cleanupGlobalRenameDirs({
         globalRoot: root,
-        packageName: "openclaw",
+        packageName: "player-one",
       }),
     ).resolves.toEqual({
       removed: [".player-one-123", ".player-one-456"],
     });
-    await expect(fs.stat(path.join(root, "openclaw"))).resolves.toBeDefined();
+    await expect(fs.stat(path.join(root, "player-one"))).resolves.toBeDefined();
     await expect(fs.stat(path.join(root, ".player-one-file"))).resolves.toBeDefined();
   });
 });

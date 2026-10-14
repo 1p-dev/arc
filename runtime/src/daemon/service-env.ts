@@ -2,7 +2,6 @@ import os from "node:os";
 import path from "node:path";
 import { isNodeVersionManagerRuntime, resolveLinuxSystemCaBundle } from "../bootstrap/node-extra-ca-certs.js";
 import { resolveNodeStartupTlsEnvironment } from "../bootstrap/node-startup-env.js";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { VERSION } from "../version.js";
 import {
   GATEWAY_SERVICE_KIND,
@@ -32,10 +31,8 @@ type BuildServicePathOptions = MinimalServicePathOptions & {
 };
 
 type SharedServiceEnvironmentFields = {
-  playerOneStateDir: string | undefined;
-  legacyStateDir: string | undefined;
-  playerOneConfigPath: string | undefined;
-  legacyConfigPath: string | undefined;
+  stateDir: string | undefined;
+  configPath: string | undefined;
   tmpDir: string;
   minimalPath: string | undefined;
   proxyEnv: Record<string, string | undefined>;
@@ -300,25 +297,15 @@ function buildCommonServiceEnvironment(
     ...sharedEnv.proxyEnv,
     NODE_EXTRA_CA_CERTS: sharedEnv.nodeCaCerts,
     NODE_USE_SYSTEM_CA: sharedEnv.nodeUseSystemCa,
-    // Each spelling is passed through AS FOUND in the installing environment,
-    // never cross-copied (R1/D1 class, 2026-09-02): inventing the Player One name
-    // from a host-set legacy value would mask the genuine [deprecated-env]
-    // straggler notice at every boot of the installed service, and inventing
-    // the legacy name from an Easy value would resurrect the old spelling on a
-    // converted host. A profile-derived env carries both spellings already.
-    [PLAYER_ONE_STATE_DIR_ENV.legacy]: sharedEnv.legacyStateDir,
-    [PLAYER_ONE_CONFIG_PATH_ENV.legacy]: sharedEnv.legacyConfigPath,
   };
-  // The Player One names are added only when set: the install plan merges this map
-  // over the durable env layers with Object.assign, where a present-but-
-  // undefined key CLOBBERS a lower layer's value. The legacy keys have always
-  // been present (head behaviour, kept); the Player One keys must not introduce a
-  // new clobber for installs that carry the Player One spelling in config env vars.
-  if (sharedEnv.playerOneStateDir !== undefined) {
-    serviceEnv[PLAYER_ONE_STATE_DIR_ENV.easy] = sharedEnv.playerOneStateDir;
+  // Added only when set: the install plan merges this map over the durable env
+  // layers with Object.assign, where a present-but-undefined key CLOBBERS a
+  // lower layer's value, such as the same name set in config env vars.
+  if (sharedEnv.stateDir !== undefined) {
+    serviceEnv.PLAYER_ONE_STATE_DIR = sharedEnv.stateDir;
   }
-  if (sharedEnv.playerOneConfigPath !== undefined) {
-    serviceEnv[PLAYER_ONE_CONFIG_PATH_ENV.easy] = sharedEnv.playerOneConfigPath;
+  if (sharedEnv.configPath !== undefined) {
+    serviceEnv.PLAYER_ONE_CONFIG_PATH = sharedEnv.configPath;
   }
   if (sharedEnv.minimalPath) {
     serviceEnv.PATH = sharedEnv.minimalPath;
@@ -332,10 +319,8 @@ function resolveSharedServiceEnvironmentFields(
   extraPathDirs: string[] | undefined,
   execPath?: string,
 ): SharedServiceEnvironmentFields {
-  const playerOneStateDir = env[PLAYER_ONE_STATE_DIR_ENV.easy];
-  const legacyStateDir = env[PLAYER_ONE_STATE_DIR_ENV.legacy];
-  const playerOneConfigPath = env[PLAYER_ONE_CONFIG_PATH_ENV.easy];
-  const legacyConfigPath = env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
+  const stateDir = env.PLAYER_ONE_STATE_DIR;
+  const configPath = env.PLAYER_ONE_CONFIG_PATH;
   // Keep a usable temp directory for supervised services even when the host env omits TMPDIR.
   const tmpDir = env.TMPDIR?.trim() || os.tmpdir();
   const proxyEnv = readServiceProxyEnvironment(env);
@@ -349,10 +334,8 @@ function resolveSharedServiceEnvironmentFields(
     execPath,
   });
   return {
-    playerOneStateDir,
-    legacyStateDir,
-    playerOneConfigPath,
-    legacyConfigPath,
+    stateDir,
+    configPath,
     tmpDir,
     // On Windows, Scheduled Tasks should inherit the current task PATH instead of
     // freezing the install-time snapshot into gateway.cmd/node-host.cmd.

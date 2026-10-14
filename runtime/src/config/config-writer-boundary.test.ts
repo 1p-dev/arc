@@ -151,7 +151,7 @@ function expressionCanResolveToCanonicalConfig(
     return canonicalAliases.has(current.text);
   }
   if (ts.isStringLiteralLike(current)) {
-    return /(?:^|[/\\])openclaw\.json$/u.test(current.text);
+    return /(?:^|[/\\])1p\.json$/u.test(current.text);
   }
   if (ts.isTemplateExpression(current) || ts.isNoSubstitutionTemplateLiteral(current)) {
     return current.getText().includes("1p.json");
@@ -707,12 +707,12 @@ describe("production config writer boundary", () => {
     // (`runtime/src/migrations/filesystem-migrations.ts`); docker-setup, which
     // is the container pre-flight script and not part of the runtime's own
     // graph, reaches it by bare specifier: the script ships at `/app/deploy`,
-    // inside the `easy` package, so Node answers it by self-reference through
+    // inside the `player-one` package, so Node answers it by self-reference through
     // the package's `exports` map. A pin by path follows the file it pins.
     const helper = await readRepoSource("runtime/src/migrations/filesystem-migrations.ts");
 
     expect(dockerSetup).toMatch(
-      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"easy\/plugin-sdk\/player-one-filesystem-migrations"/u,
+      /import\s*\{[\s\S]*?copyFileAtomicMissingOnly[\s\S]*?\}\s*from\s*"player-one\/plugin-sdk\/player-one-filesystem-migrations"/u,
     );
     expect(
       findRawCanonicalConfigWrites(dockerSetup, {

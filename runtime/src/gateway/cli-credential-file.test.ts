@@ -246,7 +246,7 @@ describe("`1p gateway status` on a bare-metal host (#786 follow-up)", () => {
         mode: "local",
         bind: "loopback",
         port: 18789,
-        auth: { mode: "token", token: { source: "vault", provider: "easy", id: "gateway-auth-token" } },
+        auth: { mode: "token", token: { source: "vault", provider: "player-one", id: "gateway-auth-token" } },
       },
     } as PlayerOneConfig;
   }

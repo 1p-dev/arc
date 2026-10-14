@@ -24,7 +24,7 @@
  *     replies, job-needs-input, voice interrupts, page events, `[[e:say]]`);
  *   - the `[Team Chat Message]:` transport wrapper and the CLI team-chat block;
  *   - `[Subagent Context]` / `[Subagent Task]:` kickoffs and the
- *     `Runtime context (internal):` completion block (and its legacy spellings);
+ *     `Runtime context (internal):` completion block;
  *   - `[system]` / `[System message]` system entries, the `System: [...]` event
  *     block a person's row once carried, cron and reminder prompts, sentry polls
  *     and acknowledgements;

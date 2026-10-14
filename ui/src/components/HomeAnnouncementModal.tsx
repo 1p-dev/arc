@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button";
 
 // Bump the version segment when you want a NEW announcement to show once to
 // everyone (old dismissals don't carry across).
-const STORAGE_KEY = "easy:home-announcement:v1-beta-community:dismissed";
+const STORAGE_KEY = "player-one:home-announcement:v1-beta-community:dismissed";
 
 function readDismissed(): boolean {
   if (typeof window === "undefined") return true; // SSR: never show

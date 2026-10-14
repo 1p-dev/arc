@@ -6,7 +6,6 @@ import net from "node:net";
 import path from "node:path";
 import type { Duplex } from "node:stream";
 import { generateNoVncPassword, NOVNC_PASSWORD_ENV_KEY } from "../agents/sandbox/novnc-auth.js";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { loadConfig } from "../config/config.js";
 import { createManagedTempDirSync } from "../infra/managed-temp.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
@@ -286,7 +285,7 @@ function resolvePublicLoginUrl(path: string): string {
   const candidates = [
     process.env.PLAYER_ONE_PUBLIC_URL,
     process.env.PLAYER_ONE_GATEWAY_PUBLIC_URL,
-    readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV),
+    process.env.PLAYER_ONE_GATEWAY_LISTEN_URL,
     // Last, and a different fact: the former sidecar's INTERNAL URL.
     process.env.PLAYER_ONE_GATEWAY_URL,
   ];
@@ -384,7 +383,7 @@ function resolveManagedProfile(profileName: string): {
   if (!profile) {
     throw new Error(`browser profile "${profileName}" was not found`);
   }
-  if (profile.driver !== "openclaw" || !profile.cdpIsLoopback) {
+  if (profile.driver !== "player-one" || !profile.cdpIsLoopback) {
     throw new Error("human login requires a local Player One-managed browser profile");
   }
   return { resolved, profile };

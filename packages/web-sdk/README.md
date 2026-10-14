@@ -1,4 +1,4 @@
-# @so-very-easy/web-sdk
+# @1p-dev/web-sdk
 
 Talk to a Player One agent through its public link, from a browser, Node 20+, Deno or a worker. It wraps the official [`@a2a-js/sdk`](https://github.com/a2aproject/a2a-js) JSON-RPC client (the same version the Player One runtime uses) and adds what a Player One link offers beyond plain A2A: a conversation that survives a reload, the caller declaration, who answered, and typed refusals.
 
@@ -7,13 +7,13 @@ It is the base SDK only. There is no user interface.
 ## Install
 
 ```sh
-npm install @so-very-easy/web-sdk
+npm install @1p-dev/web-sdk
 ```
 
 ## Example
 
 ```ts
-import { connectAgent } from "@so-very-easy/web-sdk";
+import { connectAgent } from "@1p-dev/web-sdk";
 
 const agent = await connectAgent("https://agents.example.com/__a2a__/open/<token>");
 for await (const event of agent.stream("Do you ship to Spain?")) {

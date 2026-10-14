@@ -3,13 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { closePlayerOneDb, getPlayerOneDb, setPlayerOneDbPathForTests } from "../player-one-db/database.js";
 import {
   closeOrchestrationDb,
   getOrchestrationDb,
   setOrchestrationDbPathForTests,
 } from "../player-one-db/orchestration-store.js";
-import { HISTORY_READ_SERVICE_KEY_NAME } from "../gateway/api-keys-store.js";
 import { captureEnv } from "../test-utils/env.js";
 import {
   censusKey,
@@ -113,15 +113,7 @@ const SHAPELESS_CANARIES = {
 /** Never carried, ticked or not: `gateway.*` is instance-bound. */
 const GATEWAY_CANARY = canary("gatewaytoken");
 
-const ENV_KEYS = [
-  "HOME",
-  "PLAYER_ONE_HOME",
-  "PLAYER_ONE_HOME",
-  "PLAYER_ONE_STATE_DIR",
-  "PLAYER_ONE_STATE_DIR",
-  "PLAYER_ONE_CONFIG_PATH",
-  "PLAYER_ONE_CONFIG_PATH",
-];
+const ENV_KEYS = ["HOME", "PLAYER_ONE_HOME", "PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH"];
 
 let root = "";
 let state = "";
@@ -184,7 +176,11 @@ function seedInstance(): void {
         refresh: CANARIES.oauthRefresh,
         expires: 1,
       },
-      "groq:vault": { type: "api_key", provider: "groq", keyRef: { source: "vault", provider: "easy", id: "item-1" } },
+      "groq:vault": {
+        type: "api_key",
+        provider: "groq",
+        keyRef: { source: "vault", provider: "player-one", id: "item-1" },
+      },
     },
   });
   writeJson(path.join(state, "1p.json"), {
@@ -197,7 +193,7 @@ function seedInstance(): void {
         custom: { baseUrl: "https://models.example.test", apiKey: CANARIES.modelKey, models: [] }, // secret-scan-ok: a test canary, not a credential
         stored: {
           baseUrl: "https://stored.example.test",
-          apiKey: { source: "vault", provider: "easy", id: "item-2" },
+          apiKey: { source: "vault", provider: "player-one", id: "item-2" },
           models: [],
         },
       },
@@ -431,7 +427,11 @@ describe("the instance packer without secrets", () => {
     ) as { profiles: Record<string, Record<string, unknown>> };
     expect(authProfiles.profiles["openai:default"].key).toBe(SECRET_SENTINEL);
     expect(authProfiles.profiles["anthropic:me"].access).toBe(SECRET_SENTINEL);
-    expect(authProfiles.profiles["groq:vault"].keyRef).toEqual({ source: "vault", provider: "easy", id: "item-1" });
+    expect(authProfiles.profiles["groq:vault"].keyRef).toEqual({
+      source: "vault",
+      provider: "player-one",
+      id: "item-1",
+    });
 
     const config = JSON.parse(entries.get(INSTANCE_ARCHIVE_PATHS.config)!.toString("utf8")) as {
       gateway?: unknown;
@@ -445,7 +445,7 @@ describe("the instance packer without secrets", () => {
     expect(config.meta).toBeUndefined();
     expect(config.agents).toEqual({ defaults: { maxConcurrent: 4 } });
     expect(config.channels.telegram).toEqual({ enabled: true, botToken: SECRET_SENTINEL });
-    expect(config.models.providers.stored.apiKey).toEqual({ source: "vault", provider: "easy", id: "item-2" });
+    expect(config.models.providers.stored.apiKey).toEqual({ source: "vault", provider: "player-one", id: "item-2" });
     expect(config.logging).toEqual({ level: "info" });
     // Every value in `env` is a secret, so it travels only with secrets, like state/.env.
     expect(bundle.configKeys).toEqual(["agents", "channels", "logging", "models"]);

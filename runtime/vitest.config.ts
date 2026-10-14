@@ -8,7 +8,7 @@ import {
   unitMemoryHotspotManifestPath,
   unitTimingManifestPath,
 } from "./scripts/test-runner-manifest.mjs";
-import { GATEWAY_PACKAGE_NAMES } from "./src/canon/env-names.ts";
+import { PLAYER_ONE_PACKAGE_NAME } from "./src/canon/package-name.ts";
 import { scaleTestTimeout } from "./test/helpers/timeout-scale.ts";
 import { loadVitestExperimentalConfig, resolveVitestCompileCacheDir } from "./vitest.performance-config.ts";
 
@@ -29,24 +29,22 @@ if (compileCacheDir) {
 const ciWorkers = isWindows ? 2 : 3;
 export default defineConfig({
   resolve: {
-    // One entry set per package name the SDK answers to (`easy`, and `openclaw`
-    // for one release: R1 step 4), each pointing at the same source file, so
-    // both specifiers are one module. Keep each set ordered: the base
+    // The SDK under the package name. Keep the set ordered: the base
     // `<name>/plugin-sdk` alias is a prefix match.
-    alias: GATEWAY_PACKAGE_NAMES.flatMap((name) => [
+    alias: [
       {
-        find: `${name}/extension-api`,
+        find: `${PLAYER_ONE_PACKAGE_NAME}/extension-api`,
         replacement: path.join(repoRoot, "src", "extensionAPI.ts"),
       },
       ...pluginSdkSubpaths.map((subpath) => ({
-        find: `${name}/plugin-sdk/${subpath}`,
+        find: `${PLAYER_ONE_PACKAGE_NAME}/plugin-sdk/${subpath}`,
         replacement: path.join(repoRoot, "src", "plugin-sdk", `${subpath}.ts`),
       })),
       {
-        find: `${name}/plugin-sdk`,
+        find: `${PLAYER_ONE_PACKAGE_NAME}/plugin-sdk`,
         replacement: path.join(repoRoot, "src", "plugin-sdk", "index.ts"),
       },
-    ]),
+    ],
   },
   test: {
     // Scaled by PLAYER_ONE_TEST_TIMEOUT_SCALE, which is 1 (unchanged) unless the

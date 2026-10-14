@@ -17,9 +17,9 @@ import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { resolvePlayerOneCustomSkillsDir } from "../canon/paths.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { captureEnv } from "../test-utils/env.js";
 import {
   AGENT_SKILL_REFERENCES_MIGRATION_ID,
   migration,
@@ -34,10 +34,10 @@ const envKeys = [
   "PLAYER_ONE_STATE_DIR",
   "PLAYER_ONE_CONFIG_PATH",
   "PLAYER_ONE_DISABLE_CONFIG_CACHE",
-  ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
-  ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
-  ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
-  ...playerOneEnvNamesToClear("PLAYER_ONE_AGENT_FILES"),
+  "PLAYER_ONE_HOME",
+  "PLAYER_ONE_CONFIG_DIR",
+  "PLAYER_ONE_TEST_FAST",
+  "PLAYER_ONE_AGENT_FILES",
 ];
 
 let envSnapshot: ReturnType<typeof captureEnv>;

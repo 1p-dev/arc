@@ -49,7 +49,7 @@ ABSENCE instead, and prefer the checks that carry no path:
 
 **Do not hardcode the home or the key directory to check them.** Neither is at
 the same place on every instance -- a k8s tenant's state lives under
-`EASY_STATE_DIR` where a bare-metal install uses `~/.openclaw`, and the
+`PLAYER_ONE_STATE_DIR` where a bare-metal install uses `~/.1p`, and the
 runtime user is not the same account either. Take the home from the sixth field
 of the passwd entry you just looked up, and let `sandbox-agent` resolve its own
 key directory rather than naming one.

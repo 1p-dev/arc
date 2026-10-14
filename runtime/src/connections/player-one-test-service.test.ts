@@ -193,7 +193,7 @@ describe("environment-gated Player One OAuth test connection", () => {
     });
 
     const started = await adapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: item.id },
+      credentialRef: { source: "vault", provider: "player-one", id: item.id },
       options: { access: "readonly" },
       caller: {
         agentId: "main",
@@ -225,7 +225,7 @@ describe("environment-gated Player One OAuth test connection", () => {
         status: "complete",
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "player-one-test-service",
           id: item.id,
         },
@@ -292,7 +292,7 @@ describe("environment-gated Player One OAuth test connection", () => {
       service.runtime.prepareUse({
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "player-one-test-service",
           id: "test-connection-1",
         },

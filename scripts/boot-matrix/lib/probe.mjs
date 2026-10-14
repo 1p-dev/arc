@@ -4,9 +4,10 @@
  * Answers, from the SHIPPED resolver rather than from this harness's opinion:
  *   - what `resolveStateDir()` returns (the seam `player-one/plugin-sdk/state-paths`
  *     re-exports the canon resolver, so this is the runtime's own answer);
- *   - the lstat/readlink shape of every Easy and legacy spelling that matters;
- *   - the inode behind each spelling, so "same file through all spellings" is
- *     proven by the kernel and not by string equality;
+ *   - the lstat/readlink shape of the home and state dirs and their config
+ *     files;
+ *   - the inode behind each path, so "the same file" is proven by the kernel
+ *     and not by string equality;
  *   - the resolved config file's bytes.
  *
  * Usage:  node probe.mjs <homeDir>          -> JSON on stdout
@@ -67,16 +68,9 @@ function digest(target) {
 const resolver = await loadResolver();
 const stateDir = resolver?.module?.resolveStateDir ? resolver.module.resolveStateDir() : null;
 
-const spellings = [
-  path.join(home, ".1p"),
-  path.join(home, ".1p"),
-  path.join(home, ".1p", "1p.json"),
-  path.join(home, ".1p", "1p.json"),
-  path.join(home, ".1p", "1p.json"),
-  path.join(home, ".1p", "1p.json"),
-];
+const targets = [path.join(home, ".1p"), path.join(home, ".1p", "1p.json")];
 if (stateDir) {
-  spellings.push(stateDir, path.join(stateDir, "1p.json"), path.join(stateDir, "1p.json"));
+  targets.push(stateDir, path.join(stateDir, "1p.json"));
 }
 
 const out = {
@@ -85,10 +79,7 @@ const out = {
   resolvedStateDir: stateDir,
   env: {
     PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR ?? null,
-    PLAYER_ONE_STATE_DIR: process.env.PLAYER_ONE_STATE_DIR ?? null,
     PLAYER_ONE_CONFIG_DIR: process.env.PLAYER_ONE_CONFIG_DIR ?? null,
-    PLAYER_ONE_CONFIG_DIR: process.env.PLAYER_ONE_CONFIG_DIR ?? null,
-    PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH ?? null,
     PLAYER_ONE_CONFIG_PATH: process.env.PLAYER_ONE_CONFIG_PATH ?? null,
     PLAYER_ONE_BUNDLED_PLUGIN_ROOT: process.env.PLAYER_ONE_BUNDLED_PLUGIN_ROOT ?? null,
   },
@@ -96,7 +87,7 @@ const out = {
   configBytes: {},
   configText: {},
 };
-for (const target of [...new Set(spellings)]) {
+for (const target of [...new Set(targets)]) {
   out.entries[target] = inspect(target);
   if (target.endsWith(".json") && out.entries[target].kind !== "absent") {
     out.configBytes[target] = digest(target);

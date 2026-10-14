@@ -68,7 +68,7 @@ describe("generic connection service", () => {
       service.runtime.prepareUse({
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "google-workspace",
           id: "google-account-1",
         },
@@ -84,7 +84,7 @@ describe("generic connection service", () => {
       status: "ready",
       connectionRef: {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: "google-workspace",
         id: "google-account-1",
       },
@@ -115,7 +115,7 @@ describe("generic connection service", () => {
       service.runtime.prepareUse({
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "google-workspace",
           id: "google-account-1",
         },
@@ -229,7 +229,7 @@ describe("generic connection service", () => {
       service.runtime.prepareUse({
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "google-workspace",
           id: "google-account-1",
         },
@@ -275,7 +275,7 @@ describe("generic connection service", () => {
         service.runtime.prepareUse({
           connectionRef: {
             source: "connection",
-            provider: "easy",
+            provider: "player-one",
             adapter: "google-workspace",
             id: "google-account-1",
           },
@@ -376,7 +376,7 @@ describe("generic connection service", () => {
     await service.runtime.prepareUse({
       connectionRef: {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: "google-workspace",
         id: "google-account-1",
       },
@@ -427,7 +427,7 @@ describe("generic connection service", () => {
       service.runtime.prepareUse({
         connectionRef: {
           source: "connection",
-          provider: "easy",
+          provider: "player-one",
           adapter: "google-workspace",
           id: "google-account-1",
         },

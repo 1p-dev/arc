@@ -20,7 +20,7 @@ import { clearSecretsRuntimeSnapshot, prepareSecretsRuntimeSnapshot } from "./ru
 const asConfig = (value: unknown): PlayerOneConfig => value as PlayerOneConfig;
 const missingVaultRef = {
   source: "vault",
-  provider: "easy",
+  provider: "player-one",
   id: "missing-native-vault-item",
 } as const;
 

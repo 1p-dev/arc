@@ -207,7 +207,7 @@ function configureCandidateKey(candidate: {
   if (candidate.configFile === "auth-profiles.json") {
     return `auth-profiles:${(candidate.agentId ?? "").trim()}:${candidate.path}`;
   }
-  return `openclaw:${candidate.path}`;
+  return `player-one:${candidate.path}`;
 }
 
 function hasSourceChoice(

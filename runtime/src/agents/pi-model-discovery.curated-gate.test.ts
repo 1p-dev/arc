@@ -134,7 +134,7 @@ describe("curated gate: the cloud-ollama key source order", () => {
     writeCloudOllamaProfile(withCutover.agentDir, {
       type: "api_key",
       provider: "cloud-ollama",
-      keyRef: { source: "vault", provider: "easy", id: "itm_test" },
+      keyRef: { source: "vault", provider: "player-one", id: "itm_test" },
       metadata: { vaultCutover: "player-one-vault-v1", vaultCutoverMode: "secure" },
     });
     setConfigKey(CONFIG_KEY);
@@ -155,7 +155,7 @@ describe("curated gate: the cloud-ollama key source order", () => {
     const expiredToken = {
       type: "token",
       provider: "cloud-ollama",
-      tokenRef: { source: "vault", provider: "easy", id: "itm_test" },
+      tokenRef: { source: "vault", provider: "player-one", id: "itm_test" },
       expires: 1,
     };
 

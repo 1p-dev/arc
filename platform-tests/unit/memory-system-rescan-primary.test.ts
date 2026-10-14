@@ -304,10 +304,10 @@ describe("the walks that were already there are unchanged", () => {
     expect(again.discovered).toEqual([]);
   });
 
-  it("refreshes a Space registered under another spelling of the same directory instead of calling it a copy", async () => {
+  it("refreshes a Space registered through a symlink to the same directory instead of calling it a copy", async () => {
     const { scanForMemorySystems, registerMemorySystem, getMemorySystem } = await store();
-    // One directory, two spellings: the registered row names it through a
-    // symlink (mai's `~/.openclaw` -> `~/.easy`), the sweep walks the real path.
+    // One directory, two paths: the registered row names it through a
+    // symlink, the sweep walks the real path.
     const realWs = path.join(stateDir, "ws-spelled-real");
     const linkWs = path.join(stateDir, "ws-spelled-link");
     const realRoot = path.join(realWs, "memories", "spelled");

@@ -41,7 +41,7 @@ function isTranscriptOnlyPlayerOneAssistantMessage(message: AgentMessage | undef
   }
   const provider = typeof message.provider === "string" ? message.provider.trim() : "";
   const model = typeof message.model === "string" ? message.model.trim() : "";
-  return provider === "openclaw" && (model === "delivery-mirror" || model === "gateway-injected");
+  return provider === "player-one" && (model === "delivery-mirror" || model === "gateway-injected");
 }
 
 function emitReasoningEnd(ctx: EmbeddedPiSubscribeContext) {

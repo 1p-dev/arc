@@ -23,7 +23,7 @@ export interface PlayerOneAuthLoginResponse {
   gatewayToken?: string;  // REMOVED: shared master token is no longer returned to
                           // the browser; optional only for backward compatibility
   bootstrapToken?: string;// per-device bootstrap token (null if issuance unavailable)
-  gatewayUrl: string;     // openclaw runtime url
+  gatewayUrl: string;     // Player One runtime url
   expiresInMs?: number;   // how long the session token lives from now
   user: {
     id: string;

@@ -156,7 +156,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
           role: "assistant",
           content: [{ type: "text", text: "Reply" }],
           api: "openai-responses",
-          provider: "openclaw",
+          provider: "player-one",
           model: "test",
           usage: {
             input: 0,
@@ -236,7 +236,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         role: "assistant",
         content: [{ type: "text", text: "Reply" }],
         api: "openai-responses",
-        provider: "openclaw",
+        provider: "player-one",
         model: "test",
         usage: {
           input: 0,
@@ -355,7 +355,7 @@ describe("prepareSessionManagerForRun session metadata", () => {
         role: "assistant",
         content: [{ type: "text", text: "Reply" }],
         api: "openai-responses",
-        provider: "openclaw",
+        provider: "player-one",
         model: "test",
         usage: {
           input: 0,

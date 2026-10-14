@@ -109,13 +109,13 @@ export function parseFoldSourceCredentialRef(value: unknown): VaultRef {
     throw new FoldSourcesError("invalid_credential_ref", "credentialRef must contain only source, provider and id.");
   }
   const id = typeof candidate.id === "string" ? candidate.id.trim() : "";
-  if (candidate.source !== "vault" || candidate.provider !== "easy" || !id || id.length > 200) {
+  if (candidate.source !== "vault" || candidate.provider !== "player-one" || !id || id.length > 200) {
     throw new FoldSourcesError(
       "invalid_credential_ref",
       "credentialRef must be a permanent native Player One VaultRef object.",
     );
   }
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 export function optionalFoldSourceCredentialRef(value: unknown): VaultRef | undefined {

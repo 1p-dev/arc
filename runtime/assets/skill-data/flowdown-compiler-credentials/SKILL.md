@@ -20,7 +20,7 @@ A binding minted in a chat with `oc_vault request` is for that agent's own `exec
 Artifacts never read credential files, raw key environment variables, vault values or runtime tokens. When the integration exists in the `connections` catalogue, declare the connected account and required capability with its stable, non-secret connection reference:
 
 ```json
-{ "credentials": [{ "name": "calendar", "connectionRef": { "source": "connection", "provider": "easy", "adapter": "google-workspace", "id": "connected-account-id" }, "capability": "calendar", "access": "readwrite" }] }
+{ "credentials": [{ "name": "calendar", "connectionRef": { "source": "connection", "provider": "player-one", "adapter": "google-workspace", "id": "connected-account-id" }, "capability": "calendar", "access": "readwrite" }] }
 ```
 
 The runtime translates that semantic declaration into an exact Vault destination policy and broker binding when the run starts. Durable agent/project assignment is the only credential approval; a run never creates a second purpose or destination approval. If assignment is missing, return the connection to the build chat, assign it once, then start the flow again. Do not replace the connection with a copied access token.

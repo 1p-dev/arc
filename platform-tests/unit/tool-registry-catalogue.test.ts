@@ -23,7 +23,7 @@ import { isOwnerOnlyToolName } from "player-one/plugin-sdk/tool-policy";
 describe("tool catalogue: the built-in mirror as data", () => {
   it("advertises exactly the pinned built-in entries and descriptions", () => {
     const mirror = listTools()
-      .filter((entry) => entry.source === "openclaw")
+      .filter((entry) => entry.source === "player-one")
       .map(({ name, description, label, parameters }) => ({
         name,
         description,
@@ -38,7 +38,7 @@ describe("tool catalogue: the built-in mirror as data", () => {
       expect(entry, entry.name).not.toHaveProperty("ownerOnly");
     }
     const ownerOnly = listTools()
-      .filter((entry) => entry.source === "openclaw" && isOwnerOnlyToolName(entry.name))
+      .filter((entry) => entry.source === "player-one" && isOwnerOnlyToolName(entry.name))
       .map((entry) => entry.name);
     expect(ownerOnly).toEqual([
       "channel_inbound",
@@ -121,7 +121,7 @@ describe("tool catalogue: listing and lookup", () => {
   });
 
   it("looks a tool up by its exact name only", () => {
-    expect(getTool("timer")?.source).toBe("openclaw");
+    expect(getTool("timer")?.source).toBe("player-one");
     expect(getTool("Timer")).toBeUndefined();
     expect(getTool("")).toBeUndefined();
   });
@@ -167,7 +167,7 @@ describe("tool catalogue: search scoring", () => {
     // first in name order, then the built-ins whose descriptions say "contents".
     expect(names.slice(0, 2)).toEqual(["zz_pin_tie_a", "zz_pin_tie_b"]);
     expect(names.slice(2)).toEqual(
-      names.slice(2).filter((name) => getTool(name)?.source === "openclaw"),
+      names.slice(2).filter((name) => getTool(name)?.source === "player-one"),
     );
     expect(names.slice(2)).toEqual([...names.slice(2)].sort((a, b) => a.localeCompare(b)));
     expect(names).toContain("read");

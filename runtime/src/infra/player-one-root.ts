@@ -2,9 +2,7 @@ import fsSync from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
-
-const CORE_PACKAGE_NAMES = new Set(GATEWAY_PACKAGE_NAMES);
+import { isPlayerOnePackageName, PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 
 function parsePackageName(raw: string): string | null {
   const parsed = JSON.parse(raw) as { name?: unknown };
@@ -30,7 +28,7 @@ function readPackageNameSync(dir: string): string | null {
 async function findPackageRoot(startDir: string, maxDepth = 12): Promise<string | null> {
   for (const current of iterAncestorDirs(startDir, maxDepth)) {
     const name = await readPackageName(current);
-    if (name && CORE_PACKAGE_NAMES.has(name)) {
+    if (isPlayerOnePackageName(name)) {
       return current;
     }
   }
@@ -40,7 +38,7 @@ async function findPackageRoot(startDir: string, maxDepth = 12): Promise<string 
 function findPackageRootSync(startDir: string, maxDepth = 12): string | null {
   for (const current of iterAncestorDirs(startDir, maxDepth)) {
     const name = readPackageNameSync(current);
-    if (name && CORE_PACKAGE_NAMES.has(name)) {
+    if (isPlayerOnePackageName(name)) {
       return current;
     }
   }
@@ -77,9 +75,8 @@ function candidateDirsFromArgv1(argv1: string): string[] {
   const parts = normalized.split(path.sep);
   const binIndex = parts.lastIndexOf(".bin");
   if (binIndex > 0 && parts[binIndex - 1] === "node_modules") {
-    const binName = path.basename(normalized);
     const nodeModulesDir = parts.slice(0, binIndex).join(path.sep);
-    candidates.push(path.join(nodeModulesDir, binName));
+    candidates.push(path.join(nodeModulesDir, PLAYER_ONE_PACKAGE_NAME));
   }
   return candidates;
 }

@@ -16,7 +16,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-function seedRunningProfileState(state: ReturnType<typeof makeState>, profileName = "openclaw"): void {
+function seedRunningProfileState(state: ReturnType<typeof makeState>, profileName = "player-one"): void {
   (state.profiles as Map<string, unknown>).set(profileName, {
     profile: { name: profileName },
     running: { pid: 1234, proc: { on: vi.fn() } },
@@ -67,11 +67,11 @@ function createManagedTabListFetchMock(params: {
 
 async function openManagedTabWithRunningProfile(params: { fetchMock: ReturnType<typeof vi.fn>; url?: string }) {
   global.fetch = withFetchPreconnect(params.fetchMock);
-  const state = makeState("openclaw");
+  const state = makeState("player-one");
   seedRunningProfileState(state);
   const ctx = createBrowserRouteContext({ getState: () => state });
-  const openclaw = ctx.forProfile("openclaw");
-  return await player-one.openTab(params.url ?? "http://127.0.0.1:3009");
+  const managed = ctx.forProfile("player-one");
+  return await managed.openTab(params.url ?? "http://127.0.0.1:3009");
 }
 
 describe("browser server-context tab selection state", () => {
@@ -98,13 +98,13 @@ describe("browser server-context tab selection state", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    const opened = await player-one.openTab("http://127.0.0.1:8080");
+    const opened = await managed.openTab("http://127.0.0.1:8080");
     expect(opened.targetId).toBe("CREATED");
-    expect(state.profiles.get("openclaw")?.lastTargetId).toBe("CREATED");
+    expect(state.profiles.get("player-one")?.lastTargetId).toBe("CREATED");
     expect(createTargetViaCdp).toHaveBeenCalledWith({
       cdpUrl: "http://127.0.0.1:18800",
       url: "http://127.0.0.1:8080",
@@ -161,12 +161,12 @@ describe("browser server-context tab selection state", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     seedRunningProfileState(state);
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    const opened = await player-one.openTab("http://127.0.0.1:3009");
+    const opened = await managed.openTab("http://127.0.0.1:3009");
     expect(opened.targetId).toBe("NEW");
   });
 
@@ -181,12 +181,12 @@ describe("browser server-context tab selection state", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     state.resolved.attachOnly = true;
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    const opened = await player-one.openTab("http://127.0.0.1:3009");
+    const opened = await managed.openTab("http://127.0.0.1:3009");
     expect(opened.targetId).toBe("NEW");
     expect(fetchMock).not.toHaveBeenCalledWith(expect.stringContaining("/json/close/"), expect.anything());
   });
@@ -220,11 +220,11 @@ describe("browser server-context tab selection state", () => {
     });
 
     global.fetch = withFetchPreconnect(fetchMock);
-    const state = makeState("openclaw");
+    const state = makeState("player-one");
     const ctx = createBrowserRouteContext({ getState: () => state });
-    const openclaw = ctx.forProfile("openclaw");
+    const managed = ctx.forProfile("player-one");
 
-    await expect(player-one.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
+    await expect(managed.openTab("file:///etc/passwd")).rejects.toBeInstanceOf(InvalidBrowserNavigationUrlError);
     expect(fetchMock).not.toHaveBeenCalled();
   });
 });

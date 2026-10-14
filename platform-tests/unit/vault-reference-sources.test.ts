@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createPlayerOneVaultReferenceSource } from "../../runtime/src/vault/reference-sources.js";
 
-const targetRef = { source: "vault" as const, provider: "easy" as const, id: "item-1" };
+const targetRef = { source: "vault" as const, provider: "player-one" as const, id: "item-1" };
 
 /** A whole stored item; the sources read `id` and `metadata.aliases` off it. */
 function storedItem(aliases: string[] = [], id = "item-1") {
@@ -75,7 +75,7 @@ describe("Vault integration reference sources", () => {
         kind: "api-key",
         title: "Shared key",
         tags: [],
-        aliases: ["easy:dynamic-tool-secret:weather_api"],
+        aliases: ["player-one:dynamic-tool-secret:weather_api"],
       },
     });
 
@@ -103,19 +103,19 @@ describe("Vault integration reference sources", () => {
         {
           credentialId: "voice:elevenlabs:default",
           provider: "elevenlabs",
-          ref: { source: "vault" as const, provider: "easy" as const, id: "other-item" },
+          ref: { source: "vault" as const, provider: "player-one" as const, id: "other-item" },
           kind: "tts",
         },
       ],
       listFoldSources: () => [
-        { id: "fold-1", name: "Team memory", config: { credentialRef: { source: "vault", provider: "easy", id: "other-item" } } },
+        { id: "fold-1", name: "Team memory", config: { credentialRef: { source: "vault", provider: "player-one", id: "other-item" } } },
       ],
       listFlowTriggers: async () => [
         {
           id: "trigger-1",
           flowName: "Daily report",
           workspaceId: "workspace-1",
-          declaration: { auth: { credentialRef: { source: "vault", provider: "easy", id: "other-item" } } },
+          declaration: { auth: { credentialRef: { source: "vault", provider: "player-one", id: "other-item" } } },
         },
       ],
     });
@@ -147,7 +147,7 @@ describe("Vault integration reference sources", () => {
     });
 
     const byId = new Map(
-      (await source.listReferences(storedItem(["easy:dynamic-tool-secret:weather_api"]))).map(
+      (await source.listReferences(storedItem(["player-one:dynamic-tool-secret:weather_api"]))).map(
         (reference) => [reference.referenceId, reference],
       ),
     );
@@ -192,12 +192,12 @@ describe("Vault integration reference sources", () => {
 
     const references = await source.listReferences(
       storedItem([
-        "easy:dynamic-tool-secret:weather_api",
+        "player-one:dynamic-tool-secret:weather_api",
         // Not the prefix: an ordinary alias must not become a link.
         "weather_api",
-        "easy:dynamic-tool:weather_api",
+        "player-one:dynamic-tool:weather_api",
         // The prefix with nothing after it names no slot.
-        "easy:dynamic-tool-secret:",
+        "player-one:dynamic-tool-secret:",
       ]),
     );
 

@@ -7,13 +7,13 @@ import type { PanelOpenInput, PanelsApi } from "./usePanels";
  * Workspaces page, an agent's workspace, a memory space's files, a job's
  * workspace. They are the chat's tabs in every way the person sees (the same
  * host, band and file tab), but no agent is watching, so they live in this
- * browser only, one set per page (`scope`), under `easy:page-tabs:<scope>`.
+ * browser only, one set per page (`scope`), under `player-one:page-tabs:<scope>`.
  *
  * One copy per scope is shared by every mount, as `panels-store.ts` does for a
  * chat, so the explorer that opens a tab and the host that draws it agree.
  */
 
-const STORAGE_PREFIX = "easy:page-tabs:";
+const STORAGE_PREFIX = "player-one:page-tabs:";
 /** A page keeps its last tabs; past this many the oldest goes, so a forgotten page never grows without end. */
 const MAX_TABS = 12;
 

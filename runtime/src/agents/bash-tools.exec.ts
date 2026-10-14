@@ -2,7 +2,6 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { AgentTool, AgentToolResult } from "@earendil-works/pi-agent-core";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { PERMISSION_MODE_POLICIES } from "../canon/exec-permission-modes.js";
 import { loadConfig } from "../config/config.js";
 import {
@@ -140,13 +139,13 @@ function normalizeGoogleWorkspaceConnectionRef(ref: ExecConnectionRef): {
   itemRef: VaultRef;
   connectionRef: ConnectionRef;
 } {
-  if (ref.source === "vault" && ref.provider === "easy" && ref.id.trim()) {
+  if (ref.source === "vault" && ref.provider === "player-one" && ref.id.trim()) {
     const id = ref.id.trim();
     return {
-      itemRef: { source: "vault", provider: "easy", id },
+      itemRef: { source: "vault", provider: "player-one", id },
       connectionRef: {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: GOOGLE_WORKSPACE_ADAPTER,
         id,
       },
@@ -154,13 +153,13 @@ function normalizeGoogleWorkspaceConnectionRef(ref: ExecConnectionRef): {
   }
   if (
     ref.source === "connection" &&
-    ref.provider === "easy" &&
+    ref.provider === "player-one" &&
     ref.adapter === GOOGLE_WORKSPACE_ADAPTER &&
     ref.id.trim()
   ) {
     const id = ref.id.trim();
     return {
-      itemRef: { source: "vault", provider: "easy", id },
+      itemRef: { source: "vault", provider: "player-one", id },
       connectionRef: { ...ref, id },
     };
   }
@@ -789,16 +788,11 @@ export function createExecTool(
         }
         const runtimeEnv: Record<string, string> = {
           ...env,
-          // Both spellings (R2): tenant shell startup files read either.
           PLAYER_ONE_SHELL: "exec",
-          [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
         };
         const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
         if (cronJobId) {
-          // Both spellings (1.2 flip): tenant scripts read either; legacy composed
-          // from the canon pair.
           runtimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
-          runtimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
         }
         const shell = getShellConfig();
         const runtime = await prepareAgentExecRuntime({
@@ -1019,16 +1013,11 @@ export function createExecTool(
             }
             const runtimeEnv: Record<string, string> = {
               ...env,
-              // Both spellings (R2): tenant shell startup files read either.
               PLAYER_ONE_SHELL: "exec",
-              [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
             };
             const cronJobId = extractCronJobIdFromSessionKey(notifySessionKey);
             if (cronJobId) {
-              // Both spellings (1.2 flip): tenant scripts read either; legacy
-              // composed from the canon pair.
               runtimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
-              runtimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
             }
             const shell = getShellConfig();
             // A Vault-backed command runs through the launcher, which resolves

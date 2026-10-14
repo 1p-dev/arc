@@ -30,7 +30,7 @@ describe("resolveAuthProfileOrder", () => {
         "groq:player-one-infrastructure": {
           type: "api_key",
           provider: "groq",
-          keyRef: { source: "vault", provider: "easy", id: "managed-item" },
+          keyRef: { source: "vault", provider: "player-one", id: "managed-item" },
           metadata: { vaultManaged: "managed-infrastructure-groq-v1" },
         },
         "groq:operator": {

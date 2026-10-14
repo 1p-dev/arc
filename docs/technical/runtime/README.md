@@ -4,9 +4,9 @@ This page explains what runs inside [your installation](https://docs.1p.dev/part
 
 The runtime is the process everything else talks to. It holds chat sessions, builds the prompt for each turn, calls the model, runs the tools, writes the transcript, serves the web UI's connection and the public HTTP endpoints, and carries the background work. The web UI, the voice service, paired companion apps and the command line are its clients. Source lives in `runtime/src/`, the build output in `runtime/dist/`, and the running version is shown on Admin > Runtime (`/admin/gateway`).
 
-## The fork
+## Source and licence
 
-The runtime began as a fork of the open-source project OpenClaw, published under the MIT licence, and no longer tracks it: changes are made directly in the tree. `runtime/LICENSE` carries the upstream notice, which travels with the code wherever it is copied or distributed. What Easy adds on top of the agent runtime is the platform layer: named agents with roles, projects and workspaces, jobs and orchestration, Flowdown, the memory stack, the vault and the update gate, registered from `runtime/src/gateway/easy-registrations/`, whose `registration-order.json` lists the methods, tools and services it contributes. The npm package is named `easy`, and the directory is `runtime/`.
+The runtime is our own source and tracks no upstream: changes are made directly in the tree. `runtime/LICENSE` carries the MIT copyright and permission notice for the code it was derived from, which travels with the code wherever it is copied or distributed. What Player One adds on top of the agent runtime is the platform layer: named agents with roles, projects and workspaces, jobs and orchestration, Flowdown, the memory stack, the vault and the update gate, registered from `runtime/src/gateway/player-one-registrations/`, whose `registration-order.json` lists the methods, tools and services it contributes. The npm package is named `player-one`, and the directory is `runtime/`.
 
 ## What it serves
 

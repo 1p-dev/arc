@@ -62,11 +62,9 @@ describe("hasAnyWhatsAppAuth", () => {
  * The question the override cases cannot answer: a real install stores its
  * WhatsApp creds under the state dir, with no `PLAYER_ONE_OAUTH_DIR` set anywhere.
  * `resolveOAuthDir` falls back to `<stateDir>/credentials`, and the state dir
- * comes from the canon resolver, so these fixtures are shaped like a tenant
- * and the resolver picks the directory each one actually has: the existing
- * install keeps its `.openclaw` tree, a fresh one is born on `.easy`. If
- * either were missed, every WhatsApp install on that shape would be asked to
- * re-link.
+ * comes from the canon resolver, so this fixture is shaped like a tenant with
+ * its creds under `~/.1p`. If it were missed, every WhatsApp install on that
+ * shape would be asked to re-link.
  */
 describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
   let tempHome: string | undefined;
@@ -88,7 +86,7 @@ describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
     fs.writeFileSync(path.join(dir, "creds.json"), JSON.stringify({ me: {} }));
   }
 
-  it("finds the creds of an existing install, which keeps the old state-dir name", () => {
+  it("finds the creds of an install under the state dir", () => {
     seedCreds(".1p");
 
     const found = withEnv(
@@ -98,26 +96,7 @@ describe("hasAnyWhatsAppAuth without an oauth-dir override", () => {
         PLAYER_ONE_OAUTH_DIR: undefined,
         PLAYER_ONE_STATE_DIR: undefined,
         PLAYER_ONE_HOME: undefined,
-      },
-      () => hasAnyWhatsAppAuth({}),
-    );
-
-    expect(found).toBe(true);
-  });
-
-  it("finds the creds of a fresh install, which is born on the Player One state-dir name", () => {
-    seedCreds(".1p");
-
-    const found = withEnv(
-      {
-        HOME: tempHome,
-        USERPROFILE: tempHome,
-        PLAYER_ONE_OAUTH_DIR: undefined,
-        PLAYER_ONE_STATE_DIR: undefined,
-        PLAYER_ONE_HOME: undefined,
-        // The fast-path short-circuit answers the canonical old name without
-        // looking at the disk, which is exactly the branch a fresh install
-        // does not take.
+        // The fast-path short-circuit answers without looking at the disk.
         PLAYER_ONE_TEST_FAST: undefined,
       },
       () => hasAnyWhatsAppAuth({}),

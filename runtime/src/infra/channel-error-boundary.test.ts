@@ -45,7 +45,7 @@ describe("channel error boundary", () => {
 
     expect(handled).toBe(false);
     expect(consoleError).toHaveBeenCalledWith(
-      "[openclaw] Channel error boundary failed (discord:broken-account):",
+      "[player-one] Channel error boundary failed (discord:broken-account):",
       expect.stringContaining("boundary callback failed"),
     );
     consoleError.mockRestore();

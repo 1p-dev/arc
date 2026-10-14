@@ -24,7 +24,7 @@ describe("config irc", () => {
         irc: {
           host: "irc.libera.chat",
           nick: "player-one-bot",
-          channels: ["#openclaw"],
+          channels: ["#player-one"],
         },
       },
     });

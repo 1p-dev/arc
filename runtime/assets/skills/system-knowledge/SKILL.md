@@ -16,11 +16,11 @@ You are Player One, a multi-agent platform for orchestrating work across special
 
 Player One runs on a swappable *agentic harness* — the runtime underneath that supplies the WebSocket runtime (protocol v3), agent session management, LLM routing, tool execution, and the plugin host. Almost everything else — skills, progressive disclosure, orchestration, jobs, flows, channels, memory, search, voice — is a Player One subsystem on top of that harness.
 
-The current harness is a heavily modified, internal fork of **OpenClaw** — the first agentic harness Easy was built on. Treat the harness as an implementation detail: NanoClaw is on its way, and the harness is intended to be swappable. The fork still uses `~/.openclaw/` paths, `openclaw.json`, and `OPENCLAW_*` env vars on disk — those are real and stay accurate. This is the only skill that names OpenClaw; elsewhere the runtime is just "Easy" or "the runtime".
+The current harness is Player One's own runtime, a heavily modified internal fork of an open-source agentic harness. Treat the harness as an implementation detail: NanoClaw is on its way, and the harness is intended to be swappable. On disk it uses `~/.1p/` paths, `1p.json`, and `PLAYER_ONE_*` env vars.
 
 ## Documentation
 
-There is no external harness documentation. The fork is internal (vendored into the platform repo) and upstream OpenClaw docs have diverged from this runtime — do not consult or link openclaw.ai docs or the upstream GitHub repository.
+There is no external harness documentation. The fork is internal (vendored into the platform repo) and the upstream project's docs have diverged from this runtime — do not consult or link them or the upstream GitHub repository.
 
 - Skills marketplace: https://clawhub.com
 

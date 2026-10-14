@@ -99,7 +99,7 @@ describe("OpenAI OAuth connect CLI projection", () => {
         type: "oauth",
         provider: "openai-codex",
         expires: Date.now() + 60_000,
-        oauthRef: { source: "vault", provider: "easy", id: "oauth-item" },
+        oauthRef: { source: "vault", provider: "player-one", id: "oauth-item" },
       },
       store: { version: 1, profiles: {} },
     });

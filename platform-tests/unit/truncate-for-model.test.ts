@@ -126,7 +126,7 @@ describe("every #639 site still routes through the helper", () => {
 
   it("the gallery-index build resolves the helper for real, not as a stub", () => {
     // runtime/scripts/build-gallery-index.mjs bundles template-registry.ts outside any
-    // runtime and stubs `player-one-paths` there, because no `easy` package resolves
+    // runtime and stubs `player-one-paths` there, because no `player-one` package resolves
     // at build time. The truncation helper must NOT be stubbed the same way:
     // buildTemplateSearchText runs it over knowledge-file content, so the bytes
     // of the shipped index depend on the real implementation. Only the plugin
@@ -146,7 +146,7 @@ describe("every #639 site still routes through the helper", () => {
       // The helper is the runtime's since chunk 07 stage two, so a plugin site
       // reaches it through the player-one-infra seam and a runtime site imports the
       // module directly. Either import counts; a raw slice does not.
-      expect(source).toMatch(/from "(?:easy\/plugin-sdk\/player-one-infra|[^"]*truncate-for-model\.js)"/);
+      expect(source).toMatch(/from "(?:player-one\/plugin-sdk\/player-one-infra|[^"]*truncate-for-model\.js)"/);
       expect(source).toContain("truncateForModel(");
       for (const cap of site.caps) {
         expect(source).toContain(String(cap));

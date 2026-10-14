@@ -186,12 +186,12 @@ describe("resource status browser ownership", () => {
     setResourceMonitorSnapshotForTests(snapshot());
     browserRuntimeTesting.setProfileStatusReaderForTest(async () => [
       {
-        name: "easy",
+        name: "player-one",
         transport: "cdp",
         cdpPort: 18800,
         cdpUrl: "http://127.0.0.1:18800",
         color: "#ff4500",
-        driver: "openclaw",
+        driver: "player-one",
         running: true,
         tabCount: 3,
         isDefault: true,
@@ -206,7 +206,7 @@ describe("resource status browser ownership", () => {
       processes: { available: true, count: null, privateBytes: null, measuredCount: 0 },
       profiles: [
         {
-          profile: "easy",
+          profile: "player-one",
           transport: "cdp",
           processCount: null,
           state: "running",
@@ -223,7 +223,7 @@ describe("resource status browser ownership", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
     const liveDir = path.join(managedRoot, "client-one", "user-data");
     const orphanDir = path.join(managedRoot, "orphaned", "user-data");
-    const playerOneDir = path.join(managedRoot, "openclaw", "user-data");
+    const playerOneDir = path.join(managedRoot, "player-one", "user-data");
     const unconfiguredDir = path.join(managedRoot, "unconfigured", "user-data");
     const externalDir = path.resolve(CONFIG_DIR, "..", "external-browser", "user-data");
     resourceStatusTesting.setBrowserDepsForTest({
@@ -261,7 +261,7 @@ describe("resource status browser ownership", () => {
       ]) as never,
       loadConfig: (() => ({
         browser: {
-          defaultProfile: "openclaw",
+          defaultProfile: "player-one",
           profiles: {
             "client-one": {
               driver: "existing-session",
@@ -273,7 +273,7 @@ describe("resource status browser ownership", () => {
               userDataDir: orphanDir,
               color: "#654321",
             },
-            openclaw: { cdpPort: 19999, color: "#111111" },
+            "player-one": { cdpPort: 19999, color: "#111111" },
             external: {
               driver: "existing-session",
               userDataDir: externalDir,
@@ -323,7 +323,7 @@ describe("resource status browser ownership", () => {
     expect(notes.get(101)).toBe("browser session, profile client-one, idle 1m");
     expect(notes.get(102)).toBe("browser session, profile client-one, idle 1m");
     expect(notes.get(103)).toBe("orphan, will be reaped");
-    expect(notes.get(104)).toBe("managed browser profile easy");
+    expect(notes.get(104)).toBe("managed browser profile player-one");
     expect(notes.get(105)).toBeUndefined();
     expect(notes.get(106)).toBeUndefined();
     expect(notes.get(107)).toBeUndefined();
@@ -364,7 +364,7 @@ describe("resource status browser ownership", () => {
       measuredCount: 0,
     });
     expect(payload.browser.profiles).toContainEqual({
-      profile: "easy",
+      profile: "player-one",
       transport: "cdp",
       processCount: 1,
       state: "running",

@@ -15,7 +15,6 @@
  * indexer configured, a sink with one.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV } from "../../runtime/src/canon/env-names.js";
 
 const bus = vi.hoisted(() => ({
   initializeDomainEventBus: vi.fn(),
@@ -61,7 +60,7 @@ const api = { logger } as never;
 
 let directory: string;
 const saved: Record<string, string | undefined> = {};
-const ENV_KEYS = ["SEARCH_INDEXER_URL", PLAYER_ONE_CONFIG_PATH_ENV.easy, PLAYER_ONE_CONFIG_PATH_ENV.legacy, "HOME", "USERPROFILE"] as const;
+const ENV_KEYS = ["SEARCH_INDEXER_URL", "PLAYER_ONE_CONFIG_PATH", "HOME", "USERPROFILE"] as const;
 
 /** A fresh module AND a fresh boot record. The initialised flag lives on a
  *  `resolveGlobalSingleton` slot, so `vi.resetModules()` alone hands back a new
@@ -83,7 +82,6 @@ beforeEach(() => {
   process.env.HOME = directory;
   delete process.env.USERPROFILE;
   process.env.PLAYER_ONE_CONFIG_PATH = join(directory, "config", "1p.json");
-  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = process.env.PLAYER_ONE_CONFIG_PATH;
   delete process.env.SEARCH_INDEXER_URL;
   bus.initializeDomainEventBus.mockClear();
   bus.registerDomainEventSink.mockClear();

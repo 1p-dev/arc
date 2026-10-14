@@ -15,7 +15,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   exec: "Run command",
   bash: "Run command",
   process: "Manage process",
-  // Player One core -- sessions (G1 fork prefixes most core tools with oc_)
+  // Player One core -- sessions (most core tools carry the oc_ prefix)
   oc_sessions_list: "List sessions",
   oc_sessions_history: "Session history",
   oc_sessions_send: "Send to session",
@@ -24,7 +24,7 @@ export const TOOL_DISPLAY_NAMES: Record<string, string> = {
   oc_session_status: "Session status",
   oc_agents_list: "List agents",
   oc_subagents: "Subagents",
-  // Player One core -- web (not prefixed in G1 fork)
+  // Player One core -- web (not prefixed)
   web_search: "Search the web",
   web_fetch: "Fetch webpage",
   // Player One core -- browser

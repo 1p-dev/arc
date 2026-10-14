@@ -101,8 +101,8 @@ describe("the tool catalog is one Map across the plugin loader's second graph", 
 
   it("seeds the built-in mirror once and hands both graphs the same entries", () => {
     expect(pluginGraph.getTool("timer")).toBe(getTool("timer"));
-    expect(pluginGraph.listTools().filter((t) => t.source === "openclaw")).toHaveLength(
-      listTools().filter((t) => t.source === "openclaw").length,
+    expect(pluginGraph.listTools().filter((t) => t.source === "player-one")).toHaveLength(
+      listTools().filter((t) => t.source === "player-one").length,
     );
   });
 

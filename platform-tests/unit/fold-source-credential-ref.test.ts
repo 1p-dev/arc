@@ -23,8 +23,8 @@ import {
 describe("parseFoldSourceCredentialRef", () => {
   it("accepts exactly a native vault ref, and trims the id", () => {
     expect(
-      parseFoldSourceCredentialRef({ source: "vault", provider: "easy", id: "  item-1  " }),
-    ).toEqual({ source: "vault", provider: "easy", id: "item-1" });
+      parseFoldSourceCredentialRef({ source: "vault", provider: "player-one", id: "  item-1  " }),
+    ).toEqual({ source: "vault", provider: "player-one", id: "item-1" });
   });
 
   it("refuses anything that is not an object", () => {
@@ -45,7 +45,7 @@ describe("parseFoldSourceCredentialRef", () => {
     expect(() =>
       parseFoldSourceCredentialRef({
         source: "vault",
-        provider: "easy",
+        provider: "player-one",
         id: "item-1",
         token: "sk-live-smuggled",
       }),
@@ -53,10 +53,10 @@ describe("parseFoldSourceCredentialRef", () => {
   });
 
   it("refuses a foreign source or provider, and an absent or over-long id", () => {
-    const valid = { source: "vault", provider: "easy", id: "item-1" };
+    const valid = { source: "vault", provider: "player-one", id: "item-1" };
     for (const [label, ref] of [
       ["legacy vault: source", { ...valid, source: "vault:legacy" }],
-      ["foreign provider", { ...valid, provider: "openclaw" }],
+      ["foreign provider", { ...valid, provider: "onepassword" }],
       ["empty id", { ...valid, id: "" }],
       ["whitespace id", { ...valid, id: "   " }],
       ["non-string id", { ...valid, id: 12 }],
@@ -84,8 +84,8 @@ describe("parseFoldSourceCredentialRef", () => {
 describe("optionalFoldSourceCredentialRef", () => {
   it("lets undefined through and parses anything else, including null", () => {
     expect(optionalFoldSourceCredentialRef(undefined)).toBeUndefined();
-    expect(optionalFoldSourceCredentialRef({ source: "vault", provider: "easy", id: "i" })).toEqual(
-      { source: "vault", provider: "easy", id: "i" },
+    expect(optionalFoldSourceCredentialRef({ source: "vault", provider: "player-one", id: "i" })).toEqual(
+      { source: "vault", provider: "player-one", id: "i" },
     );
     // Null is not "absent": a caller that meant to clear the credential must
     // say so with undefined, not with a value the parser would have to guess at.
@@ -123,7 +123,7 @@ describe("rejectLegacyFoldSourceCredentialInput", () => {
       rejectLegacyFoldSourceCredentialInput({
         displayName: "ok",
         endpointUrl: "https://fold.example",
-        credentialRef: { source: "vault", provider: "easy", id: "i" },
+        credentialRef: { source: "vault", provider: "player-one", id: "i" },
       }),
     ).not.toThrow();
   });

@@ -105,8 +105,7 @@ function tenant171() {
 /**
  * A brand-new install on a home-default layout: an empty home, no config, no
  * state. Nothing here is seeded -- the point of the shape is that the boot
- * itself decides the names, and the canon resolver's fresh-install default is
- * the Player One one.
+ * itself creates the state dir and config, where the canon resolver says.
  *
  * The k8s equivalent is `tenant-fresh` below, which is a different question:
  * there the config file is seeded by the container pre-flight before any
@@ -130,13 +129,12 @@ function fresh() {
  * chooses is the name the resolver then finds and agrees with for the life of
  * the install.
  *
- * Until 2026-09-03 that name was hardcoded to the legacy one, so a fresh tenant
- * was born on it whatever the resolver would have chosen. The pre-flight now
- * asks the canon, and this shape is what proves it end to end.
+ * The pre-flight asks the canon for that name, and this shape is what proves
+ * it end to end.
  *
- * The mounted home keeps the name the CHART gives it: nothing in the container
- * may rename a mountpoint, and the 1.1 ruling leaves that to infra. What this
- * shape asserts about the home is only that nothing new appears beside it.
+ * The mounted home belongs to the CHART: nothing in the container may replace
+ * a mountpoint. What this shape asserts about the home is only that it is still
+ * the chart's directory, with the config link the pre-flight leaves in it.
  */
 function tenantFresh() {
   fs.mkdirSync(path.join(root, "state"), { recursive: true });
@@ -144,17 +142,16 @@ function tenantFresh() {
 }
 
 /**
- * A migrated bare-metal host: a REAL `~/.1p` with no path
- * env pinning it and no kernel mountpoint under the home, which is the only
- * layout the Player One-name alias step is allowed to write to. `/home/node` is the
- * bind mount, so `~/.1p` inside it is an ordinary directory.
+ * A bare-metal host: a REAL `~/.1p` with no path env pinning it
+ * and no kernel mountpoint under the home. `/home/node` is the bind mount, so
+ * `~/.1p` inside it is an ordinary directory.
  */
 function baremetal() {
   const home = path.join(root, "home");
-  const old = path.join(home, ".1p");
-  fs.mkdirSync(old, { recursive: true });
+  const stateDir = path.join(home, ".1p");
+  fs.mkdirSync(stateDir, { recursive: true });
 
-  writeJson(path.join(old, "1p.json"), {
+  writeJson(path.join(stateDir, "1p.json"), {
     gateway: { mode: "local" },
     agents: {
       defaults: {},
@@ -168,8 +165,8 @@ function baremetal() {
       allow: ["team-orchestration"],
     },
   });
-  write(path.join(old, "workspaces", "main", "SOUL.md"), "# soul\n");
-  writeJson(path.join(old, "workspaces", "main", "fold-binding.json"), {
+  write(path.join(stateDir, "workspaces", "main", "SOUL.md"), "# soul\n");
+  writeJson(path.join(stateDir, "workspaces", "main", "fold-binding.json"), {
     system_root: "/home/node/.1p/workspaces/main",
     fold_root_path: "/data/workspaces/main",
   });

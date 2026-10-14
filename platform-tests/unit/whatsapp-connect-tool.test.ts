@@ -83,7 +83,7 @@ vi.mock("../../runtime/src/agents/tools/serve-file.js", async (importOriginal) =
 }));
 
 // The tool asks the shared dist probe where the SHIPPED extensions are, and
-// left real that probe resolves the `easy` package from this checkout -- whose
+// left real that probe resolves the `player-one` package from this checkout -- whose
 // `runtime/dist/extensions/whatsapp/login-qr-api.js` is a REAL compiled
 // module. The tool would then load that instead of the stub below, and every
 // case here would exercise the live WhatsApp extension. Pointed at an empty

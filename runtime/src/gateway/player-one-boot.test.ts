@@ -24,7 +24,6 @@ import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 
 const reconcilerMocks = vi.hoisted(() => ({ disposers: [] as Array<ReturnType<typeof vi.fn>> }));
 
@@ -231,10 +230,8 @@ let root: string;
 let workspace: string;
 const savedEnv = new Map<string, string | undefined>();
 const ENV_KEYS = [
-  PLAYER_ONE_CONFIG_PATH_ENV.easy,
-  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_STATE_DIR",
   "PLAYER_ONE_BOOT_HEAPSNAPSHOT",
 ] as const;
 
@@ -439,7 +436,7 @@ describe("runPlayerOneBootSequence", () => {
  * span in the timing JSON: on tenant-1a2b3c4e the availability sweep marked six
  * rows in the database and left no trace of having run.
  */
-// The 0.3.274 shakedown, instance.example.com upgraded from 0.3.255: for about ten
+// The 0.3.274 shakedown, a tenant upgraded from 0.3.255: for about ten
 // seconds of boot the router failed open onto claude-opus-5, claude-sonnet-5
 // and gpt-5.6-sol/terra (`route.quarantine_fail_open`), until the config's
 // stale pins and the routing store's chains were moved to their successors.

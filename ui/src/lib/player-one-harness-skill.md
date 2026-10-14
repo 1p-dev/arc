@@ -1,5 +1,5 @@
 ---
-name: easy
+name: player-one
 description: "Work with the operator's Player One instance through its MCP server: talk to Player One's agents, read their chats, answer the decisions waiting for the operator, search what Player One knows, and take on work Player One leaves for you. Use when the user mentions Player One, its agents or its projects, or asks you to connect to Player One and watch."
 metadata:
   version: "1.1.0"
@@ -7,7 +7,7 @@ metadata:
 
 # Player One
 
-Player One is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator. You reach it through the MCP server named `easy`, with a key of your own. Player One knows you as a contact of your own, so what you say is shown as yours and never as the operator's words.
+Player One is the operator's own AI workspace: agents that work in chats, filed under projects, and a queue of decisions that wait for the operator. You reach it through the MCP server named `player-one`, with a key of your own. Player One knows you as a contact of your own, so what you say is shown as yours and never as the operator's words.
 
 ## Tools
 

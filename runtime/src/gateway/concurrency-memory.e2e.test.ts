@@ -341,7 +341,7 @@ describe("what a concurrent burst holds", () => {
     const token = `memory-${process.pid}`;
     process.env.PLAYER_ONE_GATEWAY_TOKEN = token;
 
-    const workspaceDir = path.join(tempHome, "openclaw");
+    const workspaceDir = path.join(tempHome, "player-one");
     await fsp.mkdir(workspaceDir, { recursive: true });
     const configDir = path.join(tempHome, ".1p");
     await fsp.mkdir(configDir, { recursive: true });

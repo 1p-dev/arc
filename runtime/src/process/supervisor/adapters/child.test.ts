@@ -98,7 +98,7 @@ describe("createChildAdapter", () => {
   it("keeps a private process group in service-managed runtime", async () => {
     const originalPlatform = Object.getOwnPropertyDescriptor(process, "platform");
     Object.defineProperty(process, "platform", { value: "linux", configurable: true });
-    process.env.PLAYER_ONE_SERVICE_MARKER = "openclaw";
+    process.env.PLAYER_ONE_SERVICE_MARKER = "player-one";
     try {
       const { adapter } = await createAdapterHarness({ pid: 7777 });
 

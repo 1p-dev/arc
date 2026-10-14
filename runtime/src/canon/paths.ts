@@ -3,25 +3,14 @@
  *
  * Player One keeps two roots on purpose, and they coincide only on bare metal:
  *
- *   the STATE DIR   -- `EASY_STATE_DIR` (or its legacy OpenClaw spelling), else the
- *                      config home. Mutable runtime state: the live config
- *                      file, per-agent registration and session stores, the
- *                      databases. `/data/state` on a k8s tenant, the config
- *                      home on mai.
- *   the CONFIG HOME -- an existing `~/.1p` first, real or the migration's
- *                      symlink onto `~/.1p`; else an existing
- *                      `~/.openclaw`; else `~/.easy`. Two DISTINCT real trees
- *                      keep the old one and say so loudly (the split valve in
- *                      `./config-path.ts`). Under the effective home
- *                      (`EASY_HOME`, or its legacy OpenClaw spelling, else HOME). The
- *                      intentionally HOME-managed trees: workspaces, synced
- *                      and custom skills, skill-data, agent templates,
- *                      extensions, the canonical auth store.
- *
- * Both names work everywhere and mean the same thing (R1 stage 1): the Player One
- * spelling is preferred, the old one accepted, and nothing here creates a tree
- * or a file under the new name -- `./env-names.ts` owns the pairs, and
- * `./config-path.ts` owns the two "preferred when present" rules.
+ *   the STATE DIR   -- `PLAYER_ONE_STATE_DIR`, else the config home. Mutable
+ *                      runtime state: the live config file, per-agent
+ *                      registration and session stores, the databases.
+ *                      `/data/state` on a k8s tenant, the config home on mai.
+ *   the CONFIG HOME -- `~/.1p` under the effective home (`PLAYER_ONE_HOME`,
+ *                      else HOME). The intentionally HOME-managed trees:
+ *                      workspaces, synced and custom skills, skill-data, agent
+ *                      templates, extensions, the canonical auth store.
  *
  * A path check that passes on mai therefore proves nothing about k8s. Every
  * consumer, runtime or plugin, picks the root its artefact actually lives in
@@ -39,20 +28,12 @@
  * TypeScript and is source-pinned in `config-path.test.ts`.
  */
 
-import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { resolvePathViaExistingAncestorSync } from "../infra/boundary-path.js";
 import { resolveRequiredHomeDir } from "../infra/home-dir.js";
 import { normalizeWindowsPathForComparison } from "../infra/path-guards.js";
-import {
-  PLAYER_ONE_STATE_DIRNAME,
-  LEGACY_STATE_DIRNAMES,
-  NEW_STATE_DIRNAME,
-  resolveCanonicalConfigPath,
-  resolvePreferredConfigHome,
-  resolveStateDir,
-} from "./config-path.js";
+import { resolveCanonicalConfigPath, resolveConfigHome, resolveStateDir } from "./config-path.js";
 
 type Env = NodeJS.ProcessEnv;
 
@@ -70,9 +51,7 @@ export const WORKSPACE_STATE_FILENAME = "workspace-state.json";
 
 /**
  * The state dir: `PLAYER_ONE_STATE_DIR` (trimmed, `~`-expanded, resolved), else
- * an existing `~/.easy`, else an existing `~/.openclaw`, else an existing
- * legacy dir, else `~/.1p`.
- * Delegates to the config-location fact; kept here as the one Player One-named entry.
+ * `~/.1p`. Delegates to the config-location fact.
  */
 export function resolvePlayerOneStateDir(env: Env = process.env): string {
   return resolveStateDir(env);
@@ -85,25 +64,19 @@ export function playerOneStatePath(...segments: string[]): string {
 
 /**
  * The live config file: `PLAYER_ONE_CONFIG_PATH` (trimmed, `~`-expanded,
- * resolved), else `<stateDir>/1p.json` where the Player One name is present and
- * `<stateDir>/1p.json` where only an older one is. This is the canonical answer;
- * the runtime's existing-candidate preference (`resolveConfigPathCandidate`,
- * which also honours legacy filenames and dirs) gives the same answer on every
- * Player One layout, which `paths.test.ts` pins.
+ * resolved), else `<stateDir>/1p.json`.
  */
 export function resolvePlayerOneConfigPath(env: Env = process.env): string {
   return resolveCanonicalConfigPath(env);
 }
 
 /**
- * The config home under the effective home (`EASY_HOME`, else its legacy OpenClaw spelling,
- * else HOME, else the OS home): an existing `~/.1p` first, else an
- * existing `~/.openclaw`, else `~/.easy` (`config-path.ts`'s
- * resolvePreferredConfigHome). NOT the state dir: on a k8s tenant the two
- * diverge, and mixing them up stays invisible until it reaches one.
+ * The config home, `~/.1p` under the effective home (`PLAYER_ONE_HOME`, else
+ * HOME, else the OS home). NOT the state dir: on a k8s tenant the two diverge,
+ * and mixing them up stays invisible until it reaches one.
  */
 export function resolvePlayerOneConfigHome(env: Env = process.env, homedir: () => string = os.homedir): string {
-  return resolvePreferredConfigHome(() => resolveRequiredHomeDir(env, homedir), env);
+  return resolveConfigHome(() => resolveRequiredHomeDir(env, homedir));
 }
 
 /**
@@ -114,8 +87,8 @@ export function resolvePlayerOneConfigHome(env: Env = process.env, homedir: () =
  * credentials root from a home a scoped run supplies, and passing that through
  * `resolvePlayerOneConfigHome` would let HOME win over it (#553).
  */
-export function playerOneConfigHomeUnder(home: string, env: Env = process.env): string {
-  return resolvePreferredConfigHome(() => home, env);
+export function playerOneConfigHomeUnder(home: string): string {
+  return resolveConfigHome(() => home);
 }
 
 /** A path under the config home. */
@@ -123,52 +96,13 @@ export function playerOneConfigHomePath(...segments: string[]): string {
   return path.join(resolvePlayerOneConfigHome(), ...segments);
 }
 
-/**
- * Every place a config-home file may already be: under the config home first,
- * then under each spelling of it (`~/.openclaw`, `~/.easy`). For a guard that
- * must cover the file wherever it is, and for `resolveConfigHomeFile`.
- */
-export function configHomeFileCandidates(
-  name: string,
-  env: Env = process.env,
-  homedir: () => string = os.homedir,
-): string[] {
-  const home = resolveRequiredHomeDir(env, homedir);
-  const preferred = path.join(
-    resolvePreferredConfigHome(() => home, env),
-    name,
-  );
-  const spellings = [NEW_STATE_DIRNAME, PLAYER_ONE_STATE_DIRNAME].map((dir) => path.join(home, dir, name));
-  return [preferred, ...spellings.filter((candidate) => candidate !== preferred)];
-}
-
-/**
- * A file that belongs under the config home: there, unless the file already
- * exists under the other spelling, which then stays in use so what it holds is
- * never orphaned by a fresh copy beside it. Creates nothing. For files that
- * were once written to a literal `~/.1p` path (the exec approvals file
- * and its socket), which on a fresh `~/.1p` install created the old tree.
- */
+/** A file that belongs under the config home. Creates nothing. */
 export function resolveConfigHomeFile(
   name: string,
   env: Env = process.env,
   homedir: () => string = os.homedir,
 ): string {
-  const [preferred, ...others] = configHomeFileCandidates(name, env, homedir);
-  if (existsQuietly(preferred)) {
-    return preferred;
-  }
-  return others.find(existsQuietly) ?? preferred;
-}
-
-function existsQuietly(candidate: string): boolean {
-  try {
-    // lstat, so a socket or a dangling link still counts as there.
-    fs.lstatSync(candidate);
-    return true;
-  } catch {
-    return false;
-  }
+  return path.join(resolvePlayerOneConfigHome(env, homedir), name);
 }
 
 /** `<stateDir>/agents`. */
@@ -263,13 +197,7 @@ export function resolvePlayerOneWorkspaceBase(env: Env = process.env): string {
  *
  * The local path is usually PERSISTED: `knowledge/fold-manager.ts` derives it
  * from a `memory_systems.system_root` row and compares the result against a
- * Fold project's stored `root_path`. Rows written before the 2026-09-02
- * spelling flip say `~/.openclaw/...` and rows written after say `~/.easy/...`
- * -- for the same directory, since one is a symlink onto the other and no row
- * is ever rewritten. Both must translate to the SAME Fold path, or a healthy
- * binding reads as gone and the heal re-adopts the world; hence the prefix
- * match runs over `canon/path-spellings.ts` rather than the base alone. The
- * OUTPUT is unchanged for every path that matched before.
+ * Fold project's stored `root_path`.
  */
 export function toFoldPath(localPath: string, env: Env = process.env): string {
   const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
@@ -278,12 +206,11 @@ export function toFoldPath(localPath: string, env: Env = process.env): string {
   }
 
   const base = resolvePlayerOneWorkspaceBase(env);
-  const relative = stripHomeSpellingPrefix(base, localPath, env); // e.g. "/bay"
-  if (relative === undefined) {
+  if (!localPath.startsWith(base)) {
     return localPath;
   }
 
-  return path.posix.join(foldPrefix, relative);
+  return path.posix.join(foldPrefix, localPath.slice(base.length)); // e.g. "/bay"
 }
 
 /**
@@ -303,8 +230,8 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
   const normalised = path.posix.normalize(foldPath);
   const foldPrefix = env.FOLD_WORKSPACE_PREFIX?.trim();
   if (!foldPrefix) {
-    // Either spelling of the config home, and never the filesystem.
-    return relativeWithin(base, normalised, { env, realpath: false }) === null ? undefined : normalised;
+    // Never the filesystem.
+    return relativeWithin(base, normalised, { realpath: false }) === null ? undefined : normalised;
   }
   const relative = path.posix.relative(path.posix.normalize(foldPrefix), normalised);
   if (relative.startsWith("..") || path.posix.isAbsolute(relative)) {
@@ -314,43 +241,29 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
 }
 
 /* ------------------------------------------------------------------------- *
- * The two spellings of one tree, and the comparison API built on them.
+ * The comparison API.
  *
  * ONE API, because the fleet had about fifty of them. Every module that needed
  * to ask "is this path inside that root" grew its own three-line helper --
  * `isPathInside`, `pathIsWithin`, `isInside`, `isInsideDirectory`,
  * `relativePathInside`, `comparablePath`, `normaliseLocalPath`, `samePath`, a
  * bare `startsWith(root + sep)` -- and each answered a slightly different
- * question. Deploy 93 (mai, 2026-09-02) is what that costs: the runtime
- * refused to start because ONE of them compared
- * `/home/.../.1p/hooks/transforms` against
- * `/home/.../.1p/hooks/transforms` and called them different directories.
+ * question.
  *
- * They are not different directories. Since the 2026-09-02 resolver ruling the
- * Easy name wins wherever it exists, and on every migrated host `~/.openclaw`
- * is a symlink onto `~/.1p`. So the config home has TWO SPELLINGS: a path
- * persisted or configured before the flip carries the old one, anything
- * derived now carries the new one, and comparing those as bytes is the bug.
- *
- * THE CONTRACT. Each comparison answers in three steps and stops at the first
+ * THE CONTRACT. Each comparison answers in two steps and stops at the first
  * that succeeds:
  *
  *   1. LEXICAL, on `path.resolve`d inputs. Byte-for-byte what the fifty local
  *      helpers did, so every answer they gave, this gives -- and where they
  *      returned a remainder, this returns the same remainder.
- *   2. HOME SPELLINGS. The base is retried under every other spelling of the
- *      config home. This applies ONLY to a path under `<home>/<state-dirname>`:
- *      a tenant's `/data/state`, a `WORKSPACE_BASE_PATH` override, a workspace
- *      on its own volume and every unrelated root have exactly one spelling and
- *      behave as they always did.
- *   3. REALPATH, only when the first two failed AND both sides resolve on
- *      disk, through `infra/boundary-path.ts`'s segment walk -- the one that
- *      keeps working when the tail of the path does not exist yet, which is
- *      what `agent-protected-path.ts` relies on. It can only ever turn a "no"
- *      into a "yes", and only when the two paths name literally the same entry:
- *      another symlink, a bind mount, a `/var` that is really `/private/var`.
- *      A caller for which that is wrong passes `{ realpath: false }`; a caller
- *      that already canonicalised both sides gets this step as a no-op.
+ *   2. REALPATH, only when the first failed AND both sides resolve on disk,
+ *      through `infra/boundary-path.ts`'s segment walk -- the one that keeps
+ *      working when the tail of the path does not exist yet, which is what
+ *      `agent-protected-path.ts` relies on. It can only ever turn a "no" into a
+ *      "yes", and only when the two paths name literally the same entry: a
+ *      symlink, a bind mount, a `/var` that is really `/private/var`. A caller
+ *      for which that is wrong passes `{ realpath: false }`; a caller that
+ *      already canonicalised both sides gets this step as a no-op.
  *
  * The order is what keeps the hot paths cheap: no syscall is made unless a
  * comparison was about to fail.
@@ -363,85 +276,14 @@ export function fromFoldPath(foldPath: string, env: Env = process.env): string |
  *
  * AND: take the remainder from `relativeWithin`, never from `isWithin` plus a
  * separate `path.relative`. Asking twice gives a correct "yes" and a remainder
- * that climbs out of the tree -- containment matched the twin spelling, the
- * remainder was measured against the original, and the caller receives
- * `../../.1p/workspaces/bay/notes.txt`.
- *
- * ## What must NOT be normalised: `toFoldPath`'s OUTPUT
- *
- * Every comparison here is spelling-safe. `toFoldPath` below is not a
- * comparison: its result is a WIRE VALUE, written into Fold as a project's
- * `root_path` and held there. Normalising the output -- picking one spelling
- * for a host with no `FOLD_WORKSPACE_PREFIX`, where the local path is returned
- * verbatim today -- would make every binding Fold already holds read as a
- * root that moved, and the heal would relocate and re-index the world. That is
- * the precise failure this module exists to prevent, so the asymmetry is
- * deliberate: the OUTPUT stays byte-identical, and the CONSUMERS
- * (`knowledge/fold-manager.ts` foldPathEquals / foldPathContains,
- * `knowledge/fold-heal.ts`) compare it through the API in both modes.
- * Approved by the coordinator, 2026-09-02. Do not "fix" it.
+ * that climbs out of the tree when containment matched through a symlink.
  * ------------------------------------------------------------------------- */
 
-/** Every dirname the config home has ever had, Player One first. */
-const STATE_DIRNAMES: readonly string[] = [PLAYER_ONE_STATE_DIRNAME, NEW_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
-
-/**
- * The same path written under each spelling of the config home, the given one
- * first. A path that is not under `<home>/<state-dirname>` has exactly one
- * spelling and is returned alone.
- */
-export function homeSpellingVariants(
-  target: string,
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = os.homedir,
-): string[] {
-  const home = resolveRequiredHomeDir(env, homedir);
-  for (const dirname of STATE_DIRNAMES) {
-    const root = path.join(home, dirname);
-    if (target !== root && !target.startsWith(root + path.sep)) {
-      continue;
-    }
-    const rest = target.slice(root.length);
-    return [
-      target,
-      ...STATE_DIRNAMES.filter((other) => other !== dirname).map((other) => path.join(home, other) + rest),
-    ];
-  }
-  return [target];
-}
-
-/**
- * `candidate` with `base` (in EITHER spelling) removed from the front, or
- * `undefined` when it is under neither.
- *
- * The given spelling is tried first and byte-for-byte as it always was -- a
- * plain `startsWith` with no separator guard -- so every path that matched
- * before this module existed matches identically now, and the remainder it
- * returns is the same string. The twin spellings are tried only afterwards,
- * which makes this purely additive: the only new answers are for paths that
- * used to be missed.
- */
-export function stripHomeSpellingPrefix(
-  base: string,
-  candidate: string,
-  env: NodeJS.ProcessEnv = process.env,
-  homedir: () => string = os.homedir,
-): string | undefined {
-  for (const spelling of homeSpellingVariants(base, env, homedir)) {
-    if (candidate.startsWith(spelling)) {
-      return candidate.slice(spelling.length);
-    }
-  }
-  return undefined;
-}
-
 export type PathCompareOptions = {
-  env?: NodeJS.ProcessEnv;
-  homedir?: () => string;
   /**
-   * Consult the filesystem when the lexical and spelling steps both fail
-   * (default true). Set false for a comparison that must stay pure string --
-   * a decision about how a path was WRITTEN rather than where it points.
+   * Consult the filesystem when the lexical step fails (default true). Set
+   * false for a comparison that must stay pure string -- a decision about how
+   * a path was WRITTEN rather than where it points.
    */
   realpath?: boolean;
 };
@@ -468,27 +310,15 @@ function lexicalRelative(base: string, candidate: string): string | null {
 }
 
 /**
- * `candidate` relative to `base`, matching `base` in either spelling of the
- * config home and, failing that, through the filesystem. `""` means the
- * candidate IS the base; `null` means it is not inside it.
+ * `candidate` relative to `base`, lexically and, failing that, through the
+ * filesystem. `""` means the candidate IS the base; `null` means it is not
+ * inside it.
  */
 export function relativeWithin(base: string, candidate: string, options: PathCompareOptions = {}): string | null {
-  const env = options.env ?? process.env;
-  const homedir = options.homedir ?? os.homedir;
-  const target = comparablePath(candidate);
-
-  const direct = lexicalRelative(comparablePath(base), target);
+  const direct = lexicalRelative(comparablePath(base), comparablePath(candidate));
   if (direct !== null) {
     return direct;
   }
-
-  for (const spelling of homeSpellingVariants(path.resolve(base), env, homedir)) {
-    const viaSpelling = lexicalRelative(comparablePath(spelling), target);
-    if (viaSpelling !== null) {
-      return viaSpelling;
-    }
-  }
-
   if (options.realpath === false) {
     return null;
   }
@@ -512,7 +342,7 @@ export function isSamePath(a: string, b: string, options: PathCompareOptions = {
  *
  * The LONGEST containing root wins, which is what makes a nested Workspace own
  * its own subtree instead of the parent claiming it. The root comes back as it
- * was given, never rewritten: a persisted row keeps its own spelling.
+ * was given, never rewritten: a persisted row keeps its own bytes.
  *
  * For callers whose roots are plain strings. The two longest-match callers in
  * this tree -- `events/workspace-watcher.ts` and

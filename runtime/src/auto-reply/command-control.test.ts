@@ -869,12 +869,12 @@ describe("control command parsing", () => {
   it("ignores telegram commands addressed to other bots", () => {
     expect(
       hasControlCommand("/help@otherbot", undefined, {
-        botUsername: "openclaw",
+        botUsername: "player_one_bot",
       }),
     ).toBe(false);
     expect(
-      hasControlCommand("/help@player-one", undefined, {
-        botUsername: "openclaw",
+      hasControlCommand("/help@player_one_bot", undefined, {
+        botUsername: "player_one_bot",
       }),
     ).toBe(true);
   });

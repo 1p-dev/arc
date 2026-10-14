@@ -35,13 +35,13 @@ function deps(overrides: Partial<PhoneLineToolDependencies> = {}): PhoneLineTool
       modelUrl: "https://t.example.test/v1",
       webhookUrl: `https://t.example.test/webhooks/${line.lineId}`,
       key: {
-        ref: { source: "vault" as const, provider: "easy" as const, id: "item-key" },
+        ref: { source: "vault" as const, provider: "player-one" as const, id: "item-key" },
         commandRef: "vault:{item-key}",
         name: `phone-line-${line.lineId}-key`,
         prefix: "ek_abcdefghi…",
       },
       webhookSecret: {
-        ref: { source: "vault" as const, provider: "easy" as const, id: "item-secret" },
+        ref: { source: "vault" as const, provider: "player-one" as const, id: "item-secret" },
         commandRef: "vault:{item-secret}",
         name: `phone-line-${line.lineId}-webhook-secret`,
       },

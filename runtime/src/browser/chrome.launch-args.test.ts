@@ -22,20 +22,20 @@ const RESOLVED: ResolvedBrowserConfig = {
   noSandbox: false,
   attachOnly: false,
   ssrfPolicy: { allowPrivateNetwork: true },
-  defaultProfile: "openclaw",
+  defaultProfile: "player-one",
   profiles: {
-    openclaw: { cdpPort: 18800, color: "#FF4500" },
+    "player-one": { cdpPort: 18800, color: "#FF4500" },
   },
 } as ResolvedBrowserConfig;
 
 const PROFILE: ResolvedBrowserProfile = {
-  name: "openclaw",
+  name: "player-one",
   cdpUrl: "http://127.0.0.1:18800",
   cdpPort: 18800,
   cdpHost: "127.0.0.1",
   cdpIsLoopback: true,
   color: "#FF4500",
-  driver: "openclaw",
+  driver: "player-one",
   attachOnly: false,
 } as ResolvedBrowserProfile;
 
@@ -87,19 +87,19 @@ describe("browser chrome launch args", () => {
         noSandbox: false,
         attachOnly: false,
         ssrfPolicy: { allowPrivateNetwork: true },
-        defaultProfile: "openclaw",
+        defaultProfile: "player-one",
         profiles: {
-          openclaw: { cdpPort: 18800, color: "#FF4500" },
+          "player-one": { cdpPort: 18800, color: "#FF4500" },
         },
       },
       profile: {
-        name: "openclaw",
+        name: "player-one",
         cdpUrl: "http://127.0.0.1:18800",
         cdpPort: 18800,
         cdpHost: "127.0.0.1",
         cdpIsLoopback: true,
         color: "#FF4500",
-        driver: "openclaw",
+        driver: "player-one",
         attachOnly: false,
       },
       userDataDir: "/tmp/player-one-test-user-data",

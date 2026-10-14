@@ -124,7 +124,7 @@ function postTelephonyTurn(params: { callId: string; messages: Array<{ role: str
     req.on("error", reject);
     req.end(
       JSON.stringify({
-        model: "easy",
+        model: "player-one",
         stream: true,
         messages: params.messages,
         call: {

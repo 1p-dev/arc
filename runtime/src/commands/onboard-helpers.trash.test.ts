@@ -2,7 +2,6 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 
 /**
  * `agents delete` moves the agent's workspace, state and transcripts out of the
@@ -43,7 +42,7 @@ beforeEach(() => {
   scratch = fs.mkdtempSync(path.join(os.tmpdir(), "onboard-trash-"));
   stateDir = path.join(scratch, "state");
   fs.mkdirSync(stateDir, { recursive: true });
-  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR"]) {
     previous[name] = process.env[name];
     delete process.env[name];
   }

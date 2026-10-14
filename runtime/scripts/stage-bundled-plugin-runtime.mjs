@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { PLUGIN_MANIFEST_FILENAMES } from "./lib/plugin-manifest-filenames.mjs";
+import { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME } from "./lib/plugin-manifest-filenames.mjs";
 import { removePathIfExists } from "./runtime-postbuild-shared.mjs";
 
 function symlinkType() {
@@ -47,7 +47,7 @@ function shouldCopyRuntimeFile(sourcePath) {
   const relativePath = sourcePath.replace(/\\/g, "/");
   return (
     relativePath.endsWith("/package.json") ||
-    PLUGIN_MANIFEST_FILENAMES.some((name) => relativePath.endsWith(`/${name}`)) ||
+    relativePath.endsWith(`/${PLAYER_ONE_PLUGIN_MANIFEST_FILENAME}`) ||
     relativePath.endsWith("/.codex-plugin/plugin.json") ||
     relativePath.endsWith("/.claude-plugin/plugin.json") ||
     relativePath.endsWith("/.cursor-plugin/plugin.json")

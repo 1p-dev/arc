@@ -94,7 +94,7 @@ describe("lookupContextTokens", () => {
     expect(lookupContextTokens("openrouter", "anthropic/claude-sonnet", { allowAsyncLoad: false })).toBe(321_000);
   });
 
-  it("only warms eagerly for real openclaw startup commands that need model metadata", async () => {
+  it("only warms eagerly for real 1p startup commands that need model metadata", async () => {
     const argvSnapshot = process.argv;
     try {
       for (const scenario of [

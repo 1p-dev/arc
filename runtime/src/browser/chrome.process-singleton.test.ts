@@ -41,7 +41,7 @@ function createFakeFileSystem(
 }
 
 describe("Chromium ProcessSingleton cleanup", () => {
-  const userDataDir = path.join("browser", "openclaw", "user-data");
+  const userDataDir = path.join("browser", "player-one", "user-data");
 
   it("parses the PID after the final hostname delimiter", () => {
     expect(parseChromiumProcessSingletonLockTarget("tenant-browser-pod-16976")).toEqual({

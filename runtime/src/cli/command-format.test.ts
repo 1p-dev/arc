@@ -2,19 +2,10 @@ import { describe, expect, it } from "vitest";
 import { formatCliCommand } from "./command-format.js";
 
 /**
- * Plan step 1.3: the profile flag survives the CLI's rename.
- *
- * `formatCliCommand` does two things in order -- rewrite the stored `openclaw`
- * example into the name the user invoked, then splice `--profile <name>` in
- * after that name when a profile is active. The second half matches the command
- * name with a regex of its own, so the moment the first half started emitting
- * `easy` the splice stopped firing and every profile user was handed a command
- * that would run against the WRONG profile. Silent, plausible, and only a pin
- * that spells the profile case out catches it.
- *
- * Under vitest `argv[1]` is the runner, so `resolveCliName()` returns the
- * default -- which is exactly the invocation these examples are rendered for on
- * a host (`easy`, a dist entry, a systemd unit).
+ * `formatCliCommand` does two things in order -- rewrite the stored example
+ * into the CLI's own name, then splice `--profile <name>` in after that name
+ * when a profile is active. A profile user handed a command without the splice
+ * runs it against the WRONG profile, silently.
  */
 
 describe("formatCliCommand", () => {
@@ -24,12 +15,6 @@ describe("formatCliCommand", () => {
   });
 
   it("splices the active profile in after the command name", () => {
-    expect(formatCliCommand("1p doctor --fix", { PLAYER_ONE_PROFILE: "work" })).toBe(
-      "1p --profile work doctor --fix",
-    );
-  });
-
-  it("splices it in for an example already written in the Player One spelling", () => {
     expect(formatCliCommand("1p doctor --fix", { PLAYER_ONE_PROFILE: "work" })).toBe("1p --profile work doctor --fix");
   });
 
@@ -38,7 +23,7 @@ describe("formatCliCommand", () => {
   });
 
   it("splices it in for a bare command", () => {
-    expect(formatCliCommand("openclaw", { PLAYER_ONE_PROFILE: "test" })).toBe("1p --profile test");
+    expect(formatCliCommand("1p", { PLAYER_ONE_PROFILE: "test" })).toBe("1p --profile test");
   });
 
   it.each([

@@ -164,12 +164,9 @@ describe("gateway server hooks", () => {
 
       const resQuery = await postHook(port, "/hooks/wake?token=hook-secret", { text: "Query auth" }, { token: null });
       expect(resQuery.status).toBe(400);
-      // The refusal is where a caller learns the header name: the Player One spelling
-      // leads and the legacy one is named as still accepted (#703).
+      // The refusal is where a caller learns the header name (#703).
       const queryRefusal = await resQuery.text();
-      expect(queryRefusal).toContain(HOOK_TOKEN_HEADER.easy);
-      expect(queryRefusal).toContain(HOOK_TOKEN_HEADER.legacy);
-      expect(queryRefusal.indexOf(HOOK_TOKEN_HEADER.easy)).toBeLessThan(queryRefusal.indexOf(HOOK_TOKEN_HEADER.legacy));
+      expect(queryRefusal).toContain(HOOK_TOKEN_HEADER);
 
       const resBadChannel = await postHook(port, "/hooks/agent", {
         message: "Nope",

@@ -11,7 +11,7 @@ import {
 /** A Vapi custom-LLM request as its documentation describes it. */
 function vapiBody(overrides: Record<string, unknown> = {}) {
   return {
-    model: "easy",
+    model: "player-one",
     stream: true,
     messages: [
       { role: "system", content: "You are a helpful assistant." },

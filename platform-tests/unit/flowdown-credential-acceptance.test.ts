@@ -136,7 +136,7 @@ describe("#606 credential acceptance opens what it certifies", () => {
         workspaceId: WS, flowName: FLOW, projectId: PROJECT, attemptId: "t3",
         definitions: [{
           name: "gmail_readonly",
-          connectionRef: { source: "connection", provider: "easy", adapter: "google-workspace", id: "e0ebb2ad" },
+          connectionRef: { source: "connection", provider: "player-one", adapter: "google-workspace", id: "e0ebb2ad" },
           capability: "gmail.readonly",
           access: "readonly",
         }],

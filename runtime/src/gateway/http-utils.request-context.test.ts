@@ -1,6 +1,7 @@
 import type { IncomingMessage } from "node:http";
 import { describe, expect, it } from "vitest";
-import { resolveGatewayRequestContext, resolveQualifiedModelOverride } from "./http-utils.js";
+import { resolveAgentIdFromModel, resolveGatewayRequestContext, resolveQualifiedModelOverride } from "./http-utils.js";
+import { requestNamesAModel } from "./served-model-label.js";
 
 function createReq(headers: Record<string, string> = {}): IncomingMessage {
   return { headers } as IncomingMessage;
@@ -10,7 +11,7 @@ describe("resolveGatewayRequestContext", () => {
   it("uses normalized x-player-one-message-channel when enabled", () => {
     const result = resolveGatewayRequestContext({
       req: createReq({ "x-player-one-message-channel": " Custom-Channel " }),
-      model: "openclaw",
+      model: "player-one",
       sessionPrefix: "openai",
       defaultMessageChannel: "webchat",
       useMessageChannelHeader: true,
@@ -22,7 +23,7 @@ describe("resolveGatewayRequestContext", () => {
   it("uses default messageChannel when header support is disabled", () => {
     const result = resolveGatewayRequestContext({
       req: createReq({ "x-player-one-message-channel": "custom-channel" }),
-      model: "openclaw",
+      model: "player-one",
       sessionPrefix: "openresponses",
       defaultMessageChannel: "webchat",
       useMessageChannelHeader: false,
@@ -34,13 +35,51 @@ describe("resolveGatewayRequestContext", () => {
   it("includes session prefix and user in generated session key", () => {
     const result = resolveGatewayRequestContext({
       req: createReq(),
-      model: "openclaw",
+      model: "player-one",
       user: "alice",
       sessionPrefix: "openresponses",
       defaultMessageChannel: "webchat",
     });
 
     expect(result.sessionKey).toContain("openresponses-user:alice");
+  });
+});
+
+/**
+ * The OpenAI-compatible agent selector. One owner: `resolveAgentIdFromModel`.
+ * Every consumer of the fact -- the chat-completions surface, the responses
+ * surface, the served-model label, the qualified-model override -- asks that
+ * function rather than matching a prefix of its own.
+ */
+describe("resolveAgentIdFromModel", () => {
+  it("resolves the agent from the colon form, the slash form and agent:<id>", () => {
+    for (const model of ["player-one:beta", "player-one/beta", "agent:beta"]) {
+      expect(resolveAgentIdFromModel(model), model).toBe("beta");
+    }
+  });
+
+  it("is case-insensitive", () => {
+    expect(resolveAgentIdFromModel("PLAYER-ONE:Beta")).toBe("beta");
+    expect(resolveAgentIdFromModel("Player-One/Beta")).toBe("beta");
+  });
+
+  it("does not turn near misses into agents", () => {
+    // The prefix is a whole segment, not a substring, and the id still has to
+    // look like an id.
+    expect(resolveAgentIdFromModel("player-onex:beta")).toBeUndefined();
+    expect(resolveAgentIdFromModel("not-player-one:beta")).toBeUndefined();
+    expect(resolveAgentIdFromModel("player-one:")).toBeUndefined();
+    expect(resolveAgentIdFromModel("player-one:-beta")).toBeUndefined();
+    expect(resolveAgentIdFromModel("player-one")).toBeUndefined();
+    expect(resolveAgentIdFromModel("gpt-4")).toBeUndefined();
+    expect(resolveAgentIdFromModel("anthropic/claude-opus-5")).toBeUndefined();
+  });
+
+  it("echoes an agent selector back rather than relabelling it with the served model", () => {
+    expect(requestNamesAModel("player-one:beta")).toBe(false);
+    expect(requestNamesAModel("player-one/beta")).toBe(false);
+    // Control: a model request is still labelled with what served it.
+    expect(requestNamesAModel("gpt-4")).toBe(true);
   });
 });
 
@@ -68,7 +107,7 @@ describe("resolveQualifiedModelOverride", () => {
 
   it("yields to an agent selector in both of its forms", () => {
     // The slash form is the trap: it names an agent and reads as a provider.
-    for (const agentForm of ["openclaw:beta", "player-one/beta", "agent:beta", "PlayerOne/Beta"]) {
+    for (const agentForm of ["player-one:beta", "player-one/beta", "agent:beta", "Player-One/Beta"]) {
       expect(resolveQualifiedModelOverride(agentForm), agentForm).toBeUndefined();
     }
   });

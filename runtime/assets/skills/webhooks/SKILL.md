@@ -206,7 +206,7 @@ Mappings let you create named endpoints that transform arbitrary payloads into `
 {
   hooks: {
     enabled: true,
-    token: { source: "vault", provider: "easy", id: "<item-id>" },
+    token: { source: "vault", provider: "player-one", id: "<item-id>" },
     // transformsDir defaults to `<State dir>/hooks/transforms`; only set it to a
     // path RELATIVE to that root -- an absolute path or a `~` is rejected or
     // taken literally, it is never expanded.
@@ -451,7 +451,7 @@ This enables the Gmail mapping automatically. See the [Gmail Pub/Sub docs](/auto
   hooks: {
     // HTTP webhook endpoint (external triggers)
     enabled: false,                          // Enable/disable the /hooks endpoint
-    token: { source: "vault", provider: "easy", id: "<item-id>" }, // Required native vault ref
+    token: { source: "vault", provider: "player-one", id: "<item-id>" }, // Required native vault ref
     path: "/hooks",                          // Base path (default: /hooks)
     defaultSessionKey: "hook:ingress",       // Default session key for agent runs
     allowRequestSessionKey: false,           // Allow callers to set sessionKey (default: false)

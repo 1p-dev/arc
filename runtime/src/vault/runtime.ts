@@ -184,7 +184,7 @@ export function createVaultSecretRefResolver(context: VaultAuthorizationContext)
     throw new Error("Native VaultRef resolution requires an integration principal");
   }
   return async (ref: SecretRef): Promise<string> => {
-    if (ref.source !== "vault" || ref.provider !== "easy") {
+    if (ref.source !== "vault" || ref.provider !== "player-one") {
       throw new Error("Unsupported native VaultRef");
     }
     const service = await getVaultService();

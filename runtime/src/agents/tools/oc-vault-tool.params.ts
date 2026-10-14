@@ -10,13 +10,13 @@ export const VAULT_REF_SCHEMA = {
   required: ["source", "provider", "id"],
   properties: {
     source: { type: "string", const: "vault" },
-    provider: { type: "string", const: "easy" },
+    provider: { type: "string", const: "player-one" },
     id: { type: "string", minLength: 1, maxLength: 200 },
   },
 } as const;
 
 export function vaultRef(id: string): VaultRef {
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 export function publicItem(item: VaultSearchResult) {
@@ -31,7 +31,7 @@ export function parseRef(value: unknown): VaultRef | undefined {
   const candidate = value as Record<string, unknown>;
   if (
     candidate.source !== "vault" ||
-    candidate.provider !== "easy" ||
+    candidate.provider !== "player-one" ||
     typeof candidate.id !== "string" ||
     !candidate.id.trim()
   ) {

@@ -154,9 +154,7 @@ describe("shortenHomePath", () => {
     vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(shortenHomePath(`${path.resolve("/srv/player-one-home")}/.1p/1p.json`)).toBe(
-      "$PLAYER_ONE_HOME/.1p/1p.json",
-    );
+    expect(shortenHomePath(`${path.resolve("/srv/player-one-home")}/.1p/1p.json`)).toBe("$PLAYER_ONE_HOME/.1p/1p.json");
 
     vi.unstubAllEnvs();
   });
@@ -208,7 +206,7 @@ describe("resolveUserPath", () => {
 
   it("expands ~/ to home dir", () => {
     expect(resolveUserPath("~/player-one", {}, () => "/Users/thoffman")).toBe(
-      path.resolve("/Users/thoffman", "openclaw"),
+      path.resolve("/Users/thoffman", "player-one"),
     );
   });
 
@@ -220,7 +218,7 @@ describe("resolveUserPath", () => {
     vi.stubEnv("PLAYER_ONE_HOME", "/srv/player-one-home");
     vi.stubEnv("HOME", "/home/other");
 
-    expect(resolveUserPath("~/player-one")).toBe(path.resolve("/srv/player-one-home", "openclaw"));
+    expect(resolveUserPath("~/player-one")).toBe(path.resolve("/srv/player-one-home", "player-one"));
 
     vi.unstubAllEnvs();
   });
@@ -231,7 +229,7 @@ describe("resolveUserPath", () => {
       PLAYER_ONE_HOME: "/srv/player-one-home",
     } as NodeJS.ProcessEnv;
 
-    expect(resolveUserPath("~/player-one", env)).toBe(path.resolve("/srv/player-one-home", "openclaw"));
+    expect(resolveUserPath("~/player-one", env)).toBe(path.resolve("/srv/player-one-home", "player-one"));
   });
 
   it("keeps blank paths blank", () => {

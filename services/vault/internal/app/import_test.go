@@ -55,7 +55,7 @@ func TestAgentVaultImportStoresExactOutputAndReturnsOnlyReceipt(t *testing.T) {
 		}
 		clear(body)
 		writer.Header().Set("Content-Type", "application/json")
-		_, _ = io.WriteString(writer, `{"ok":true,"ref":{"source":"vault","provider":"easy","id":"`+syntheticImportItemID+`"},"commandRef":"vault:{`+syntheticImportItemID+`}"}`)
+		_, _ = io.WriteString(writer, `{"ok":true,"ref":{"source":"vault","provider":"player-one","id":"`+syntheticImportItemID+`"},"commandRef":"vault:{`+syntheticImportItemID+`}"}`)
 	}))
 	defer server.Close()
 
@@ -185,7 +185,7 @@ func TestAgentVaultImportRejectsUntrustedEndpointBeforeSourceRuns(t *testing.T) 
 
 func TestAgentVaultImportRejectsInvalidReceipt(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		_, _ = fmt.Fprint(writer, `{"ok":true,"ref":{"source":"vault","provider":"easy","id":"`+syntheticImportItemID+`"},"commandRef":"wrong"}`)
+		_, _ = fmt.Fprint(writer, `{"ok":true,"ref":{"source":"vault","provider":"player-one","id":"`+syntheticImportItemID+`"},"commandRef":"wrong"}`)
 	}))
 	defer server.Close()
 

@@ -120,7 +120,12 @@ describe("daemon-cli coverage", () => {
 
   beforeEach(() => {
     daemonProgram = createDaemonProgram();
-    envSnapshot = captureEnv(["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_PROFILE"]);
+    envSnapshot = captureEnv([
+      "PLAYER_ONE_STATE_DIR",
+      "PLAYER_ONE_CONFIG_PATH",
+      "PLAYER_ONE_GATEWAY_PORT",
+      "PLAYER_ONE_PROFILE",
+    ]);
     process.env.PLAYER_ONE_STATE_DIR = "/tmp/player-one-cli-state";
     process.env.PLAYER_ONE_CONFIG_PATH = "/tmp/player-one-cli-state/1p.json";
     delete process.env.PLAYER_ONE_GATEWAY_PORT;
@@ -159,7 +164,7 @@ describe("daemon-cli coverage", () => {
         PLAYER_ONE_CONFIG_PATH: "/tmp/player-one-daemon-state/1p.json",
         PLAYER_ONE_GATEWAY_PORT: "19001",
       },
-      sourcePath: "/tmp/ai.openclaw.gateway.plist",
+      sourcePath: "/tmp/ai.player-one.gateway.plist",
     });
 
     await runDaemonCommand(["daemon", "status", "--json"]);

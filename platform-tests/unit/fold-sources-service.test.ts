@@ -13,12 +13,12 @@ const PROJECT_ID = "cdb9f4d5-1111-4111-8111-111111111111";
 const FOLD_PROJECT_ID = "20282ba8-2222-4222-8222-222222222222";
 const CAPTURED_REF = {
   source: "vault",
-  provider: "easy",
+  provider: "player-one",
   id: "captured-fold-item",
 } as const satisfies VaultRef;
 const REPLACEMENT_REF = {
   source: "vault",
-  provider: "easy",
+  provider: "player-one",
   id: "replacement-fold-item",
 } as const satisfies VaultRef;
 

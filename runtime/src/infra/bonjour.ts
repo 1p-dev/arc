@@ -45,7 +45,7 @@ function safeServiceName(name: string) {
 
 function prettifyInstanceName(name: string) {
   const normalized = name.trim().replace(/\s+/g, " ");
-  return normalized.replace(/\s+\(PlayerOne\)\s*$/i, "").trim() || normalized;
+  return normalized.replace(/\s+\(Player One\)\s*$/i, "").trim() || normalized;
 }
 
 type BonjourService = import("@homebridge/ciao").CiaoService;
@@ -125,12 +125,12 @@ export async function startGatewayBonjourAdvertiser(
   // mDNS service instance names are single DNS labels; dots in hostnames (like
   // `Mac.localdomain`) can confuse some resolvers/browsers and break discovery.
   // Keep only the first label and normalize away a trailing `.local`.
-  const hostnameRaw = process.env.PLAYER_ONE_MDNS_HOSTNAME?.trim() || "openclaw";
+  const hostnameRaw = process.env.PLAYER_ONE_MDNS_HOSTNAME?.trim() || "player-one";
   const hostname =
     hostnameRaw
       .replace(/\.local$/i, "")
       .split(".")[0]
-      .trim() || "openclaw";
+      .trim() || "player-one";
   const instanceName =
     typeof opts.instanceName === "string" && opts.instanceName.trim()
       ? opts.instanceName.trim()

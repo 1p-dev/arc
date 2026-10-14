@@ -33,13 +33,13 @@ import { randomUUID } from "node:crypto";
 import { join, dirname, isAbsolute, relative, resolve, sep } from "path";
 import { isSamePath, relativeWithin } from "../canon/paths.js";
 import { getFoldSource } from "../context-sources/store.js";
+import { truncateForModel } from "../infra/truncate-for-model.js";
+import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import {
   MEMORY_SLEEP_DEFAULT_THRESHOLD_FILES,
   MEMORY_SLEEP_DEFAULT_THRESHOLD_MINUTES,
 } from "../player-one-db/orchestration-schema.js";
 import { getOrchestrationDb as getDb, sqlParams } from "../player-one-db/orchestration-store.js";
-import { truncateForModel } from "../infra/truncate-for-model.js";
-import { MEMORY_SPACE_NEW_ENGRAM_CLEANUP_PENDING_KEY, MEMORY_SPACE_SLUG_RE } from "../memory-spaces/provider.js";
 import { deleteGlobalMemoryConnection } from "../projects/memory-connections.js";
 import { deleteLinksForEntity } from "../projects/store.js";
 import { projectWorkspaceOwnershipById } from "../projects/workspace-scope.js";
@@ -2266,11 +2266,11 @@ export function scanForMemorySystems(workspacePaths: string[]): ScanReport {
           // registered root (contract files gone) still falls through, so a
           // genuinely moved system keeps self-healing.
           const existingForSlug = getMemorySystem(entry.name);
-          // The same directory under another spelling of the config home
-          // (`~/.openclaw` against `~/.easy`, a persisted row against a
-          // resolved workspace path) is the registered Space, not a copy of
-          // it: refresh it under the row's own spelling so the row keeps its
-          // spelling and its binding version. Compared raw, three Spaces on
+          // The same directory under another route (a symlinked config home,
+          // a persisted row against a resolved workspace path) is the
+          // registered Space, not a copy of it: refresh it under the row's own
+          // spelling so the row keeps its spelling and its binding version.
+          // Compared raw, three Spaces on
           // mai read as "duplicate copies" on every sweep and were never
           // refreshed by the Memories page's Rescan (the #643 class).
           const sameSpaceOtherSpelling =

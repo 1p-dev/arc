@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import type { Component, SelectItem } from "@earendil-works/pi-tui";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { createSearchableSelectList } from "./components/selectors.js";
 
 type LocalShellDeps = {
@@ -114,9 +113,8 @@ export function createLocalShellRunner(deps: LocalShellDeps) {
         cwd: getCwd(),
         env: {
           ...env,
-          // Both spellings (R2): the marker is read by tenant shell startup files.
+          // The marker is read by tenant shell startup files.
           PLAYER_ONE_SHELL: "tui-local",
-          [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "tui-local",
         },
       });
 

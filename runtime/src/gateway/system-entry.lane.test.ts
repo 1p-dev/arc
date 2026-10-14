@@ -68,7 +68,7 @@ function assistantMessage(text: string, timestamp: number) {
     role: "assistant" as const,
     content: [{ type: "text" as const, text }],
     api: "openai-responses" as const,
-    provider: "openclaw",
+    provider: "player-one",
     model: "test",
     usage: {
       input: 0,

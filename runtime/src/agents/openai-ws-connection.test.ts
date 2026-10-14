@@ -234,7 +234,7 @@ describe("OpenAIWebSocketManager", () => {
       await connectPromise;
     });
 
-    it("adds Player One attribution headers on the native OpenAI websocket", async () => {
+    it("adds the provider attribution headers on the native OpenAI websocket", async () => {
       const manager = buildManager();
       const connectPromise = manager.connect("sk-test-key");
 

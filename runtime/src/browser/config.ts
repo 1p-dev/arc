@@ -14,9 +14,7 @@ import {
   DEFAULT_PLAYER_ONE_BROWSER_COLOR,
   DEFAULT_PLAYER_ONE_BROWSER_ENABLED,
   DEFAULT_BROWSER_EVALUATE_ENABLED,
-  DEFAULT_BROWSER_DEFAULT_PROFILE_NAME,
   DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME,
-  LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME,
 } from "./constants.js";
 import { CDP_PORT_RANGE_START } from "./profiles.js";
 import { cdpRelayProfiles } from "./relay-profiles.js";
@@ -71,7 +69,7 @@ export type ResolvedBrowserProfile = {
   cdpIsLoopback: boolean;
   userDataDir?: string;
   color: string;
-  driver: "openclaw" | "existing-session";
+  driver: "player-one" | "existing-session";
   attachOnly: boolean;
 };
 
@@ -192,10 +190,8 @@ export function parseHttpUrl(raw: string, label: string) {
 }
 
 /**
- * Ensure the default "easy" profile exists in the profiles map.
+ * Ensure the default "player-one" profile exists in the profiles map.
  * Auto-creates it with the legacy CDP port (from browser.cdpUrl) or first port if missing.
- * Existing installations keep their original user-data directory so authenticated
- * sessions survive the user-facing profile rename.
  */
 function ensureDefaultProfile(
   profiles: Record<string, BrowserProfileConfig> | undefined,
@@ -205,28 +201,20 @@ function ensureDefaultProfile(
   legacyCdpUrl?: string,
 ): Record<string, BrowserProfileConfig> {
   const result = { ...profiles };
-  const legacyProfile = result[LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME];
   if (!result[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME]) {
     result[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME] = {
-      ...(legacyProfile ?? {
-        cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
-        color: defaultColor,
-      }),
+      cdpPort: legacyCdpPort ?? derivedDefaultCdpPort ?? CDP_PORT_RANGE_START,
+      color: defaultColor,
       // DERIVED at call time, not frozen from the import-time `CONFIG_DIR`.
       // This line is what mints the value every later comparison is made
-      // against, so a constant captured before the resolver had its answer
-      // wrote one spelling into the config file for ever. An existing profile
-      // still keeps its own directory, which is the point of the `??`:
-      // authenticated sessions survive the rename.
-      userDataDir:
-        legacyProfile?.userDataDir ?? playerOneConfigHomePath("browser", LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME, "user-data"),
+      // against.
+      userDataDir: playerOneConfigHomePath("browser", DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME, "user-data"),
       // Preserve the full cdpUrl for ws/wss endpoints so resolveProfile()
       // doesn't reconstruct from cdpProtocol/cdpHost/cdpPort (which drops
       // the WebSocket protocol and query params like API keys).
       ...(legacyCdpUrl ? { cdpUrl: legacyCdpUrl } : {}),
     };
   }
-  delete result[LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME];
   return result;
 }
 
@@ -308,11 +296,7 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
   const attachOnly = cfg?.attachOnly === true;
   const executablePath = cfg?.executablePath?.trim() || undefined;
 
-  const configuredDefaultProfile = cfg?.defaultProfile?.trim() || undefined;
-  const defaultProfileFromConfig =
-    configuredDefaultProfile === LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME
-      ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
-      : configuredDefaultProfile;
+  const defaultProfileFromConfig = cfg?.defaultProfile?.trim() || undefined;
   // Use legacy cdpUrl port for backward compatibility when no profiles configured
   const legacyCdpPort = rawCdpUrl ? cdpInfo.port : undefined;
   const isWsUrl = cdpInfo.parsed.protocol === "ws:" || cdpInfo.parsed.protocol === "wss:";
@@ -326,11 +310,7 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
 
   const defaultProfile =
     defaultProfileFromConfig ??
-    (profiles[DEFAULT_BROWSER_DEFAULT_PROFILE_NAME]
-      ? DEFAULT_BROWSER_DEFAULT_PROFILE_NAME
-      : profiles[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME]
-        ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
-        : "user");
+    (profiles[DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME] ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME : "user");
 
   const extraArgs = Array.isArray(cfg?.extraArgs)
     ? cfg.extraArgs.filter((a): a is string => typeof a === "string" && a.trim().length > 0)
@@ -368,11 +348,7 @@ export function resolveBrowserConfig(cfg: BrowserConfig | undefined, rootConfig?
  * Returns null if the profile doesn't exist.
  */
 export function resolveProfile(resolved: ResolvedBrowserConfig, profileName: string): ResolvedBrowserProfile | null {
-  const resolvedProfileName =
-    !resolved.profiles[profileName] && profileName === LEGACY_PLAYER_ONE_BROWSER_PROFILE_NAME
-      ? DEFAULT_PLAYER_ONE_BROWSER_PROFILE_NAME
-      : profileName;
-  const profile = resolved.profiles[resolvedProfileName];
+  const profile = resolved.profiles[profileName];
   if (!profile) {
     return null;
   }
@@ -381,12 +357,12 @@ export function resolveProfile(resolved: ResolvedBrowserConfig, profileName: str
   let cdpHost = resolved.cdpHost;
   let cdpPort = profile.cdpPort ?? 0;
   let cdpUrl = "";
-  const driver = profile.driver === "existing-session" ? "existing-session" : "openclaw";
+  const driver = profile.driver === "existing-session" ? "existing-session" : "player-one";
 
   if (driver === "existing-session") {
     // existing-session uses Chrome MCP auto-connect; no CDP port/URL needed
     return {
-      name: resolvedProfileName,
+      name: profileName,
       cdpPort: 0,
       cdpUrl: "",
       cdpHost: "",
@@ -399,18 +375,18 @@ export function resolveProfile(resolved: ResolvedBrowserConfig, profileName: str
   }
 
   if (rawProfileUrl) {
-    const parsed = parseHttpUrl(rawProfileUrl, `browser.profiles.${resolvedProfileName}.cdpUrl`);
+    const parsed = parseHttpUrl(rawProfileUrl, `browser.profiles.${profileName}.cdpUrl`);
     cdpHost = parsed.parsed.hostname;
     cdpPort = parsed.port;
     cdpUrl = parsed.normalized;
   } else if (cdpPort) {
     cdpUrl = `${resolved.cdpProtocol}://${resolved.cdpHost}:${cdpPort}`;
   } else {
-    throw new Error(`Profile "${resolvedProfileName}" must define cdpPort or cdpUrl.`);
+    throw new Error(`Profile "${profileName}" must define cdpPort or cdpUrl.`);
   }
 
   return {
-    name: resolvedProfileName,
+    name: profileName,
     cdpPort,
     cdpUrl,
     cdpHost,

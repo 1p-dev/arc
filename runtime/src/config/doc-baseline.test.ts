@@ -29,7 +29,7 @@ describe("config doc baseline", () => {
         entries: [
           {
             name: "@leak/mcp",
-            openclaw: { channel: { id: "mcp", label: "Leaked from the host" }, install: { npmSpec: "@leak/mcp" } },
+            "player-one": { channel: { id: "mcp", label: "Leaked from the host" }, install: { npmSpec: "@leak/mcp" } },
           },
         ],
       }),

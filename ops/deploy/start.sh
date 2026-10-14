@@ -56,271 +56,10 @@ export PLAYER_ONE_INTERNAL_SECRET="${PLAYER_ONE_INTERNAL_SECRET:-${Sidecar__Inte
 export PLAYER_ONE_ADMIN_API_URL="${PLAYER_ONE_ADMIN_API_URL:-${Sidecar__AdminApiUrl:-${SIDECAR_ADMIN_API_URL:-}}}"
 export PLAYER_ONE_ADMIN_INSTANCE_TOKEN="${PLAYER_ONE_ADMIN_INSTANCE_TOKEN:-${Sidecar__InstanceToken:-${SIDECAR_INSTANCE_TOKEN:-${Sidecar__AdminInstanceToken:-${SIDECAR_ADMIN_INSTANCE_TOKEN:-}}}}}" # secret-scan-ok: env mapping only
 
-# ── Player One naming transition ─────────────────────────────────────────
-# The same idea one step further out: a chart or compose file may set either
-# spelling of a tenant-facing name. Since the 1.2 flip (2026-09-02) the read
-# sites -- the runtime, docker-setup.mjs, this script's own lines below -- ask
-# for the PLAYER_ONE_* spelling, so the mapping runs in BOTH directions of neglect:
-# an Easy value is exported under the legacy name for any surviving legacy
-# reader, and a value present only under the legacy name is exported under the
-# Player One one so the flipped read sites see it. The Player One name wins when both are
-# set. Everything downstream then sees one answer, which is the whole point:
-# the canon resolver reads the three PATH pairs itself, and a name mapped here
-# differently from the way the canon reads it would be a split brain.
-#
-# The pair list is owned by runtime/src/canon/env-names.ts and this copy is
-# pinned to it by runtime/src/canon/start-sh-env-mapping.test.ts; the
-# behaviour is proven by ops/deploy/start-sh-env-mapping-harness.sh. An absent
-# name stays absent, and an empty value is not a value: nothing here ever
-# exports an empty string.
-# >>> player-one-env-mapping (extracted by start-sh-env-mapping-harness.sh)
-map_player_one_env() {
-    _player_one_name="$1"
-    _legacy_name="$2"
-    eval "_player_one_value=\${$_player_one_name-}"
-    eval "_legacy_value=\${$_legacy_name-}"
-    if [ -n "$_player_one_value" ]; then
-        eval "export $_legacy_name=\"\$_player_one_value\""
-    elif [ -n "$_legacy_value" ]; then
-        eval "export $_player_one_name=\"\$_legacy_value\""
-    fi
-}
-
-map_player_one_env PLAYER_ONE_STATE_DIR PLAYER_ONE_STATE_DIR
-map_player_one_env PLAYER_ONE_CONFIG_PATH PLAYER_ONE_CONFIG_PATH
-map_player_one_env PLAYER_ONE_HOME PLAYER_ONE_HOME
-map_player_one_env PLAYER_ONE_WORKSPACE_DIR PLAYER_ONE_WORKSPACE_DIR
-map_player_one_env PLAYER_ONE_GATEWAY_TOKEN PLAYER_ONE_GATEWAY_TOKEN # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_PUBLIC_URL PLAYER_ONE_PUBLIC_URL
-map_player_one_env PLAYER_ONE_GATEWAY_PUBLIC_URL PLAYER_ONE_GATEWAY_PUBLIC_URL
-map_player_one_env PLAYER_ONE_EXTENSIONS PLAYER_ONE_EXTENSIONS
-map_player_one_env PLAYER_ONE_BUNDLED_PLUGINS_DIR PLAYER_ONE_BUNDLED_PLUGINS_DIR
-map_player_one_env PLAYER_ONE_UPDATE_GATE PLAYER_ONE_UPDATE_GATE
-map_player_one_env PLAYER_ONE_VAULT_KEY_FILE PLAYER_ONE_VAULT_KEY_FILE
-map_player_one_env PLAYER_ONE_VAULT_AUTO_INIT PLAYER_ONE_VAULT_AUTO_INIT
-# The rows below are the TENANT-FACING outcome of the 2026-09-02
-# env-classification ruling (planning/runtime-rename-and-cut/env-classification.md).
-# Many are read by host-side scripts or at image build time rather than in this
-# container, where mapping them is a harmless no-op; the row exists because the
-# canon table and this block are pinned to carry the same set.
-map_player_one_env PLAYER_ONE_BETA PLAYER_ONE_BETA
-map_player_one_env PLAYER_ONE_DRY_RUN PLAYER_ONE_DRY_RUN
-map_player_one_env PLAYER_ONE_GIT_DIR PLAYER_ONE_GIT_DIR
-map_player_one_env PLAYER_ONE_GIT_UPDATE PLAYER_ONE_GIT_UPDATE
-map_player_one_env PLAYER_ONE_GUM_VERSION PLAYER_ONE_GUM_VERSION
-map_player_one_env PLAYER_ONE_INSTALL_METHOD PLAYER_ONE_INSTALL_METHOD
-map_player_one_env PLAYER_ONE_INSTALL_SH_NO_RUN PLAYER_ONE_INSTALL_SH_NO_RUN
-map_player_one_env PLAYER_ONE_NO_ONBOARD PLAYER_ONE_NO_ONBOARD
-map_player_one_env PLAYER_ONE_NO_PROMPT PLAYER_ONE_NO_PROMPT
-map_player_one_env PLAYER_ONE_NPM_LOGLEVEL PLAYER_ONE_NPM_LOGLEVEL
-map_player_one_env PLAYER_ONE_PROFILE PLAYER_ONE_PROFILE
-map_player_one_env PLAYER_ONE_TAGLINE_INDEX PLAYER_ONE_TAGLINE_INDEX
-map_player_one_env PLAYER_ONE_VERBOSE PLAYER_ONE_VERBOSE
-map_player_one_env PLAYER_ONE_VERIFY_INSTALL PLAYER_ONE_VERIFY_INSTALL
-map_player_one_env PLAYER_ONE_VERSION PLAYER_ONE_VERSION
-map_player_one_env PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS
-map_player_one_env PLAYER_ONE_BRIDGE_PORT PLAYER_ONE_BRIDGE_PORT
-map_player_one_env PLAYER_ONE_CONFIG_DIR PLAYER_ONE_CONFIG_DIR
-map_player_one_env PLAYER_ONE_DOCKER_SOCKET PLAYER_ONE_DOCKER_SOCKET
-map_player_one_env PLAYER_ONE_EXTRA_MOUNTS PLAYER_ONE_EXTRA_MOUNTS
-map_player_one_env PLAYER_ONE_HOME_VOLUME PLAYER_ONE_HOME_VOLUME
-map_player_one_env PLAYER_ONE_IMAGE PLAYER_ONE_IMAGE
-map_player_one_env PLAYER_ONE_SANDBOX PLAYER_ONE_SANDBOX
-map_player_one_env PLAYER_ONE_TZ PLAYER_ONE_TZ
-map_player_one_env PLAYER_ONE_DOCKER_APT_PACKAGES PLAYER_ONE_DOCKER_APT_PACKAGES
-map_player_one_env PLAYER_ONE_DOCKER_APT_UPGRADE PLAYER_ONE_DOCKER_APT_UPGRADE
-map_player_one_env PLAYER_ONE_DOCKER_GPG_FINGERPRINT PLAYER_ONE_DOCKER_GPG_FINGERPRINT
-map_player_one_env PLAYER_ONE_INSTALL_BROWSER PLAYER_ONE_INSTALL_BROWSER
-map_player_one_env PLAYER_ONE_INSTALL_DOCKER_CLI PLAYER_ONE_INSTALL_DOCKER_CLI
-map_player_one_env PLAYER_ONE_NODE_BOOKWORM_DIGEST PLAYER_ONE_NODE_BOOKWORM_DIGEST
-map_player_one_env PLAYER_ONE_NODE_BOOKWORM_IMAGE PLAYER_ONE_NODE_BOOKWORM_IMAGE
-map_player_one_env PLAYER_ONE_NODE_BOOKWORM_SLIM_DIGEST PLAYER_ONE_NODE_BOOKWORM_SLIM_DIGEST
-map_player_one_env PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE
-map_player_one_env PLAYER_ONE_VARIANT PLAYER_ONE_VARIANT
-map_player_one_env PLAYER_ONE_NAMESPACE PLAYER_ONE_NAMESPACE
-map_player_one_env PLAYER_ONE_NO_RESPAWN PLAYER_ONE_NO_RESPAWN
-map_player_one_env PLAYER_ONE_SUPERVISED PLAYER_ONE_SUPERVISED
-map_player_one_env PLAYER_ONE_CHAT_HISTORY_PERF PLAYER_ONE_CHAT_HISTORY_PERF
-map_player_one_env PLAYER_ONE_CONFIG_RECOVERY PLAYER_ONE_CONFIG_RECOVERY
-map_player_one_env PLAYER_ONE_DEBUG_INGRESS_TIMING PLAYER_ONE_DEBUG_INGRESS_TIMING
-map_player_one_env PLAYER_ONE_LAUNCHD_LABEL PLAYER_ONE_LAUNCHD_LABEL
-map_player_one_env PLAYER_ONE_LOG_LEVEL PLAYER_ONE_LOG_LEVEL
-map_player_one_env PLAYER_ONE_RESTART_AT PLAYER_ONE_RESTART_AT
-map_player_one_env PLAYER_ONE_SERVICE_KIND PLAYER_ONE_SERVICE_KIND
-map_player_one_env PLAYER_ONE_SERVICE_MARKER PLAYER_ONE_SERVICE_MARKER
-map_player_one_env PLAYER_ONE_SERVICE_VERSION PLAYER_ONE_SERVICE_VERSION
-map_player_one_env PLAYER_ONE_SYSTEMD_UNIT PLAYER_ONE_SYSTEMD_UNIT
-map_player_one_env PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS PLAYER_ONE_VAULT_ALLOW_LOOPBACK_ORIGINS
-map_player_one_env PLAYER_ONE_WINDOWS_TASK_NAME PLAYER_ONE_WINDOWS_TASK_NAME
-map_player_one_env PLAYER_ONE_LIVE_ANTHROPIC_KEY PLAYER_ONE_LIVE_ANTHROPIC_KEY # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_LIVE_GEMINI_KEY PLAYER_ONE_LIVE_GEMINI_KEY # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_LIVE_OPENAI_KEY PLAYER_ONE_LIVE_OPENAI_KEY # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_LOAD_SHELL_ENV PLAYER_ONE_LOAD_SHELL_ENV
-map_player_one_env PLAYER_ONE_SHELL_ENV_TIMEOUT_MS PLAYER_ONE_SHELL_ENV_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_TWITCH_ACCESS_TOKEN PLAYER_ONE_TWITCH_ACCESS_TOKEN # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_CRON_JOB_ID PLAYER_ONE_CRON_JOB_ID
-map_player_one_env PLAYER_ONE_SKIP_CRON PLAYER_ONE_SKIP_CRON
-map_player_one_env PLAYER_ONE_TMUX_SOCKET_DIR PLAYER_ONE_TMUX_SOCKET_DIR
-map_player_one_env PLAYER_ONE_TURN_TIMING PLAYER_ONE_TURN_TIMING
-# The vault environment key provider (2026-09-02 correction): operator-supplied,
-# so it never had an in-tree setter for the by-surface census to find.
-map_player_one_env PLAYER_ONE_VAULT_KEY PLAYER_ONE_VAULT_KEY # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_VAULT_KEY_ID PLAYER_ONE_VAULT_KEY_ID # secret-scan-ok: env mapping only
-map_player_one_env PLAYER_ONE_VAULT_ALLOW_ENV_KEY PLAYER_ONE_VAULT_ALLOW_ENV_KEY # secret-scan-ok: env mapping only
-# The tenant's PUBLIC runtime origin (plan 1.3). NOT PLAYER_ONE_GATEWAY_URL, which
-# is the former sidecar's INTERNAL URL and is set from a different chart value.
-map_player_one_env PLAYER_ONE_GATEWAY_LISTEN_URL PLAYER_ONE_GATEWAY_LISTEN_URL
-# The R2 ruling of 2026-09-03 (lane r2-envs): every remaining legacy name the
-# shipped runtime reads is a pair too, so an operator can spell any of them
-# PLAYER_ONE_*. Most are read inside this container by the runtime process rather
-# than by this script; the row exists because the canon table and this block
-# are pinned to carry the same set. OPENCLAW_GATEWAY_URL is not here: its Easy
-# name is PLAYER_ONE_GATEWAY_LISTEN_URL and step 1.3 owns that pair.
-map_player_one_env PLAYER_ONE_AGENT_DIR PLAYER_ONE_AGENT_DIR
-map_player_one_env PLAYER_ONE_AGENT_FILES PLAYER_ONE_AGENT_FILES
-map_player_one_env PLAYER_ONE_ALLOW_CRITICAL_PLUGIN_FAILURE PLAYER_ONE_ALLOW_CRITICAL_PLUGIN_FAILURE
-map_player_one_env PLAYER_ONE_ALLOW_MULTI_GATEWAY PLAYER_ONE_ALLOW_MULTI_GATEWAY
-map_player_one_env PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN PLAYER_ONE_ALLOW_PROJECT_LOCAL_BIN
-map_player_one_env PLAYER_ONE_ANTHROPIC_CACHE_DIAGNOSIS PLAYER_ONE_ANTHROPIC_CACHE_DIAGNOSIS
-map_player_one_env PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG
-map_player_one_env PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG_FILE PLAYER_ONE_ANTHROPIC_PAYLOAD_LOG_FILE
-map_player_one_env PLAYER_ONE_API_KEY PLAYER_ONE_API_KEY
-map_player_one_env PLAYER_ONE_APNS_KEY_ID PLAYER_ONE_APNS_KEY_ID
-map_player_one_env PLAYER_ONE_APNS_PRIVATE_KEY PLAYER_ONE_APNS_PRIVATE_KEY
-map_player_one_env PLAYER_ONE_APNS_PRIVATE_KEY_P8 PLAYER_ONE_APNS_PRIVATE_KEY_P8
-map_player_one_env PLAYER_ONE_APNS_PRIVATE_KEY_PATH PLAYER_ONE_APNS_PRIVATE_KEY_PATH
-map_player_one_env PLAYER_ONE_APNS_RELAY_ALLOW_HTTP PLAYER_ONE_APNS_RELAY_ALLOW_HTTP
-map_player_one_env PLAYER_ONE_APNS_RELAY_BASE_URL PLAYER_ONE_APNS_RELAY_BASE_URL
-map_player_one_env PLAYER_ONE_APNS_RELAY_TIMEOUT_MS PLAYER_ONE_APNS_RELAY_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_APNS_TEAM_ID PLAYER_ONE_APNS_TEAM_ID
-map_player_one_env PLAYER_ONE_AUTH_SINGLE_STORE PLAYER_ONE_AUTH_SINGLE_STORE
-map_player_one_env PLAYER_ONE_AUTH_STORE_READONLY PLAYER_ONE_AUTH_STORE_READONLY
-map_player_one_env PLAYER_ONE_BASH_PENDING_MAX_OUTPUT_CHARS PLAYER_ONE_BASH_PENDING_MAX_OUTPUT_CHARS
-map_player_one_env PLAYER_ONE_BOOTSTRAP_SNAPSHOT_TTL_MS PLAYER_ONE_BOOTSTRAP_SNAPSHOT_TTL_MS
-map_player_one_env PLAYER_ONE_BROWSER_CDP_PORT PLAYER_ONE_BROWSER_CDP_PORT
-map_player_one_env PLAYER_ONE_BROWSER_CDP_SOURCE_RANGE PLAYER_ONE_BROWSER_CDP_SOURCE_RANGE
-map_player_one_env PLAYER_ONE_BROWSER_CONTROL_MODULE PLAYER_ONE_BROWSER_CONTROL_MODULE
-map_player_one_env PLAYER_ONE_BROWSER_ENABLE_NOVNC PLAYER_ONE_BROWSER_ENABLE_NOVNC
-map_player_one_env PLAYER_ONE_BROWSER_EXECUTABLE_PATH PLAYER_ONE_BROWSER_EXECUTABLE_PATH
-map_player_one_env PLAYER_ONE_BROWSER_HEADLESS PLAYER_ONE_BROWSER_HEADLESS
-map_player_one_env PLAYER_ONE_BROWSER_HOME PLAYER_ONE_BROWSER_HOME
-map_player_one_env PLAYER_ONE_BROWSER_NOVNC_PASSWORD PLAYER_ONE_BROWSER_NOVNC_PASSWORD
-map_player_one_env PLAYER_ONE_BROWSER_NOVNC_PORT PLAYER_ONE_BROWSER_NOVNC_PORT
-map_player_one_env PLAYER_ONE_BROWSER_NO_SANDBOX PLAYER_ONE_BROWSER_NO_SANDBOX
-map_player_one_env PLAYER_ONE_BROWSER_SCREEN_HEIGHT PLAYER_ONE_BROWSER_SCREEN_HEIGHT
-map_player_one_env PLAYER_ONE_BROWSER_SCREEN_WIDTH PLAYER_ONE_BROWSER_SCREEN_WIDTH
-map_player_one_env PLAYER_ONE_BROWSER_START_URL PLAYER_ONE_BROWSER_START_URL
-map_player_one_env PLAYER_ONE_BROWSER_VNC_PORT PLAYER_ONE_BROWSER_VNC_PORT
-map_player_one_env PLAYER_ONE_BUNDLED_HOOKS_DIR PLAYER_ONE_BUNDLED_HOOKS_DIR
-map_player_one_env PLAYER_ONE_BUNDLED_PLUGIN_ROOT PLAYER_ONE_BUNDLED_PLUGIN_ROOT
-map_player_one_env PLAYER_ONE_BUNDLED_SKILLS_DIR PLAYER_ONE_BUNDLED_SKILLS_DIR
-map_player_one_env PLAYER_ONE_BUNDLED_VERSION PLAYER_ONE_BUNDLED_VERSION
-map_player_one_env PLAYER_ONE_CACHE_TRACE PLAYER_ONE_CACHE_TRACE
-map_player_one_env PLAYER_ONE_CACHE_TRACE_FILE PLAYER_ONE_CACHE_TRACE_FILE
-map_player_one_env PLAYER_ONE_CACHE_TRACE_MESSAGES PLAYER_ONE_CACHE_TRACE_MESSAGES
-map_player_one_env PLAYER_ONE_CACHE_TRACE_PROMPT PLAYER_ONE_CACHE_TRACE_PROMPT
-map_player_one_env PLAYER_ONE_CACHE_TRACE_SYSTEM PLAYER_ONE_CACHE_TRACE_SYSTEM
-map_player_one_env PLAYER_ONE_CATALOG_RESET_DEBOUNCE_MS PLAYER_ONE_CATALOG_RESET_DEBOUNCE_MS
-map_player_one_env PLAYER_ONE_CHAT_TRACE PLAYER_ONE_CHAT_TRACE
-map_player_one_env PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT PLAYER_ONE_CLAUDE_CLI_LOG_OUTPUT
-map_player_one_env PLAYER_ONE_CLAWHUB_CONFIG_PATH PLAYER_ONE_CLAWHUB_CONFIG_PATH
-map_player_one_env PLAYER_ONE_CLAWHUB_TOKEN PLAYER_ONE_CLAWHUB_TOKEN
-map_player_one_env PLAYER_ONE_CLAWHUB_URL PLAYER_ONE_CLAWHUB_URL
-map_player_one_env PLAYER_ONE_CLI PLAYER_ONE_CLI
-map_player_one_env PLAYER_ONE_CLI_PATH PLAYER_ONE_CLI_PATH
-map_player_one_env PLAYER_ONE_CONFIG_CACHE_MS PLAYER_ONE_CONFIG_CACHE_MS
-map_player_one_env PLAYER_ONE_CONFIG_DOC_BASELINE_DEBUG PLAYER_ONE_CONFIG_DOC_BASELINE_DEBUG
-map_player_one_env PLAYER_ONE_DEBUG_HEALTH PLAYER_ONE_DEBUG_HEALTH
-map_player_one_env PLAYER_ONE_DEBUG_MEMORY_EMBEDDINGS PLAYER_ONE_DEBUG_MEMORY_EMBEDDINGS
-map_player_one_env PLAYER_ONE_DEFER_SHELL_ENV_FALLBACK PLAYER_ONE_DEFER_SHELL_ENV_FALLBACK
-map_player_one_env PLAYER_ONE_DEV_RATELIMIT_MODELS PLAYER_ONE_DEV_RATELIMIT_MODELS
-map_player_one_env PLAYER_ONE_DIAGNOSTICS PLAYER_ONE_DIAGNOSTICS
-map_player_one_env PLAYER_ONE_DISABLE_BONJOUR PLAYER_ONE_DISABLE_BONJOUR
-map_player_one_env PLAYER_ONE_DISABLE_BOOT_CONFIG_SANITIZE PLAYER_ONE_DISABLE_BOOT_CONFIG_SANITIZE
-map_player_one_env PLAYER_ONE_DISABLE_CONFIG_CACHE PLAYER_ONE_DISABLE_CONFIG_CACHE
-map_player_one_env PLAYER_ONE_DISABLE_LAZY_SUBCOMMANDS PLAYER_ONE_DISABLE_LAZY_SUBCOMMANDS
-map_player_one_env PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE PLAYER_ONE_DISABLE_PLUGIN_DISCOVERY_CACHE
-map_player_one_env PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE PLAYER_ONE_DISABLE_PLUGIN_MANIFEST_CACHE
-map_player_one_env PLAYER_ONE_DISABLE_ROUTE_FIRST PLAYER_ONE_DISABLE_ROUTE_FIRST
-map_player_one_env PLAYER_ONE_DOMAIN_EVENT_CAP PLAYER_ONE_DOMAIN_EVENT_CAP
-map_player_one_env PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS PLAYER_ONE_FALLBACK_CANDIDATE_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_GATEWAY_BIND PLAYER_ONE_GATEWAY_BIND
-map_player_one_env PLAYER_ONE_GATEWAY_PASSWORD PLAYER_ONE_GATEWAY_PASSWORD
-map_player_one_env PLAYER_ONE_GATEWAY_PORT PLAYER_ONE_GATEWAY_PORT
-map_player_one_env PLAYER_ONE_GATEWAY_WS_COMPRESSION PLAYER_ONE_GATEWAY_WS_COMPRESSION
-map_player_one_env PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD PLAYER_ONE_GATEWAY_WS_COMPRESSION_THRESHOLD
-map_player_one_env PLAYER_ONE_HANDSHAKE_TIMEOUT_MS PLAYER_ONE_HANDSHAKE_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_HIDE_BANNER PLAYER_ONE_HIDE_BANNER
-map_player_one_env PLAYER_ONE_HIDE_PERSISTENCE_NOTE PLAYER_ONE_HIDE_PERSISTENCE_NOTE
-map_player_one_env PLAYER_ONE_HIDE_PROMPT_CATALOGUES PLAYER_ONE_HIDE_PROMPT_CATALOGUES
-map_player_one_env PLAYER_ONE_IMAGE_BACKEND PLAYER_ONE_IMAGE_BACKEND
-map_player_one_env PLAYER_ONE_LIVE_ANTHROPIC_KEYS PLAYER_ONE_LIVE_ANTHROPIC_KEYS
-map_player_one_env PLAYER_ONE_LIVE_TEST PLAYER_ONE_LIVE_TEST
-map_player_one_env PLAYER_ONE_LOG_PREFIX PLAYER_ONE_LOG_PREFIX
-map_player_one_env PLAYER_ONE_MDNS_HOSTNAME PLAYER_ONE_MDNS_HOSTNAME
-map_player_one_env PLAYER_ONE_MODEL PLAYER_ONE_MODEL
-map_player_one_env PLAYER_ONE_MPM_CATALOG_PATHS PLAYER_ONE_MPM_CATALOG_PATHS
-map_player_one_env PLAYER_ONE_NIX_MODE PLAYER_ONE_NIX_MODE
-map_player_one_env PLAYER_ONE_NODE_EXEC_FALLBACK PLAYER_ONE_NODE_EXEC_FALLBACK
-map_player_one_env PLAYER_ONE_NODE_EXEC_HOST PLAYER_ONE_NODE_EXEC_HOST
-map_player_one_env PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY PLAYER_ONE_NODE_EXTRA_CA_CERTS_READY
-map_player_one_env PLAYER_ONE_NODE_OPTIONS_READY PLAYER_ONE_NODE_OPTIONS_READY
-map_player_one_env PLAYER_ONE_OAUTH_DIR PLAYER_ONE_OAUTH_DIR
-map_player_one_env PLAYER_ONE_PATH_BOOTSTRAPPED PLAYER_ONE_PATH_BOOTSTRAPPED
-map_player_one_env PLAYER_ONE_PINNED_WRITE_PYTHON PLAYER_ONE_PINNED_WRITE_PYTHON
-map_player_one_env PLAYER_ONE_PLUGIN_CATALOG_PATHS PLAYER_ONE_PLUGIN_CATALOG_PATHS
-map_player_one_env PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS PLAYER_ONE_PLUGIN_DISCOVERY_CACHE_MS
-map_player_one_env PLAYER_ONE_PLUGIN_LOADER_DEBUG_STACKS PLAYER_ONE_PLUGIN_LOADER_DEBUG_STACKS
-map_player_one_env PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS PLAYER_ONE_PLUGIN_MANIFEST_CACHE_MS
-map_player_one_env PLAYER_ONE_PLUGIN_ROOT PLAYER_ONE_PLUGIN_ROOT
-map_player_one_env PLAYER_ONE_PREPEND_PATH PLAYER_ONE_PREPEND_PATH
-map_player_one_env PLAYER_ONE_PROVIDER_FIRST_CONTENT_TIMEOUT_MS PLAYER_ONE_PROVIDER_FIRST_CONTENT_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_RAW_STREAM PLAYER_ONE_RAW_STREAM
-map_player_one_env PLAYER_ONE_RAW_STREAM_PATH PLAYER_ONE_RAW_STREAM_PATH
-map_player_one_env PLAYER_ONE_SESSION_CACHE_TTL_MS PLAYER_ONE_SESSION_CACHE_TTL_MS
-map_player_one_env PLAYER_ONE_SESSION_MANAGER_CACHE_TTL_MS PLAYER_ONE_SESSION_MANAGER_CACHE_TTL_MS
-map_player_one_env PLAYER_ONE_SHELL PLAYER_ONE_SHELL
-map_player_one_env PLAYER_ONE_SHOW_SECRETS PLAYER_ONE_SHOW_SECRETS
-map_player_one_env PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER PLAYER_ONE_SKIP_BROWSER_CONTROL_SERVER
-map_player_one_env PLAYER_ONE_SKIP_CANVAS_HOST PLAYER_ONE_SKIP_CANVAS_HOST
-map_player_one_env PLAYER_ONE_SKIP_CHANNELS PLAYER_ONE_SKIP_CHANNELS
-map_player_one_env PLAYER_ONE_SKIP_GMAIL_WATCHER PLAYER_ONE_SKIP_GMAIL_WATCHER
-map_player_one_env PLAYER_ONE_SKIP_PROVIDERS PLAYER_ONE_SKIP_PROVIDERS
-map_player_one_env PLAYER_ONE_SSH_PORT PLAYER_ONE_SSH_PORT
-map_player_one_env PLAYER_ONE_SUPPRESS_EXTENSION_API_WARNING PLAYER_ONE_SUPPRESS_EXTENSION_API_WARNING
-map_player_one_env PLAYER_ONE_SUPPRESS_NOTES PLAYER_ONE_SUPPRESS_NOTES
-map_player_one_env PLAYER_ONE_SUPPRESS_PLUGIN_SDK_COMPAT_WARNING PLAYER_ONE_SUPPRESS_PLUGIN_SDK_COMPAT_WARNING
-map_player_one_env PLAYER_ONE_SYNC_OPERATION_CAP PLAYER_ONE_SYNC_OPERATION_CAP
-map_player_one_env PLAYER_ONE_TAILNET_DNS PLAYER_ONE_TAILNET_DNS
-map_player_one_env PLAYER_ONE_TASK_SCRIPT PLAYER_ONE_TASK_SCRIPT
-map_player_one_env PLAYER_ONE_TASK_SCRIPT_NAME PLAYER_ONE_TASK_SCRIPT_NAME
-map_player_one_env PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG PLAYER_ONE_TEST_CONFIG_OVERWRITE_LOG
-map_player_one_env PLAYER_ONE_TEST_CONFIG_WRITE_ANOMALY_LOG PLAYER_ONE_TEST_CONFIG_WRITE_ANOMALY_LOG
-map_player_one_env PLAYER_ONE_TEST_CONSOLE PLAYER_ONE_TEST_CONSOLE
-map_player_one_env PLAYER_ONE_TEST_FAST PLAYER_ONE_TEST_FAST
-map_player_one_env PLAYER_ONE_TEST_FILE_LOG PLAYER_ONE_TEST_FILE_LOG
-map_player_one_env PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS PLAYER_ONE_TEST_HANDSHAKE_TIMEOUT_MS
-map_player_one_env PLAYER_ONE_TEST_MEMORY_UNSAFE_REINDEX PLAYER_ONE_TEST_MEMORY_UNSAFE_REINDEX
-map_player_one_env PLAYER_ONE_TEST_MINIMAL_GATEWAY PLAYER_ONE_TEST_MINIMAL_GATEWAY
-map_player_one_env PLAYER_ONE_TEST_ROUTING_DB PLAYER_ONE_TEST_ROUTING_DB
-map_player_one_env PLAYER_ONE_TEST_RUNTIME_LOG PLAYER_ONE_TEST_RUNTIME_LOG
-map_player_one_env PLAYER_ONE_TEST_TAILSCALE_BINARY PLAYER_ONE_TEST_TAILSCALE_BINARY
-map_player_one_env PLAYER_ONE_TEST_VAULT_BOOT_MIGRATION PLAYER_ONE_TEST_VAULT_BOOT_MIGRATION
-map_player_one_env PLAYER_ONE_THEME PLAYER_ONE_THEME
-map_player_one_env PLAYER_ONE_TOKEN PLAYER_ONE_TOKEN
-map_player_one_env PLAYER_ONE_TTS_PREFS PLAYER_ONE_TTS_PREFS
-map_player_one_env PLAYER_ONE_UPDATE_PACKAGE_SPEC PLAYER_ONE_UPDATE_PACKAGE_SPEC
-map_player_one_env PLAYER_ONE_URL PLAYER_ONE_URL
-map_player_one_env PLAYER_ONE_WATCH_COMMAND PLAYER_ONE_WATCH_COMMAND
-map_player_one_env PLAYER_ONE_WATCH_MODE PLAYER_ONE_WATCH_MODE
-map_player_one_env PLAYER_ONE_WATCH_SESSION PLAYER_ONE_WATCH_SESSION
-map_player_one_env PLAYER_ONE_WIDE_AREA_DOMAIN PLAYER_ONE_WIDE_AREA_DOMAIN
-# <<< player-one-env-mapping
-
 # Classify the installation before this script creates any persistent state.
 # Existing or uncertain volumes keep their legacy execution contract. A truly
 # empty volume starts vault-native. The runtime treats this marker as immutable.
-VAULT_STATE_DIR="${PLAYER_ONE_STATE_DIR:-${PLAYER_ONE_STATE_DIR:-/data/state}}"
+VAULT_STATE_DIR="${PLAYER_ONE_STATE_DIR:-/data/state}"
 VAULT_INSTALLATION_MARKER="$VAULT_STATE_DIR/vault-installation.json"
 if [ ! -e "$VAULT_INSTALLATION_MARKER" ]; then
     requested_profile="${PLAYER_ONE_VAULT_INSTALLATION_PROFILE:-}"
@@ -360,15 +99,10 @@ fi
 
 # Keep the vault KEK outside PLAYER_ONE_STATE_DIR so normal state backups never
 # contain both vault.db and its wrapping key. Platform operators can override
-# this with a read-only mounted key ring or an external key provider. The
-# mapping block above has already equalised the two spellings, so checking the
-# Player One one is checking both; the defaults are exported under BOTH spellings
-# for any surviving legacy reader.
+# this with a read-only mounted key ring or an external key provider.
 if [ -z "${PLAYER_ONE_VAULT_KEY_FILE:-}" ]; then
     export PLAYER_ONE_VAULT_KEY_FILE=/home/node/.1p/vault-keys/keyring.json
-    export PLAYER_ONE_VAULT_KEY_FILE="$PLAYER_ONE_VAULT_KEY_FILE"
     export PLAYER_ONE_VAULT_AUTO_INIT="${PLAYER_ONE_VAULT_AUTO_INIT:-1}"
-    export PLAYER_ONE_VAULT_AUTO_INIT="$PLAYER_ONE_VAULT_AUTO_INIT"
     mkdir -p /home/node/.1p/vault-keys
     chown node:node /home/node/.1p/vault-keys
     chmod 700 /home/node/.1p/vault-keys
@@ -407,7 +141,7 @@ mkdir -p /home/node/.1p/workspaces
 chown node:node /home/node/.1p/workspaces
 
 PLAYER_ONE_VAULT_UID="$(id -u player-one-vault 2>/dev/null || true)"
-RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-${PLAYER_ONE_STATE_DIR:-/data/state}}/runtime-principals"
+RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-/data/state}/runtime-principals"
 # "Wrong-owned" is ONE policy, defined once and shared by every reclaim below:
 # not the gateway (uid 1000), not a sandbox or runtime principal (uid >= 20000,
 # SANDBOX_UID_MIN in sandbox-agent.sh), and not the vault broker. Used unquoted so
@@ -874,16 +608,11 @@ log "Starting Player One runtime..."
 # container runtime behind it) relaunches a dead gateway, so a restart that
 # fails with the port still bound by the previous listener may exit for a
 # clean relaunch instead of staying alive as a half-dead process (#416).
-# Both are set under BOTH spellings: this script supervises whatever build
-# is installed, and during a deploy interim that can be one from before the
-# 1.2 flip, which reads only the legacy names.
 export PLAYER_ONE_NO_RESPAWN=1
-export PLAYER_ONE_NO_RESPAWN=1
-export PLAYER_ONE_SUPERVISED=1
 export PLAYER_ONE_SUPERVISED=1
 # util-linux su forwards TERM to its direct child. Replace the intermediary
 # shell so Kubernetes shutdown reaches the runtime's clean-shutdown handler.
-su -s /bin/sh node -c "exec env PLAYER_ONE_NO_RESPAWN=1 PLAYER_ONE_NO_RESPAWN=1 PLAYER_ONE_SUPERVISED=1 PLAYER_ONE_SUPERVISED=1 node /app/1p.mjs gateway --bind lan --port 18789" &
+su -s /bin/sh node -c "exec env PLAYER_ONE_NO_RESPAWN=1 PLAYER_ONE_SUPERVISED=1 node /app/1p.mjs gateway --bind lan --port 18789" &
 PLAYER_ONE_PID=$!
 log "Gateway started (pid $PLAYER_ONE_PID)."
 

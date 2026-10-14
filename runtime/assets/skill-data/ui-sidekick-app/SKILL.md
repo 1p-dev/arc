@@ -3,7 +3,7 @@ name: ui-sidekick-app
 parent: sidekick-router
 description: "The Sidekick app on a person's Windows PC or Mac: its tray or menu bar menu, connection pages, access choices, setup wizard and Permissions card. Load when the operator asks where a control in the app is, what it does, or how to change what Player One may do on their computer."
 tier: deferred
-tags: [sidekick, rider, app, tray, menu-bar, connections, connection, access, observe-only, change-things, full-access, folders, take-control, wizard, permissions, screen-recording, accessibility, updates, windows, macos, about, add-connection, pause, idle-timeout, companion, tick-boxes, refusal]
+tags: [sidekick, app, tray, menu-bar, connections, connection, access, observe-only, change-things, full-access, folders, take-control, wizard, permissions, screen-recording, accessibility, updates, windows, macos, about, add-connection, pause, idle-timeout, companion, tick-boxes, refusal]
 metadata:
   player-one:
     emoji: "🧭"
@@ -61,7 +61,7 @@ On the connection's page. **What this connection may do** offers four choices, o
 
 Choosing a level applies its preset ticks (Observe only ticks See the screen; Change things ticks See and Act) and keeps the folders. Choosing anything while paused turns the pause off.
 
-Under **Files**, one row per shared folder with **Read** or **Read and write** (read only under Observe only), **Change** and **Remove**; **Add folder** opens the system folder picker and ticks Files. Empty: "No folders yet. Easy can reach nothing on this disk until one is added." A folder's label is its name until they rename it; that label is what your standing line shows in the brackets.
+Under **Files**, one row per shared folder with **Read** or **Read and write** (read only under Observe only), **Change** and **Remove**; **Add folder** opens the system folder picker and ticks Files. Empty: "No folders yet. Player One can reach nothing on this disk until one is added." A folder's label is its name until they rename it; that label is what your standing line shows in the brackets.
 
 Also on the page: **Idle timeout**, the minutes a shell may sit unused before it closes (0 never closes it; the card says how many are open now), and **Allow auto takeover**, available only when the connection may act on the screen: on, an agent may take the foreground without asking; off, the person is asked each time and chooses **Allow once** or **Deny**.
 

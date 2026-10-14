@@ -60,13 +60,13 @@ describe.runIf(process.platform !== "win32")("findGatewayPidsOnPortSync", () => 
       status: 0,
       stdout: [
         `p${process.pid}`,
-        "copenclaw",
+        "c1p",
         "p4100",
-        "copenclaw-gateway",
+        "c1p-gateway",
         "p4200",
         "cnode",
         "p4300",
-        "cPlayerOne",
+        "c1P",
       ].join("\n"),
     });
 
@@ -98,7 +98,7 @@ describe.runIf(process.platform !== "win32")("cleanStaleGatewayProcessesSync", (
       .mockReturnValueOnce({
         error: undefined,
         status: 0,
-        stdout: ["p6001", "copenclaw", "p6002", "copenclaw-gateway"].join("\n"),
+        stdout: ["p6001", "c1p", "p6002", "c1p-gateway"].join("\n"),
       })
       .mockReturnValue({
         error: undefined,
@@ -122,7 +122,7 @@ describe.runIf(process.platform !== "win32")("cleanStaleGatewayProcessesSync", (
       .mockReturnValueOnce({
         error: undefined,
         status: 0,
-        stdout: ["p7001", "copenclaw"].join("\n"),
+        stdout: ["p7001", "c1p"].join("\n"),
       })
       .mockReturnValue({
         error: undefined,

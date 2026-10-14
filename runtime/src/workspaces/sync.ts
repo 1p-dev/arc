@@ -1,8 +1,6 @@
 import { createHmac, randomUUID } from "crypto";
 import * as fs from "fs/promises";
 import * as path from "path";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
-import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { CgroupReader } from "../infra/resource-cgroup.js";
 import { truncateForModel } from "../infra/truncate-for-model.js";
 import { getJob } from "../jobs/store/jobs.js";
@@ -17,6 +15,7 @@ import type {
   SyncOperationStatus,
   WorkspaceRemote,
 } from "../orchestration/types.js";
+import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
 import { redactGoogleWorkspaceDriveSecrets, resolveGoogleWorkspaceDriveFs } from "./google-workspace-drive.js";
@@ -395,10 +394,10 @@ function providerEnv(provider: OAuthProvider): { clientId: string; clientSecret:
 
 function resolveGatewayBaseUrl(): string {
   const publicBase = optionalEnv("PLAYER_ONE_GATEWAY_PUBLIC_URL");
-  const listenBase = readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+  const listenBase = optionalEnv("PLAYER_ONE_GATEWAY_LISTEN_URL");
   const base = publicBase ?? listenBase;
   if (!base) {
-    throw new Error(`missing_env:${PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy}`);
+    throw new Error("missing_env:PLAYER_ONE_GATEWAY_LISTEN_URL");
   }
   let parsed: URL;
   try {
@@ -954,7 +953,7 @@ export function parseSyncError(error: unknown): string {
     return `Missing environment variable: ${error.message.split(":")[1] ?? "unknown"}`;
   }
   if (error.message === "invalid_gateway_url") {
-    return `${PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy} must be a valid https URL.`;
+    return "PLAYER_ONE_GATEWAY_LISTEN_URL must be a valid https URL.";
   }
   return error.message;
 }

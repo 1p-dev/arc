@@ -7,11 +7,10 @@ import { LocalMediaAccessError, assertLocalMediaAllowed } from "./local-media-ac
 /**
  * The guard that decides whether a local file may be read as media.
  *
- * The module had no direct suite. It has one now because of the state-directory
- * re-home: the cross-agent rule compares a resolver-derived state directory
- * against a REALPATHED candidate, so on any install whose state directory is
- * reached through a compatibility symlink (`~/.openclaw -> .easy`) the two are
- * spelled differently and the rule is silently never applied.
+ * The cross-agent rule compares a resolver-derived state directory against a
+ * REALPATHED candidate, so on any install whose state directory is reached
+ * through a symlink the two are spelled differently, and without care the rule
+ * is silently never applied.
  */
 
 const temporaryDirectories: string[] = [];
@@ -26,7 +25,7 @@ afterEach(() => {
 type StateFixture = {
   /** The directory the state really lives in. */
   realStateDir: string;
-  /** The same directory spelled through a compatibility symlink. */
+  /** The same directory spelled through a symlink. */
   linkedStateDir: string;
   /** `<state>/workspace-agentb/secret.png`, another agent's tree. */
   crossAgentFile: (stateDir: string) => string;
@@ -37,7 +36,7 @@ type StateFixture = {
 function createStateFixture(options: { rootResolvingToStateDir?: boolean } = {}): StateFixture {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-local-media-access-"));
   temporaryDirectories.push(root);
-  const realStateDir = path.join(root, ".1p");
+  const realStateDir = path.join(root, "state");
   for (const name of ["workspace", "workspace-agentb", "sandboxes"]) {
     fs.mkdirSync(path.join(realStateDir, name), { recursive: true });
   }
@@ -54,8 +53,8 @@ function createStateFixture(options: { rootResolvingToStateDir?: boolean } = {})
   } else {
     fs.mkdirSync(path.join(realStateDir, "media"), { recursive: true });
   }
-  // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".1p", path.join(root, ".1p"));
+  // Relative, as a link made by hand on a host usually is.
+  fs.symlinkSync("state", path.join(root, ".1p"));
   return {
     realStateDir,
     linkedStateDir: path.join(root, ".1p"),

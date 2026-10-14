@@ -50,10 +50,10 @@ describe("player-one-vault packaging contract", () => {
     expect(dockerfile).toContain(
       "COPY --from=player-one-vault-bin /player-one-vault /usr/local/bin/player-one-vault",
     );
-    // R6 (2026-08-31): the runtime CLI owns the bare name `easy`, so the broker
-    // ships under its full name only. Pinned as an absence here and as the CLI
-    // owning that name in platform-tests/unit/player-one-cli-naming.test.ts.
-    expect(dockerfile).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/player-one\b/u);
+    // The runtime CLI owns the bare name `1p`, so the broker ships under its
+    // full name only. Pinned as an absence here and as the CLI owning that
+    // name in platform-tests/unit/player-one-cli-naming.test.ts.
+    expect(dockerfile).not.toMatch(/ln -s\S* player-one-vault \/usr\/local\/bin\/1p\b/u);
     expect(dockerfile).not.toMatch(/FROM\s+golang:/);
     expect(dockerfile).not.toMatch(/RUN\s+go\s+build/);
     expect(dockerfile).not.toMatch(/COPY\s+native\/player-one-vault/);
@@ -135,14 +135,7 @@ describe("player-one-vault packaging contract", () => {
     const start = read("ops/deploy/start.sh");
 
     expect(start).toContain('PLAYER_ONE_VAULT_UID="$(id -u player-one-vault');
-    // Player One-first, legacy accepted, then the image default. The dual read is
-    // deliberate (00620e242, "feat(env): the mapping direction flips -- legacy
-    // is mapped onto Player One": a deploy interim can pair this script with a
-    // pre-flip build, so the old spelling still has to be readable here), and
-    // pinning the single-spelling form would forbid exactly that.
-    expect(start).toContain(
-      'RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-${PLAYER_ONE_STATE_DIR:-/data/state}}/runtime-principals"',
-    );
+    expect(start).toContain('RUNTIME_PRINCIPAL_STATE="${PLAYER_ONE_STATE_DIR:-/data/state}/runtime-principals"');
     expect(start).toContain('-path "$RUNTIME_PRINCIPAL_STATE/*"');
     expect(start).toContain('WRONG_OWNED_UIDS="! -uid 1000 ! -uid +19999"');
     expect(start).toContain('WRONG_OWNED_UIDS="$WRONG_OWNED_UIDS ! -uid $PLAYER_ONE_VAULT_UID"');

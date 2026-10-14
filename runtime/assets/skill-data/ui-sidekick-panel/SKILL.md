@@ -3,7 +3,7 @@ name: ui-sidekick-panel
 parent: sidekick-router
 description: "The Sidekick side panel and chat windows: agent faces, the All agents picker, the chat list, project selector, New chat, the pin, Open in browser, and previews opening as windows. Use when someone chatting from Sidekick asks about the panel around the chat or where a link or file opened."
 tier: deferred
-tags: [sidekick, rider, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos, all-agents, picker, faces, displays, dragging, move, chats, recent, folders, pinned, download, all-projects, link, file, not-shown, paired-computer, font, use-the-player-one-font, this-computers-font]
+tags: [sidekick, side-panel, panel, chat-window, desktop, pin, open-in-browser, preview, viewer, agent-chips, project-selector, new-chat, windows, macos, all-agents, picker, faces, displays, dragging, move, chats, recent, folders, pinned, download, all-projects, link, file, not-shown, paired-computer, font, use-the-player-one-font, this-computers-font]
 metadata:
   player-one:
     emoji: "🪟"

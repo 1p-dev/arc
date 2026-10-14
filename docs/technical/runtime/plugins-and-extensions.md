@@ -8,15 +8,15 @@ The shipped extensions live under `runtime/extensions/`, one directory each.
 
 | File | Required | What it carries |
 |---|---|---|
-| `easy.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars`, `providerAuthChoices` and `providerCatalogWithoutAuth` are optional. `providerCatalogWithoutAuth: true` says the plugin's provider catalog hook can answer with no credential and no `models.providers` entry (Ollama's local probe); without it, the models.json build loads a bundled provider plugin only when one of its providers has a credential or config. Extensions inherited from the upstream fork carry the same file as `openclaw.plugin.json`. |
+| `1p.plugin.json` | yes | The manifest. `id` and `configSchema` are mandatory; `name`, `description`, `version`, `kind`, `channels`, `providers`, `skills`, `uiHints`, `enabledByDefault`, `providerAuthEnvVars`, `providerAuthChoices` and `providerCatalogWithoutAuth` are optional. `providerCatalogWithoutAuth: true` says the plugin's provider catalog hook can answer with no credential and no `models.providers` entry (Ollama's local probe); without it, the models.json build loads a bundled provider plugin only when one of its providers has a credential or config. |
 | `package.json` | for a packaged extension | The `player-one.extensions` array lists the entry modules. Dependencies used only by the extension belong here, not in the root manifest. |
 | `index.ts` | yes | The entry module. It default-exports the object returned by `definePluginEntry({ id, name, description, configSchema?, kind?, register })`. |
 | `api.ts` or `runtime-api.ts` | convention | A local barrel that re-exports the SDK subpaths the extension uses, so the rest of the package imports one relative path. |
 | `skills/` | optional | Skill directories named in the manifest `skills` array, attached to agents only while the extension is enabled. |
 
-The manifest has two accepted filenames and the loader reads both, preferring `easy.plugin.json`. Extensions written here carry the Easy name; the ones inherited from the upstream fork keep `openclaw.plugin.json`, because they are upstream's files and a third-party package ships whichever name its author wrote. The pair is a canon fact, owned by `runtime/src/canon/plugin-manifest-filename.ts` and reached from the plugins domain through `runtime/src/plugins/manifest.ts`. A new extension uses `easy.plugin.json`.
+The manifest filename is a canon fact, owned by `runtime/src/canon/plugin-manifest-filename.ts` and reached from the plugins domain through `runtime/src/plugins/manifest.ts`. The loader reads `1p.plugin.json` and no other name.
 
-The `package.json` key is `openclaw` (`MANIFEST_KEY` in `runtime/src/compat/legacy-names.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
+The `package.json` key is `player-one` (`MANIFEST_KEY` in `runtime/src/compat/legacy-names.ts`). Where a package lists no entries, discovery falls back to `index.ts`, `index.js`, `index.mjs` or `index.cjs`.
 
 `runtime/extensions/llm-task/` is the whole model in four files: a manifest with a config schema, a `package.json` naming `./index.ts`, an `api.ts` holding `export * from "player-one/plugin-sdk/llm-task"`, and an entry module whose register body is one line.
 
@@ -57,7 +57,7 @@ HTTP routes are first come, first served. A route whose path and match already e
 
 1. The runtime runs its boot sequence, then `installPlayerOneRegistrations` (`runtime/src/gateway/player-one-registrations/install.ts`) puts core's own methods, tools, hooks, services and routes in place.
 2. The advertised method list is snapshotted. Anything registered after this point is checked against it.
-3. `loadGatewayPlugins` discovers candidates from four origins: the bundled directory inside the installed package, `<state dir>/extensions` (`~/.easy/extensions` on a fresh install), `<workspace>/.openclaw/extensions`, and every entry in `plugins.load.paths`.
+3. `loadGatewayPlugins` discovers candidates from four origins: the bundled directory inside the installed package, `<state dir>/extensions` (`~/.1p/extensions` on a single-machine install), `<workspace>/.1p/extensions`, and every entry in `plugins.load.paths`.
 4. Manifests are read into a registry. Duplicate ids are resolved by ranking origins, and candidates outside a trusted, non-world-writable path are rejected.
 5. Enable state is resolved per candidate.
 6. Each enabled entry module is loaded (TypeScript through jiti) and `register(api)` runs, once per process per generation. Later callers see filtered views of the same entries.
@@ -73,7 +73,7 @@ One exception sits on top. A bundled channel extension whose `channels.<id>.enab
 
 Extension production code imports only `player-one/plugin-sdk/<subpath>` plus its own local barrels. Core `src/**`, `src/plugin-sdk-internal/**` and another extension's `src/**` are all off limits. The published surface is 155 subpaths declared in `runtime/package.json`; a new seam means a module under `runtime/src/plugin-sdk/`, an entrypoint file, a package export and a graph budget, which `runtime/scripts/add-seam.mjs` registers together.
 
-Nine lint scripts hold the line, among them `lint:extensions:no-src-outside-plugin-sdk`, `lint:extensions:no-plugin-sdk-internal`, `lint:plugins:plugin-sdk-subpaths-exported` and `lint:plugins:no-extension-imports`, which stops core reaching back into an extension. Changing the surface means regenerating the baseline with `pnpm plugin-sdk:api:gen`. Entry modules take `definePluginEntry` from `player-one/plugin-sdk/plugin-entry` rather than the heavier `core` barrel, and a guardrail test enforces it. The package is named `easy`; an older import spelling resolves to the same files for one release.
+Nine lint scripts hold the line, among them `lint:extensions:no-src-outside-plugin-sdk`, `lint:extensions:no-plugin-sdk-internal`, `lint:plugins:plugin-sdk-subpaths-exported` and `lint:plugins:no-extension-imports`, which stops core reaching back into an extension. Changing the surface means regenerating the baseline with `pnpm plugin-sdk:api:gen`. Entry modules take `definePluginEntry` from `player-one/plugin-sdk/plugin-entry` rather than the heavier `core` barrel, and a guardrail test enforces it. The package is named `player-one`.
 
 Paths are the other half of the boundary. An extension reads configuration from `api.config` and `api.pluginConfig`, takes the state directory from its service context, and uses `player-one/plugin-sdk/state-paths` for anything else. Deriving a location from `os.homedir()` or a hardcoded directory is wrong: the resolver answers differently on a fresh install and an upgraded one. See [The canon: one owner per fact](canon.md) and [Configuration](configuration.md).
 

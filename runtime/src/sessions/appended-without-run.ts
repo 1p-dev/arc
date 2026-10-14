@@ -18,10 +18,9 @@
  * forwarded system entries (`playerOneSystem`), and for the same reason -- both
  * are user-role rows that legitimately sit on the chain between turns.
  *
- * The `openclaw` prefix is the on-disk transcript-metadata vocabulary
- * (`playerOneSystem`, `playerOneTurn`, `playerOneDisplay`, `playerOneAbort`);
- * a sibling field on the same row follows it rather than the newer `easy`
- * spelling used for module paths.
+ * The `playerOne` prefix is the on-disk transcript-metadata vocabulary
+ * (`playerOneSystem`, `playerOneTurn`, `playerOneDisplay`, `playerOneAbort`),
+ * and a sibling field on the same row follows it.
  */
 
 /** Field name on the persisted transcript message. */

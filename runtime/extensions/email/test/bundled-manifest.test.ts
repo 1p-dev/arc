@@ -17,8 +17,6 @@ function readJson(filePath: string): Record<string, any> {
 }
 
 const packageJson = readJson(path.join(extensionRoot, "package.json"));
-// Player One-authored: the email channel started life in this repository as the
-// plugin-email-channel scaffold (2026-04-13), so it carries the Player One spelling.
 const manifest = readJson(path.join(extensionRoot, "1p.plugin.json"));
 
 describe("email bundled-extension declarations", () => {
@@ -26,8 +24,8 @@ describe("email bundled-extension declarations", () => {
     expect(manifest.id).toBe("email");
     expect(manifest.channels).toEqual(["email"]);
     expect(packageJson.name).toBe("@1p-dev/email");
-    expect(packageJson.openclaw.extensions).toEqual(["./index.ts"]);
-    expect(packageJson.openclaw.channel.id).toBe("email");
+    expect(packageJson["player-one"].extensions).toEqual(["./index.ts"]);
+    expect(packageJson["player-one"].channel.id).toBe("email");
     // Siblings carry no `entry`: the generated bundled metadata owns the built
     // path, and a manifest entry would be a second owner of the same fact.
     expect(manifest.entry).toBeUndefined();
@@ -40,14 +38,14 @@ describe("email bundled-extension declarations", () => {
   it("asks the gateway to register it at startup before any account exists", () => {
     // Without this the bundled channel stays lazy until configured, and a tenant
     // with no account loses the Email card and the channels.email hot-reload rule.
-    expect(packageJson.openclaw.startup).toEqual({ registerChannelBeforeConfigured: true });
+    expect(packageJson["player-one"].startup).toEqual({ registerChannelBeforeConfigured: true });
   });
 
   it("pins its transports exactly and stages them into dist at build time", () => {
     for (const name of ["imapflow", "mailparser", "nodemailer", "marked", "zod"]) {
       expect(packageJson.dependencies[name], name).toMatch(/^\d+\.\d+\.\d+$/);
     }
-    expect(packageJson.openclaw.bundle).toEqual({ stageRuntimeDependencies: true });
+    expect(packageJson["player-one"].bundle).toEqual({ stageRuntimeDependencies: true });
     // The staged install runs npm, which honours this override; mailparser
     // otherwise pulls its own older nodemailer beside the pinned one.
     expect(packageJson.overrides).toEqual({ nodemailer: "$nodemailer" });

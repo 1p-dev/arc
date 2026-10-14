@@ -132,13 +132,13 @@ beforeEach(() => {
     return new Response(JSON.stringify({
       receipt: {
         id: "receipt-a",
-        ref: { source: "vault", provider: "easy", id: "captured-fold-key" },
+        ref: { source: "vault", provider: "player-one", id: "captured-fold-key" },
         projectId: project.id,
         itemVersion: 1,
         capturedAt: 1,
       },
       item: {
-        ref: { source: "vault", provider: "easy", id: "captured-fold-key" },
+        ref: { source: "vault", provider: "player-one", id: "captured-fold-key" },
         projectId: project.id,
         status: "active",
         currentVersion: 1,
@@ -191,7 +191,7 @@ describe("FoldSourcesPanel", () => {
         displayName: "Research Index",
         endpointUrl: "https://research.example.com",
         foldProjectId: "22222222-2222-4222-8222-222222222222",
-        credentialRef: { source: "vault", provider: "easy", id: "captured-fold-key" },
+        credentialRef: { source: "vault", provider: "player-one", id: "captured-fold-key" },
         linkToProject: true,
       }),
     );

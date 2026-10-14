@@ -164,7 +164,7 @@ describe("createNodemailerTransport with an oauth2 account (#723)", () => {
       auth: {
         mode: "oauth2",
         provider: "microsoft-365",
-        connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+        connectionRef: { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "itm_m365" },
       },
       resolvedSecrets: { inboundPass: "", outboundPass: "" },
     };

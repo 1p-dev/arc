@@ -77,7 +77,7 @@ describe("the cards chunk without the catalogue schema generator", () => {
     expect(jsonSchemaStub().apply).toBe("build");
     expect(resolve("./schema_generator.js", catalogue)).toBe(JSON_SCHEMA_STUB);
     expect(resolve("../catalog/schema_generator.js", processor)).toBe(JSON_SCHEMA_STUB);
-    expect(resolve("./schema_generator.js", "C:\\easy\\ui\\node_modules\\@a2ui\\web_core\\src\\catalog\\types.js")).toBe(JSON_SCHEMA_STUB);
+    expect(resolve("./schema_generator.js", "C:\\1p\\ui\\node_modules\\@a2ui\\web_core\\src\\catalog\\types.js")).toBe(JSON_SCHEMA_STUB);
     expect(fs.existsSync(JSON_SCHEMA_STUB)).toBe(true);
     // Any other module of web_core's, a module of the same name elsewhere, or an import from outside web_core keeps
     // the real one.

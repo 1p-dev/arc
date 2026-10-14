@@ -692,7 +692,7 @@ describe("preflightDiscordMessage", () => {
   });
 
   it("uses attachment content_type for guild audio preflight mention detection", async () => {
-    transcribeFirstAudioMock.mockResolvedValue("hey openclaw");
+    transcribeFirstAudioMock.mockResolvedValue("hey player one");
 
     const channelId = "channel-audio-1";
     const client = createGuildTextClient(channelId);
@@ -722,7 +722,7 @@ describe("preflightDiscordMessage", () => {
           ...DEFAULT_PREFLIGHT_CFG,
           messages: {
             groupChat: {
-              mentionPatterns: ["openclaw"],
+              mentionPatterns: ["player one"],
             },
           },
         } as import("../../../../src/config/config.js").PlayerOneConfig,

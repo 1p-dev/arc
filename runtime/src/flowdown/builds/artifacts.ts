@@ -325,12 +325,11 @@ export function isImmutableFlowBuildArtifactDirectory(value: string | undefined)
   if (!value?.trim()) {
     return false;
   }
-  // The root is derived from the state dir; `value` is a PERSISTED build cwd.
-  // Raw, a promoted build recorded before the 2026-09-02 spelling flip stopped
-  // reading as immutable, the read-only workspace guard came off, and the run
-  // fell back to mutating its own source tree. The first segment must come
-  // from the SAME call as the containment answer -- measured against the
-  // spelling that matched, not the one asked for.
+  // The root is derived from the state dir; `value` is a PERSISTED build cwd,
+  // which may reach the same tree by another route (a symlink). Compared raw,
+  // such a build stops reading as immutable, the read-only workspace guard
+  // comes off, and the run falls back to mutating its own source tree. The
+  // first segment must come from the SAME call as the containment answer.
   const relative = relativeWithin(flowBuildArtifactRoot(), value);
   return Boolean(relative && relative.split(nodePath.sep)[0]?.startsWith("flow_build_"));
 }
@@ -386,28 +385,23 @@ function rebasePathInsideDirectory(value: string, sourceCwd: string, targetCwd: 
 }
 
 /**
- * WHERE A CANDIDATE MAY LIVE, AND WHY SPELLING IS NOT THE QUESTION.
+ * WHERE A CANDIDATE MAY LIVE.
  *
  * This guard used to walk every component of `artifact.cwd` from the
- * filesystem root and refuse the build if any of them was a symlink. On a
- * migrated install that refuses every build there is: the Player One-name alias
- * (`~/.easy` beside `~/.openclaw`, either direction depending on whether the
- * install was re-homed) is a symlink on the home component of every Workspace
- * path, and the Workspace's registered `localPath` carries whichever spelling
- * was current when it was registered. mai, 2026-09-14: "`/home/.../.1p`
- * contains a symlink component", on a flow whose files had never moved.
+ * filesystem root and refuse the build if any of them was a symlink. That
+ * refuses every build on an install whose home or state dir is reached through
+ * a symlink, on flows whose files never moved.
  *
- * The ruled answer (rename-and-cut plan 1.1, and the containment census that
- * followed deploy 93): a path is acceptable when its REALPATH is inside the
- * Workspace's realpath, whichever spelling either side carries. An alias link
- * on the home or config-home component is a naming detail, never a refusal. A
+ * The ruled answer: a path is acceptable when its REALPATH is inside the
+ * Workspace's realpath, whichever route either side takes. A link on the home
+ * or config-home component is a naming detail, never a refusal. A
  * symlink that ESCAPES the Workspace is still an escape and still refused --
  * which is what the component walk was really there for, and what the
  * containment check below actually measures.
  *
  * The comparison goes through the canon API (`canon/paths.ts`), which is the
- * one owner of "are these two routes to the same tree": lexical first, then the
- * config-home spellings, then realpath. The candidate's own subtree keeps its
+ * one owner of "are these two routes to the same tree": lexical first, then
+ * realpath. The candidate's own subtree keeps its
  * strict rule -- `inspectCandidateTree` refuses any symlink INSIDE the artifact,
  * before and after staging, so a link swapped in mid-copy is still caught.
  */

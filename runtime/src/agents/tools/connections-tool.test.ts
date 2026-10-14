@@ -64,7 +64,7 @@ describe("connections tool", () => {
       adapter: "google-workspace",
       connectionRef: {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: "slack",
         id: "connection-1",
       },

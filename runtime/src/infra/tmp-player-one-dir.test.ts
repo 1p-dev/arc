@@ -308,7 +308,7 @@ describe("resolvePreferredPlayerOneTmpDir", () => {
 
   it("uses an unscoped fallback suffix when process uid is unavailable", () => {
     const tmpdirPath = "/var/fallback";
-    const fallbackPath = path.join(tmpdirPath, "easy");
+    const fallbackPath = path.join(tmpdirPath, "player-one");
 
     const resolved = resolvePreferredPlayerOneTmpDir({
       accessSync: vi.fn((target: string) => {

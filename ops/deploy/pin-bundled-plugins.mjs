@@ -21,26 +21,21 @@ import * as fs from "fs";
 import * as path from "path";
 
 /**
- * The manifest filename pair, in preference order. Owned by the canon
+ * The manifest filename. Owned by the canon
  * (runtime/src/canon/plugin-manifest-filename.ts) and copied here because this
  * script runs at container boot, before any TypeScript exists; the canon's own
- * test pins this copy by source. Player One-authored extensions carry
- * "1p.plugin.json", the ones inherited from the upstream fork keep
- * "1p.plugin.json", and BOTH have to be read here: an id whose manifest
- * this cannot find drops out of the bundled-wins map silently, which is issue
- * #76's shape all over again.
+ * test pins this copy by source. An id whose manifest this cannot find drops
+ * out of the bundled-wins map silently, which is issue #76's shape.
  */
-const PLUGIN_MANIFEST_FILENAMES = ["1p.plugin.json", "1p.plugin.json"];
+const PLUGIN_MANIFEST_FILENAME = "1p.plugin.json";
 
 export function readManifestId(dir) {
-  for (const filename of PLUGIN_MANIFEST_FILENAMES) {
-    try {
-      const raw = fs.readFileSync(path.join(dir, filename), "utf-8");
-      const id = JSON.parse(raw)?.id;
-      if (typeof id === "string" && id) return id;
-    } catch {
-      // Absent or unreadable under this spelling; try the next.
-    }
+  try {
+    const raw = fs.readFileSync(path.join(dir, PLUGIN_MANIFEST_FILENAME), "utf-8");
+    const id = JSON.parse(raw)?.id;
+    if (typeof id === "string" && id) return id;
+  } catch {
+    // Absent or unreadable.
   }
   return null;
 }

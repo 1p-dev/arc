@@ -259,8 +259,8 @@ describe("prepared-statement cache", () => {
 
 describe("legacy ledger import", () => {
   it("moves #427 api_key_usage rows into rollups exactly once", () => {
-    const easy = getPlayerOneDb();
-    easy
+    const mainDb = getPlayerOneDb();
+    mainDb
       .prepare(
         `INSERT INTO api_key_usage
            (api_key_id, day, model, calls, input_tokens, output_tokens,

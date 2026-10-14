@@ -854,10 +854,8 @@ export function installPlayerOneRegistrations({ cfg, log }: PlayerOneRegistratio
     // deferred bootRun) so the handlers land in the registry before the runtime
     // takes its one-time handler-map snapshot. registerGatewayMethod dedups a
     // re-register, so running this on every register() pass is safe.
-    // The backup layer resolves its own skill roots from the canon now. This
-    // used to hand it `os.homedir()` + a hard-coded `.1p`, which is the
-    // wrong answer wherever either spelling of PLAYER_ONE_HOME is set or `~/.1p`
-    // exists. Shared-skill export/import targets custom-skills ONLY — bundled
+    // The backup layer resolves its own skill roots from the canon, so
+    // PLAYER_ONE_HOME is honoured. Shared-skill export/import targets custom-skills ONLY — bundled
     // system skills are never exported. System notes (NOTES.md): harvested
     // from the bundled dirs on legacy (pre two-home migration) instances, but
     // always RESTORED into custom-skills (the shared notes home) — see

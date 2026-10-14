@@ -163,7 +163,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
   it("writes gateway token auth into config", async () => {
     await withStateDir("state-noninteractive-", async (stateDir) => {
       const token = "tok_test_123";
-      const workspace = path.join(stateDir, "openclaw");
+      const workspace = path.join(stateDir, "player-one");
 
       await runNonInteractiveSetup(
         {
@@ -198,7 +198,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
   it("uses PLAYER_ONE_GATEWAY_TOKEN when --gateway-token is omitted", async () => {
     await withStateDir("state-env-token-", async (stateDir) => {
       const envToken = "tok_env_fallback_123";
-      const workspace = path.join(stateDir, "openclaw");
+      const workspace = path.join(stateDir, "player-one");
       const prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
       process.env.PLAYER_ONE_GATEWAY_TOKEN = envToken;
 
@@ -238,7 +238,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
   it("writes gateway token SecretRef from --gateway-token-ref-env", async () => {
     await withStateDir("state-env-token-ref-", async (stateDir) => {
       const envToken = "tok_env_ref_123";
-      const workspace = path.join(stateDir, "openclaw");
+      const workspace = path.join(stateDir, "player-one");
       const prevToken = process.env.PLAYER_ONE_GATEWAY_TOKEN;
       process.env.PLAYER_ONE_GATEWAY_TOKEN = envToken;
 
@@ -282,7 +282,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
 
   it("fails when --gateway-token-ref-env points to a missing env var", async () => {
     await withStateDir("state-env-token-ref-missing-", async (stateDir) => {
-      const workspace = path.join(stateDir, "openclaw");
+      const workspace = path.join(stateDir, "player-one");
       const previous = process.env.MISSING_GATEWAY_TOKEN_ENV;
       delete process.env.MISSING_GATEWAY_TOKEN_ENV;
       try {
@@ -358,7 +358,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
           {
             nonInteractive: true,
             mode: "local",
-            workspace: path.join(stateDir, "openclaw"),
+            workspace: path.join(stateDir, "player-one"),
             authChoice: "skip",
             skipSkills: true,
             skipHealth: false,
@@ -385,7 +385,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
         {
           nonInteractive: true,
           mode: "local",
-          workspace: path.join(stateDir, "openclaw"),
+          workspace: path.join(stateDir, "player-one"),
           authChoice: "skip",
           skipSkills: true,
           skipHealth: false,
@@ -436,7 +436,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
             {
               nonInteractive: true,
               mode: "local",
-              workspace: path.join(stateDir, "openclaw"),
+              workspace: path.join(stateDir, "player-one"),
               authChoice: "skip",
               skipSkills: true,
               skipHealth: false,
@@ -506,7 +506,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
           {
             nonInteractive: true,
             mode: "local",
-            workspace: path.join(stateDir, "openclaw"),
+            workspace: path.join(stateDir, "player-one"),
             authChoice: "skip",
             skipSkills: true,
             skipHealth: false,
@@ -559,7 +559,7 @@ describe("onboard (non-interactive): gateway and remote auth", () => {
       process.env.PLAYER_ONE_CONFIG_PATH = path.join(stateDir, "1p.json");
 
       const port = getPseudoPort(40_000);
-      const workspace = path.join(stateDir, "openclaw");
+      const workspace = path.join(stateDir, "player-one");
 
       await runNonInteractiveSetup(
         {

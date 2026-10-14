@@ -33,7 +33,7 @@ export async function reapUntrackedBrowserProfiles(params: {
 
   // The loop above cannot reach chrome-mcp profiles: it delegates to
   // stopUntrackedPlayerOneChrome, which returns immediately unless the driver is
-  // "openclaw", and chrome-mcp profiles are exactly the "existing-session" ones.
+  // "player-one", and chrome-mcp profiles are exactly the "existing-session" ones.
   // Their Chromium has therefore never been reaped (#273, #335). Anything of
   // ours still running with no live session behind it is left over from a
   // previous runtime. The live-session guard matters on an in-process runtime

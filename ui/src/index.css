@@ -98,9 +98,8 @@
     --foreground: 60 3% 6%;                    /* #111110 text             */
 
     /* The brand's three bars: the wordmark's red stripes, a lighter and a deeper
-     * step of the same red. The names are the old swoosh's until the rename's
-     * identifier phase. The pre-bundle copy in index.html must keep these exact
-     * colours inline because it cannot use the app stylesheet. */
+     * step of the same red. The pre-bundle copy in index.html must keep these
+     * exact colours inline because it cannot use the app stylesheet. */
     --player-one-swoosh-amber: #f2301b;
     --player-one-swoosh-magenta: #ff6a4d;
     --player-one-swoosh-purple: #c4210f;
@@ -509,7 +508,7 @@
    * Auth mobile dark-scope -- below the lg breakpoint the login screen
    * has no decorative left panel, so we flip the whole view to the dark
    * slate brand surface (#1F272E = 208 19% 15%, the exact background
-   * baked into the easy logo PNG, so it blends seamlessly). Remapping the
+   * baked into the logo PNG, so it blends seamlessly). Remapping the
    * shadcn tokens means every form descendant inherits a coherent dark
    * theme without rewriting individual classes. Above lg the media query
    * stops matching and the light split-layout takes over.
@@ -2443,7 +2442,7 @@ html[data-sidebar-page-navigation-pending="true"] [data-sidebar-page-surface] {
 }
 
 /* The chat list on the panel is the sidebar's own list (SidebarRecentChats,
-   `rider` scope), at the panel's type size rather than the sidebar's 14 px,
+   `sidekick` scope), at the panel's type size rather than the sidebar's 14 px,
    and without the sidebar's touch-height rows: the panel is a desktop. */
 [data-presentation="sidebar"] [data-sidekick-list] .text-sm {
   font-size: var(--sidekick-text-body, 13px);

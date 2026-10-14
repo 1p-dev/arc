@@ -34,7 +34,7 @@ describe("buildOfficialChannelCatalog", () => {
       name: "@1p-dev/whatsapp",
       version: "2026.3.23",
       description: "Player One WhatsApp channel plugin",
-      openclaw: {
+      "player-one": {
         channel: {
           id: "whatsapp",
           label: "WhatsApp",
@@ -55,7 +55,7 @@ describe("buildOfficialChannelCatalog", () => {
     });
     writeJson(path.join(repoRoot, "extensions", "local-only", "package.json"), {
       name: "@1p-dev/local-only",
-      openclaw: {
+      "player-one": {
         channel: {
           id: "local-only",
           label: "Local Only",
@@ -78,7 +78,7 @@ describe("buildOfficialChannelCatalog", () => {
           name: "@1p-dev/whatsapp",
           version: "2026.3.23",
           description: "Player One WhatsApp channel plugin",
-          openclaw: {
+          "player-one": {
             channel: {
               id: "whatsapp",
               label: "WhatsApp",
@@ -102,7 +102,7 @@ describe("buildOfficialChannelCatalog", () => {
     const repoRoot = makeRepoRoot("player-one-official-channel-catalog-write-");
     writeJson(path.join(repoRoot, "extensions", "whatsapp", "package.json"), {
       name: "@1p-dev/whatsapp",
-      openclaw: {
+      "player-one": {
         channel: {
           id: "whatsapp",
           label: "WhatsApp",
@@ -127,7 +127,7 @@ describe("buildOfficialChannelCatalog", () => {
       entries: [
         {
           name: "@1p-dev/whatsapp",
-          openclaw: {
+          "player-one": {
             channel: {
               id: "whatsapp",
               label: "WhatsApp",

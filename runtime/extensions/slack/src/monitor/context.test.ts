@@ -36,7 +36,7 @@ function createTestContext() {
     threadInheritParent: false,
     slashCommand: {
       enabled: true,
-      name: "openclaw",
+      name: "player-one",
       ephemeral: true,
       sessionPrefix: "slack:slash",
     },

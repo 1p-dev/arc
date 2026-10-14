@@ -211,13 +211,13 @@ describe("handleOnboardAuthRemove auth-store integrity (#351)", () => {
               type: "oauth",
               provider: "openai-codex",
               expires: Date.now() + 60_000,
-              oauthRef: { source: "vault", provider: "easy", id: "oauth-a" },
+              oauthRef: { source: "vault", provider: "player-one", id: "oauth-a" },
             },
             [profileB]: {
               type: "oauth",
               provider: "openai-codex",
               expires: Date.now() + 60_000,
-              oauthRef: { source: "vault", provider: "easy", id: "oauth-b" },
+              oauthRef: { source: "vault", provider: "player-one", id: "oauth-b" },
             },
           },
           order: {

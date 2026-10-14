@@ -38,7 +38,7 @@ export const MCP_PAGE_PATH = "/admin/mcp";
 export const HARNESS_KEYS_PATH = "/admin/api-keys/mcp";
 
 /** The name each harness files the server under. */
-export const HARNESS_SERVER_NAME = "easy";
+export const HARNESS_SERVER_NAME = "player-one";
 
 /** What stands for the key wherever the page holds no key yet. */
 export const HARNESS_KEY_PLACEHOLDER = "<your key>";
@@ -117,7 +117,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
         text: claudeCodeCommand(url, authorization),
       },
     ],
-    toLoad: "restart Claude Code, for example with claude --continue, and check that /mcp shows easy connected",
+    toLoad: "restart Claude Code, for example with claude --continue, and check that /mcp shows player-one connected",
     called: "Claude Code",
   },
   {
@@ -131,7 +131,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
     addByHand: (url, authorization) => [
       { label: "Codex", where: "Add to ~/.codex/config.toml, then restart Codex.", text: codexConfig(url, authorization) },
     ],
-    toLoad: "restart Codex, for example with codex resume --last, and check that /mcp lists easy",
+    toLoad: "restart Codex, for example with codex resume --last, and check that /mcp lists player-one",
     called: "Codex",
   },
   {
@@ -149,7 +149,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
         text: cursorConfig(url, authorization),
       },
     ],
-    toLoad: "open Cursor Settings, check that easy is switched on under MCP, and start a new chat",
+    toLoad: "open Cursor Settings, check that player-one is switched on under MCP, and start a new chat",
     called: "Cursor",
   },
   {
@@ -168,7 +168,7 @@ const HARNESS_SPECS: readonly HarnessSpec[] = [
         text: json({ servers: { [HARNESS_SERVER_NAME]: vsCodeServer(url, authorization) } }),
       },
     ],
-    toLoad: "trust the easy server when VS Code asks, or start it from MCP: List Servers in the Command Palette",
+    toLoad: "trust the player-one server when VS Code asks, or start it from MCP: List Servers in the Command Palette",
     called: "VS Code",
   },
   {

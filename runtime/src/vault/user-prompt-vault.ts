@@ -325,7 +325,7 @@ export async function saveUserPromptVaultCredential(
 
     return {
       name,
-      ref: { source: "vault", provider: "easy", id: item.id },
+      ref: { source: "vault", provider: "player-one", id: item.id },
       item,
       grantedToAgent,
       rotated: Boolean(existing),

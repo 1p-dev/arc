@@ -4,7 +4,7 @@ import { withPathResolutionEnv } from "../test-utils/env.js";
 import { formatPluginSourceForTable, resolvePluginSourceRoots } from "./source-display.js";
 
 function createPluginSourceRoots() {
-  const stockRoot = path.resolve(path.sep, "opt", "homebrew", "lib", "node_modules", "openclaw", "extensions");
+  const stockRoot = path.resolve(path.sep, "opt", "homebrew", "lib", "node_modules", "player-one", "extensions");
   const globalRoot = path.resolve(path.sep, "Users", "x", ".1p", "extensions");
   const workspaceRoot = path.resolve(path.sep, "Users", "x", "ws", ".1p", "extensions");
   return {

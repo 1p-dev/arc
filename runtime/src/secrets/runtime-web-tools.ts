@@ -165,7 +165,7 @@ async function resolveSecretInputWithEnvFallback(params: {
   }
 
   const refLabel = `${ref.source}:${ref.provider}:${ref.id}`;
-  const nativeVaultRef = ref.source === "vault" && ref.provider === "easy";
+  const nativeVaultRef = ref.source === "vault" && ref.provider === "player-one";
   let resolvedFromRef: string | undefined;
   let unresolvedRefReason: string | undefined;
 

@@ -302,7 +302,7 @@ function logToFile(fileLogger: TsLogger<LogObj>, level: LogLevel, message: strin
  * the rolling file log and nowhere else, at every level. The 0.3.206
  * integration-4 probe read that difference as a level problem (abnormality 4):
  * `cron: disabling job whose schedule has no future run` sat in
- * `/tmp/easy/openclaw-<date>.log` with `logLevelName WARN` and was absent from
+ * the rolling file log with `logLevelName WARN` and was absent from
  * journald, while `cron: job created <id>` -- an INFO line from a SUBSYSTEM
  * logger, which prints as well as writing -- was in both. Nothing on mai is
  * configured to drop warnings.

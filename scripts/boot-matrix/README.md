@@ -31,7 +31,7 @@ around the whole run, as above, and say how long you will hold it.
 | `tenant171` | A k8s tenant's PVC as it stood at v0.3.171, booting the current image | the shipped `CMD` (`sh /app/deploy/start.sh`) |
 | `tenant-fresh` | A brand-new k8s tenant: the same two chart-owned roots, both empty | the shipped `CMD` |
 | `fresh` | A brand-new home-default install: one empty home, no path env | the runtime entry, `--allow-unconfigured` |
-| `baremetal` | A migrated bare-metal host: a real `~/.1p`, no path env, no mountpoint | the systemd-unit entry (`node /app/1p.mjs gateway`) |
+| `baremetal` | A bare-metal host: a real `~/.1p`, no path env, no mountpoint | the systemd-unit entry (`node /app/1p.mjs gateway`) |
 
 The two home-default shapes bind **loopback**. A non-loopback bind refuses to
 start without `gateway.controlUi.allowedOrigins`, which the tenant seed carries
@@ -54,17 +54,13 @@ carrying persisted absolute paths in both the gateway spelling and the Fold
 spelling (`/data/workspaces/...`).
 
 Both persistent roots are bind mounts, and the image itself pins the state dir
-(`ENV PLAYER_ONE_STATE_DIR=/data/state`), so the Player One-name alias step is refused on
-each of its two independent conditions -- mountpoint and env-pin -- exactly as
-it is on a real tenant.
+(`ENV PLAYER_ONE_STATE_DIR=/data/state`), exactly as on a real tenant.
 
 Checks: one boot converges (config guard non-fatal on the source-less installs
 record, retirement scrub, retired load paths dropped, agent-files migration);
-health ready; the Player One-name step is a structural no-op (no `~/.1p`, no
-`1p.json`, no links created, no Player One spelling anywhere in the persisted
-config, every tenant-owned artefact byte-identical); zero `[player-one-name-split]`
-and zero `[player-one-load-path]` notices; the second boot is a no-op (config
-byte-identical, no `Config overwrite` line, no new links, no Player One-named entry).
+health ready; every tenant-owned artefact is byte-identical; the second boot is
+a no-op (config byte-identical, no `Config overwrite` line, no new links, no new
+state dir or config file).
 
 ### `tenant-fresh`
 
@@ -76,74 +72,53 @@ It asks a different question from `fresh`. On a tenant the container pre-flight
 (`ops/deploy/docker-setup.mjs`) seeds a config from the shipped
 `/app/deploy` template **before the gateway runs**, so the name the pre-flight
 picks is the name the resolver then finds and agrees with for the life of the
-install. Until 2026-09-03 that name was hardcoded to the legacy one and a fresh
-tenant was born on it whatever the resolver would have chosen; the pre-flight
-now asks the canon through the `player-one/plugin-sdk/state-paths` seam, and this
-shape is what proves it end to end.
+install. The pre-flight asks the canon through the
+`player-one/plugin-sdk/state-paths` seam, and this shape is what proves it end
+to end.
 
-The mounted home keeps the name the **chart** gives it. A container cannot
-rename a mountpoint and the 1.1 ruling leaves that to infra, so what this shape
-asserts about the home is only that nothing new appeared beside it.
+The mounted home belongs to the **chart**. A container cannot replace a
+mountpoint, so what this shape asserts about the home is only that it is still
+the chart's directory.
 
-Checks: the install is born on `/data/state/easy.json` with no `openclaw.json`
-beside it; the seeded config was actually read and converged (the retirement
-scrub dropped the template's `/app/team-orchestration` load path, which is the
-positive control proving the inspected file is the live one); the chart's
-mountpoint is untouched and no `~/.1p` appeared beside it; the chart-owned
-compatibility path still resolves to the live config; no other legacy-named
-entry is created anywhere in either root; zero `[player-one-name-split]` and
-`[player-one-load-path]` notices; the second boot is a no-op.
+Checks: the install is born on `/data/state/1p.json`; the seeded config was
+actually read and converged (the retirement scrub dropped the template's
+`/app/team-orchestration` load path, which is the positive control proving the
+inspected file is the live one); the chart's mountpoint is untouched; the
+home config path resolves to the live config; the second boot is a no-op.
 
 One more, for the full backup: every top-level entry the boot creates in either root, and every entry under `agents/<id>/`, must be named in `runtime/src/backup/census-fresh-tree.json` (`census.fresh-tree`), whose names `runtime/src/backup/census.test.ts` gives each an owner. A store a release starts creating fails here until it joins the census.
 
-**The one legacy name a fresh tenant keeps, and why it is right.** The
-state-tree merge links `~/.openclaw/openclaw.json` at the state config once the
-seed exists (`decision=linked-missing-source` in `boot1.log`). That is the
-file-level form of the compatibility the 1.1 ruling requires on k8s: the chart
-hardcodes that exact path for the search-indexer
-(`SEARCH_INDEXER_OPENCLAW_CONFIG_PATH`), and it has to keep opening the live
-config after the rename. So it is asserted POSITIVELY -- a symlink whose
-realpath and inode are the Easy-named file's -- and excused from the stray scan
-only while it IS that link. A real file there is a tenant born on the legacy
-name in the home tree, and a missing link breaks the indexer; both still fail,
-and `check.test.sh` pins each.
+**The home config link.** The state-tree merge links `~/.1p/1p.json` at the
+state config once the seed exists (`decision=linked-missing-source` in
+`boot1.log`). The chart hardcodes that path for the search-indexer
+(`SEARCH_INDEXER_PLAYER_ONE_CONFIG_PATH`), and it has to open the live config.
+So it is asserted POSITIVELY -- a symlink whose realpath and inode are the state
+config's. A real file there is a second config that drifts, and a missing link
+breaks the indexer; both fail, and `check.test.sh` pins each.
 
 Approximation: the chart also pins the workspace directory
 (`PLAYER_ONE_WORKSPACE_DIR=/data/workspaces`), which this shape leaves unset, so
-workspaces land under the mounted home instead of a third root. That moves
-where the F5 exception below shows up; it changes no naming verdict.
+workspaces land under the mounted home instead of a third root. It changes no
+verdict.
 
 ### `fresh`
 
 One empty `/home/node`, no path env at all. A brand-new install on a
-home-default layout, where the boot itself decides the names and the canon
-resolver's fresh-install default is the Player One one. Checks: the install is born on
-`~/.easy/easy.json` with no `~/.openclaw` at all; no legacy-named entry is
-created anywhere; the second boot is a no-op.
-
-One recorded exception is reported as **KNOWN**, never hidden: the
-per-workspace state directory is still named `.1p`
-(`WORKSPACE_STATE_DIRNAME` in `runtime/src/canon/paths.ts`), so a fresh install
-creates one inside its default workspace and one inside each named workspace.
-Found by the 1.1 matrix on 2026-09-02 (F5); owned by the workspace-naming work.
-The exception is scoped to exactly those two roots -- a `.1p` anywhere
-else in a fresh tree fails.
+home-default layout, where the boot itself creates the state dir and config
+where the canon resolver says. Checks: the install is born on `~/.1p/1p.json`;
+the resolver answers `~/.1p`; the second boot is a no-op.
 
 ### `baremetal`
 
 `/home/node` is the bind mount, so `~/.1p` inside it is an ordinary
-directory on the same device -- the only layout the alias step is allowed to
-write to. Every path env is emptied, and `PLAYER_ONE_BUNDLED_PLUGIN_ROOT` points
+directory on the same device. Every path env is emptied, and `PLAYER_ONE_BUNDLED_PLUGIN_ROOT` points
 at an empty directory baked into the image, because a bare-metal host has no
 `/app` for the container-shaping probe to find. That is the same fixture
 condition the shipped unit spec uses for its bare-metal case
 (`runtime/src/gateway/player-one-rename-171-jump.test.ts`).
 
-Checks: the alias links are created with **relative** targets (`~/.1p ->
-.openclaw`, `easy.json -> openclaw.json`); the shipped resolver answers the
-Player One spelling after the boot and the legacy one before it (the control); all
-four spellings of the config file are the same inode; the retirement scrub ran;
-the second boot is a no-op.
+Checks: the shipped resolver answers `~/.1p` before the boot and after it; the
+retirement scrub ran; the second boot is a no-op.
 
 ## The image
 
@@ -191,7 +166,7 @@ is a defect in the harness.
   the resolver's fresh-install default.
 - **The bare-metal shape runs in a container.** `/home/node` is a bind mount,
   so the home itself is a device boundary; the state dir inside it is not,
-  which is the condition the alias step actually tests.
+  as on a real host.
 
 ## The evidence
 
@@ -203,7 +178,7 @@ Per shape, under the run directory:
 | `boot1.log`, `boot2.log` | the container's own output, verbatim |
 | `ready1.txt`, `ready2.txt` | readiness verdict, `/health` status, seconds, settle time |
 | `state1.txt`, `state2.txt` | container exit code / running / OOM-killed |
-| `probe-before.json`, `probe-after-boot1.json`, `probe-after-boot2.json` | the shipped resolver's answer, every spelling's lstat/readlink/inode, and the config bytes |
+| `probe-before.json`, `probe-after-boot1.json`, `probe-after-boot2.json` | the shipped resolver's answer, the lstat/readlink/inode of the home and state dirs and their config files, and the config bytes |
 | `snapshot-before.json`, `snapshot-after-boot1.json`, `snapshot-after-boot2.json` | content-addressed tree snapshots of both persistent roots |
 | `diff-boot1-boot2.json` | the non-volatile rows the second boot changed |
 | `../checks.json` | every verdict row with its detail and its evidence file |

@@ -39,7 +39,7 @@ export function resolveDefaultSecretProviderAlias(
   options?: { preferFirstProviderForSource?: boolean },
 ): string {
   if (source === "vault") {
-    return "easy";
+    return "player-one";
   }
   const configured =
     source === "env"

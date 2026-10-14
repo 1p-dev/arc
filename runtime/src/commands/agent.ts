@@ -183,6 +183,7 @@ import type { InboundSystemEntry } from "../sessions/system-entry.js";
 import { buildTeamChatModelText } from "../sessions/team-chat.js";
 import { emitSessionTranscriptUpdate } from "../sessions/transcript-events.js";
 import { sanitizeForLog } from "../terminal/ansi.js";
+import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 import { resolveGatewayMessageChannel, resolveMessageChannel } from "../utils/message-channel.js";
 import { isTelephonyRoutingScope } from "../voice/telephony/routing-scope.js";
 import { deliverAgentCommandResult } from "./agent/delivery.js";
@@ -195,7 +196,6 @@ import {
 } from "./agent/session-store.js";
 import { resolveSession } from "./agent/session.js";
 import type { AgentCommandIngressOpts, AgentCommandOpts } from "./agent/types.js";
-import { applyUiResponseStampToUserMessage } from "../ui-cards/stamp.js";
 
 type PersistSessionEntryParams = {
   sessionStore: Record<string, SessionEntry>;
@@ -425,7 +425,7 @@ async function persistExternalTurnTranscript(params: {
       role: "assistant",
       content: [{ type: "text", text: replyText }],
       api: "openai-responses",
-      provider: params.assistantProvider ?? "openclaw",
+      provider: params.assistantProvider ?? "player-one",
       model: params.assistantModel ?? "acp-runtime",
       usage: EXTERNAL_TRANSCRIPT_USAGE,
       stopReason: "stop",

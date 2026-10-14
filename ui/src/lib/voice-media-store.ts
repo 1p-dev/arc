@@ -2,7 +2,7 @@ import type { ChatAttachmentRef } from "@/lib/chat-attachment-store";
 
 export const VOICE_MEDIA_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-const DEFAULT_DATABASE_NAME = "easy:voice-media";
+const DEFAULT_DATABASE_NAME = "player-one:voice-media";
 const DATABASE_VERSION = 1;
 const JOBS_STORE = "jobs";
 const CHUNKS_STORE = "chunks";

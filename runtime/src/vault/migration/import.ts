@@ -293,11 +293,13 @@ export async function importVaultMigrationCandidate(
       sourceType: candidate.sourceType,
       sourceName: candidate.sourceName,
       providers: [...candidate.providers],
-      ref: { source: "vault", provider: "easy", id: item.id },
+      ref: { source: "vault", provider: "player-one", id: item.id },
       status,
       conflictGroupId: candidate.conflictGroupId,
       duplicateOf:
-        duplicate && duplicate.id !== item.id ? { source: "vault", provider: "easy", id: duplicate.id } : undefined,
+        duplicate && duplicate.id !== item.id
+          ? { source: "vault", provider: "player-one", id: duplicate.id }
+          : undefined,
     };
   } catch {
     return {

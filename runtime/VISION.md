@@ -26,7 +26,7 @@ A multi-agent platform that regular people can actually use.
 
 ## How we got here
 
-Easy began as its own platform and incorporated OpenClaw, the open-source agent harness, early in its life. We are grateful for that foundation. Six months of production development later, Easy is its own product: different architecture, different capabilities, no longer compatible, but family all the same.
+Player One began as its own platform and incorporated an open-source agent harness early in its life. We are grateful for that foundation. Six months of production development later, Player One is its own product: different architecture, different capabilities, no longer compatible, but family all the same.
 
 We built Player One customer-first: months running real workloads for real businesses before opening the code. It has more maturing to do, and it's being battle tested in the wild every day.
 
@@ -34,7 +34,7 @@ We built Player One customer-first: months running real workloads for real busin
 
 - **Your AI relationship belongs to you.** Memory, skills, history and agents are yours to keep, move and take elsewhere.
 - **Providers are suppliers.** Use any of them, mix them, switch tomorrow. We don't care, it's your data, your memories, your processes and your choice.
-- **Regular people deserve this power.** Not just people who live in a terminal. Ease of use is a decentralisation issue: power that only experts can harness is not distributed power. We needed it to be Player One.
+- **Regular people deserve this power.** Not just people who live in a terminal. Ease of use is a decentralisation issue: power that only experts can harness is not distributed power. We needed it to be simple.
 - **Processes beat prompts.** Businesses do not want to chat with a bot; they want their processes handled: reliably, auditably, with a Human in the loop where it matters.
 - **Prove it in production first.** Ship claims backed by running systems, not demos.
 

@@ -105,7 +105,7 @@ function buildCtx(nodes: SidekickPromptNode[]): NodeEventContext {
   };
 }
 
-describe("rider mode change entries", () => {
+describe("sidekick mode change entries", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);
@@ -425,7 +425,7 @@ describe("sidekick.mode.changed tick changes", () => {
   });
 });
 
-describe("rider connect and disconnect entries", () => {
+describe("sidekick connect and disconnect entries", () => {
   beforeEach(() => {
     resetNodeUsageForTests();
     setSidekickPromptNodeSource(null);

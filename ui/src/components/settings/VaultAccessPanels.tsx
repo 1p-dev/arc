@@ -388,7 +388,7 @@ export function AccessRequestsPanel({
     queryKey: ["vault", "approval-item", reviewRequest?.itemId ?? "none", selectedProjectId],
     queryFn: () => {
       if (!reviewRequest) throw new Error("No access request selected");
-      return api.item({ source: "vault", provider: "easy", id: reviewRequest.itemId });
+      return api.item({ source: "vault", provider: "player-one", id: reviewRequest.itemId });
     },
     enabled: reviewRequest !== null,
     staleTime: 5_000,

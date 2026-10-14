@@ -64,8 +64,8 @@ function session(overrides: Partial<Session> = {}): Session {
 function runtime(overrides: Partial<NativeBrowserRuntimeInfo> = {}): NativeBrowserRuntimeInfo {
   const idleMs = overrides.idleMs ?? HOUR_MS;
   return {
-    profile: "easy",
-    userDataDir: path.join(MANAGED_ROOT, "openclaw", "user-data"),
+    profile: "player-one",
+    userDataDir: path.join(MANAGED_ROOT, "player-one", "user-data"),
     pid: 4242,
     startedAtMs: NOW_MS - 2 * HOUR_MS,
     lastUsedAtMs: NOW_MS - idleMs,
@@ -209,7 +209,7 @@ describe("Chrome MCP sweep execution", () => {
 
     const browserConfig = resolved({ enabled: false });
     const configuredPlayerOneDir = path.join(MANAGED_ROOT, "player-one-live", "user-data");
-    browserConfig.profiles.easy.userDataDir = configuredPlayerOneDir;
+    browserConfig.profiles["player-one"].userDataDir = configuredPlayerOneDir;
 
     const result = await runSweep({
       resolved: browserConfig,
@@ -383,7 +383,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
     });
 
     expect(nativeMocks.listRuntimes).toHaveBeenCalledWith(NOW_MS);
-    expect(nativeMocks.stopRuntime).toHaveBeenCalledWith("easy", {
+    expect(nativeMocks.stopRuntime).toHaveBeenCalledWith("player-one", {
       expectedPid: idle.pid,
       expectedLastUsedAtMs: idle.lastUsedAtMs,
       requireInactive: true,
@@ -392,9 +392,9 @@ describe("Managed browser idle lifecycle (#621)", () => {
     expect(result.releases).toEqual([
       {
         atMs: NOW_MS,
-        profile: "easy",
+        profile: "player-one",
         tier: 1,
-        note: managedBrowserReleaseNote("easy"),
+        note: managedBrowserReleaseNote("player-one"),
       },
     ]);
     expect(result.releases[0]?.note).toContain("logins kept, relaunches on the next browser call");
@@ -456,7 +456,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
     expect(nativeMocks.stopRuntime).toHaveBeenCalledTimes(expected ? 1 : 0);
     if (expected) {
       expect(nativeMocks.stopRuntime).toHaveBeenCalledWith(
-        "easy",
+        "player-one",
         expect.objectContaining({ reason: "memory-pressure" }),
       );
     }
@@ -477,7 +477,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
 
     expect(nativeMocks.stopRuntime).toHaveBeenCalledOnce();
     expect(sweeperMocks.closeSession).not.toHaveBeenCalled();
-    expect(first.releases.map((release) => [release.profile, release.tier])).toEqual([["easy", 2]]);
+    expect(first.releases.map((release) => [release.profile, release.tier])).toEqual([["player-one", 2]]);
 
     vi.clearAllMocks();
     sweeperMocks.getGovernorStatus.mockReturnValue(governor({ posture: "shed" }));
@@ -515,7 +515,7 @@ describe("Managed browser idle lifecycle (#621)", () => {
     expect(nativeMocks.stopRuntime).toHaveBeenCalledOnce();
     expect(result.releases.map((release) => [release.profile, release.tier])).toEqual([
       ["old", 1],
-      ["easy", 1],
+      ["player-one", 1],
     ]);
   });
 

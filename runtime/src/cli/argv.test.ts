@@ -182,24 +182,18 @@ describe("argv helpers", () => {
 
   it("extracts routed config unset positionals with interleaved root options", () => {
     expect(
-      getCommandPositionalsWithRootOptions(
-        ["node", "1p", "config", "unset", "--profile", "work", "update.channel"],
-        {
-          commandPath: ["config", "unset"],
-        },
-      ),
+      getCommandPositionalsWithRootOptions(["node", "1p", "config", "unset", "--profile", "work", "update.channel"], {
+        commandPath: ["config", "unset"],
+      }),
     ).toEqual(["update.channel"]);
   });
 
   it("returns null when routed command sees unknown options", () => {
     expect(
-      getCommandPositionalsWithRootOptions(
-        ["node", "1p", "config", "get", "--mystery", "value", "update.channel"],
-        {
-          commandPath: ["config", "get"],
-          booleanFlags: ["--json"],
-        },
-      ),
+      getCommandPositionalsWithRootOptions(["node", "1p", "config", "get", "--mystery", "value", "update.channel"], {
+        commandPath: ["config", "get"],
+        booleanFlags: ["--json"],
+      }),
     ).toBeNull();
   });
 
@@ -308,47 +302,47 @@ describe("argv helpers", () => {
         expected: ["node", "1p", "status"],
       },
       {
-        rawArgs: ["node-22", "openclaw", "status"],
-        expected: ["node-22", "openclaw", "status"],
+        rawArgs: ["node-22", "1p", "status"],
+        expected: ["node-22", "1p", "status"],
       },
       {
-        rawArgs: ["node-22.2.0.exe", "openclaw", "status"],
-        expected: ["node-22.2.0.exe", "openclaw", "status"],
+        rawArgs: ["node-22.2.0.exe", "1p", "status"],
+        expected: ["node-22.2.0.exe", "1p", "status"],
       },
       {
-        rawArgs: ["node-22.2", "openclaw", "status"],
-        expected: ["node-22.2", "openclaw", "status"],
+        rawArgs: ["node-22.2", "1p", "status"],
+        expected: ["node-22.2", "1p", "status"],
       },
       {
-        rawArgs: ["node-22.2.exe", "openclaw", "status"],
-        expected: ["node-22.2.exe", "openclaw", "status"],
+        rawArgs: ["node-22.2.exe", "1p", "status"],
+        expected: ["node-22.2.exe", "1p", "status"],
       },
       {
-        rawArgs: ["/usr/bin/node-22.2.0", "openclaw", "status"],
-        expected: ["/usr/bin/node-22.2.0", "openclaw", "status"],
+        rawArgs: ["/usr/bin/node-22.2.0", "1p", "status"],
+        expected: ["/usr/bin/node-22.2.0", "1p", "status"],
       },
       {
-        rawArgs: ["node24", "openclaw", "status"],
-        expected: ["node24", "openclaw", "status"],
+        rawArgs: ["node24", "1p", "status"],
+        expected: ["node24", "1p", "status"],
       },
       {
-        rawArgs: ["/usr/bin/node24", "openclaw", "status"],
-        expected: ["/usr/bin/node24", "openclaw", "status"],
+        rawArgs: ["/usr/bin/node24", "1p", "status"],
+        expected: ["/usr/bin/node24", "1p", "status"],
       },
       {
-        rawArgs: ["node24.exe", "openclaw", "status"],
-        expected: ["node24.exe", "openclaw", "status"],
+        rawArgs: ["node24.exe", "1p", "status"],
+        expected: ["node24.exe", "1p", "status"],
       },
       {
-        rawArgs: ["nodejs", "openclaw", "status"],
-        expected: ["nodejs", "openclaw", "status"],
+        rawArgs: ["nodejs", "1p", "status"],
+        expected: ["nodejs", "1p", "status"],
       },
       {
-        rawArgs: ["node-dev", "openclaw", "status"],
-        expected: ["node", "1p", "node-dev", "openclaw", "status"],
+        rawArgs: ["node-dev", "1p", "status"],
+        expected: ["node", "1p", "node-dev", "1p", "status"],
       },
       {
-        rawArgs: ["openclaw", "status"],
+        rawArgs: ["/usr/local/bin/1p", "status"],
         expected: ["node", "1p", "status"],
       },
       {

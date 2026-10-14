@@ -63,7 +63,7 @@ function makeCtx(watchdog: unknown): BrowserRouteContext {
   return {
     state: () => ({ resolved: { watchdog } }),
     forProfile: (name?: string) => ({
-      profile: { name: name ?? "easy", cdpUrl: "http://127.0.0.1:18800", driver: "openclaw" },
+      profile: { name: name ?? "player-one", cdpUrl: "http://127.0.0.1:18800", driver: "player-one" },
       closeTab,
       stopRunningBrowser,
     }),

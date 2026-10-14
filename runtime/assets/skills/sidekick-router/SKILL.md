@@ -2,7 +2,7 @@
 name: sidekick-router
 description: "Router for a computer paired through Sidekick, the user's own or one they name (PC or Mac: its desktop, screen, files and apps), and for their own browser when the extension paired it. Use when they say on my machine, my computer, the office PC, the NAS, my screen, my browser, this page, the tab I am looking at, run this locally, install Sidekick, connect my computer."
 tier: core
-tags: [sidekick, rider, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
+tags: [sidekick, desktop, computer, my-machine, my-computer, pc, mac, laptop, screen, local, install, connect, node, nas, office-pc, locally, apps, files, side-panel, setup, troubleshooting, manual, browser, extension, my-browser, this-page, tab, chrome, brave, edge]
 metadata:
   player-one:
     emoji: "🖥️"

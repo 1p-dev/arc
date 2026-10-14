@@ -137,7 +137,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
                     "provider": {
                       "type": "string",
                       "enum": [
-                        "easy"
+                        "player-one"
                       ]
                     },
                     "adapter": {
@@ -690,7 +690,7 @@ exports[`tool schemas as data > exports byte-identical schema objects 1`] = `
                     "provider": {
                       "type": "string",
                       "enum": [
-                        "easy"
+                        "player-one"
                       ]
                     },
                     "adapter": {

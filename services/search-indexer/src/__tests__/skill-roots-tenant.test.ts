@@ -168,10 +168,9 @@ describe("skill roots on a container tenant", () => {
 
 describe("the config home this service is told", () => {
   it("is required, because this service owns no rule for finding one", () => {
-    // The fallback that used to stand here mirrored the canon by hand: an
-    // existing Easy home first, else the legacy spelling. Mirroring is how the
+    // A fallback here would mirror the canon by hand. Mirroring is how the
     // two drift, and the mirror is unreachable from a container anyway, since
-    // it stats THIS process's home. `runtime/src/canon/managed-skills-dir.one-owner.test.ts`
+    // it would stat THIS process's home. `runtime/src/canon/managed-skills-dir.one-owner.test.ts`
     // pins from the other side that no such copy comes back.
     const tenant = makeTenant();
     const env = { ...tenantEnvironment(tenant) };

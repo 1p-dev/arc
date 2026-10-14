@@ -2,7 +2,7 @@
 //
 // When PLAYER_ONE_DEV_FAKE_PROVIDER=1 this module:
 //   1. Starts a loopback OpenAI-compatible test server (see server.ts).
-//   2. Injects models.providers.easy-dev-fake into openclaw.json so the fake
+//   2. Injects models.providers.player-one-dev-fake into 1p.json so the fake
 //      model ids are dispatchable and surface in models.list.
 //   3. Provisions one dedicated agent per fake model (dev-fake-16k ..
 //      dev-fake-tool-128k), each pinned to its model. A tester just talks to the
@@ -226,7 +226,7 @@ function changedConfigPaths(before: unknown, after: unknown, at = "$", out: stri
 }
 
 /**
- * Reconcile the easy-dev-fake provider + dev-fake-* agents in openclaw.json.
+ * Reconcile the player-one-dev-fake provider + dev-fake-* agents in 1p.json.
  *
  * mutateConfigFile supplies the fresh composed roster under the shared lock.
  * The explicit revive/delete ids keep agent.json and tombstones in the same

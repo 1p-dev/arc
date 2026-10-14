@@ -136,8 +136,8 @@ export function partsText(parts: readonly Part[] | undefined): string {
 
 /** Who wrote this message, when it says. */
 export function messageAuthor(message: Message | undefined): Author | undefined {
-  const easy = message?.metadata?.[PLAYER_ONE_METADATA_KEY] as { author?: { kind?: unknown; displayName?: unknown } } | undefined;
-  const author = easy?.author;
+  const playerOneMetadata = message?.metadata?.[PLAYER_ONE_METADATA_KEY] as { author?: { kind?: unknown; displayName?: unknown } } | undefined;
+  const author = playerOneMetadata?.author;
   if (!author || (author.kind !== "agent" && author.kind !== "person") || typeof author.displayName !== "string") {
     return undefined;
   }

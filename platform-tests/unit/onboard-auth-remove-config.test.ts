@@ -166,12 +166,12 @@ describe("removal's effect on gateway config", () => {
 
   let infoLog: ReturnType<typeof vi.fn>;
 
-  async function remove(profileId: string) {
+  async function remove(profileId: string, callerStateDir = stateDir) {
     const { handleOnboardAuthRemove } = await import("../../runtime/src/agents/auth-profiles/auth-remove.js");
     infoLog = vi.fn();
     return handleOnboardAuthRemove({
       profileId,
-      stateDir,
+      stateDir: callerStateDir,
       log: { info: infoLog, warn: vi.fn(), error: vi.fn() },
     });
   }
@@ -290,22 +290,26 @@ describe("removal's effect on gateway config", () => {
   });
 
   it("REFUSES to raw-write a legacy copy that is really the canonical file", async () => {
-    // The alias guard, on the way out. `clawdbot.json` symlinked at the live
-    // config would otherwise be rewritten raw -- outside the lock, outside the
-    // snapshot refresh -- immediately after the locked mutation had already
-    // done the work properly. Asserted through what the handler SAYS it
-    // rewrote, so the pin survives the writer moving into the runtime.
+    // The alias guard, on the way out. A config file in a secondary state dir
+    // symlinked at the live config would otherwise be rewritten raw -- outside
+    // the lock, outside the snapshot refresh -- immediately after the locked
+    // mutation had already done the work properly. Asserted through what the
+    // handler SAYS it rewrote, so the pin survives the writer moving into the
+    // runtime.
     writeConfig({
       auth: {
         profiles: { [PROFILE]: { provider: "openai-codex", mode: "oauth" } },
         order: { "openai-codex": [PROFILE] },
       },
     });
-    fs.symlinkSync(paths.configPath, path.join(stateDir, "clawdbot.json"));
+    const secondaryStateDir = path.join(rootDir, "secondary-state");
+    fs.mkdirSync(secondaryStateDir, { recursive: true });
+    fs.symlinkSync(paths.configPath, path.join(secondaryStateDir, "1p.json"));
 
-    expect(await remove(PROFILE)).toEqual({ ok: true });
+    expect(await remove(PROFILE, secondaryStateDir)).toEqual({ ok: true });
 
-    expect(rewrittenFiles()).not.toContain("clawdbot.json");
+    // The locked mutation's one write, and no raw write behind it.
+    expect(rewrittenFiles()).toEqual(["1p.json"]);
     expect(readConfig().auth.profiles[PROFILE]).toBeUndefined();
   });
 
@@ -318,15 +322,18 @@ describe("removal's effect on gateway config", () => {
         order: { "openai-codex": [PROFILE] },
       },
     });
+    const secondaryStateDir = path.join(rootDir, "secondary-state");
+    fs.mkdirSync(secondaryStateDir, { recursive: true });
+    const legacyPath = path.join(secondaryStateDir, "1p.json");
     fs.writeFileSync(
-      path.join(stateDir, "clawdbot.json"),
+      legacyPath,
       JSON.stringify({ auth: { profiles: { [PROFILE]: { provider: "openai-codex", mode: "oauth" } } } }),
     );
 
-    expect(await remove(PROFILE)).toEqual({ ok: true });
+    expect(await remove(PROFILE, secondaryStateDir)).toEqual({ ok: true });
 
-    expect(rewrittenFiles()).toContain("clawdbot.json");
-    const legacy = JSON.parse(fs.readFileSync(path.join(stateDir, "clawdbot.json"), "utf-8"));
+    expect(rewrittenFiles()).toEqual(["1p.json", "1p.json"]);
+    const legacy = JSON.parse(fs.readFileSync(legacyPath, "utf-8"));
     expect(legacy.auth.profiles[PROFILE]).toBeUndefined();
   });
 });

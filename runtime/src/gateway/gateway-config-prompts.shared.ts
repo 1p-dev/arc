@@ -26,8 +26,8 @@ export const TAILSCALE_MISSING_BIN_NOTE_LINES = [
 
 export const TAILSCALE_DOCS_LINES = [
   "Docs:",
-  "https://docs.openclaw.ai/gateway/tailscale",
-  "https://docs.openclaw.ai/web",
+  "https://tailscale.com/kb/1312/serve",
+  "https://tailscale.com/kb/1223/funnel",
 ] as const;
 
 function normalizeTailnetHostForUrl(rawHost: string): string | null {

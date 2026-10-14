@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
-import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { resolvePlayerOnePackageRootSync } from "../infra/player-one-root.js";
 
 type PluginSdkAliasCandidateKind = "dist" | "src";
@@ -49,13 +49,9 @@ function hasTrustedPlayerOneRootIndicator(params: { packageRoot: string; package
   const hasCliEntryExport = Object.prototype.hasOwnProperty.call(packageExports, "./cli-entry");
   const bin = params.packageJson.bin;
   const hasPlayerOneBin =
-    (typeof bin === "string" && bin.toLowerCase().includes("openclaw")) ||
-    (typeof bin === "object" && bin !== null && GATEWAY_PACKAGE_NAMES.some((name) => typeof bin[name] === "string"));
-  // Either launcher: `openclaw.mjs` is the shim beside `easy.mjs` today, and
-  // when it goes at the cut this indicator must not go with it.
-  const hasPlayerOneEntrypoint = CLI_LAUNCHER_BASENAMES.some((launcher) =>
-    fs.existsSync(path.join(params.packageRoot, launcher)),
-  );
+    (typeof bin === "string" && bin.toLowerCase().includes(PLAYER_ONE_CLI_LAUNCHER)) ||
+    (typeof bin === "object" && bin !== null && typeof bin[CLI_COMMAND_NAME] === "string");
+  const hasPlayerOneEntrypoint = fs.existsSync(path.join(params.packageRoot, PLAYER_ONE_CLI_LAUNCHER));
   return hasCliEntryExport || hasPlayerOneBin || hasPlayerOneEntrypoint;
 }
 
@@ -199,14 +195,11 @@ export function resolvePluginSdkAliasFile(params: {
 }
 
 /**
- * `<name>/<suffix>` under every package name the runtime answers to, all
- * pointing at ONE target. The alias map is how a jiti-loaded plugin reaches the
- * SDK, and two keys onto one file is what keeps `easy/...` and `openclaw/...`
- * the same module rather than two evaluations of it (R1 step 4; the old name
- * leaves in stage 3, from the canon pair, not from here).
+ * `<package>/<suffix>` pointing at `target`. The alias map is how a jiti-loaded
+ * plugin reaches the SDK.
  */
 export function aliasEntriesForGatewayPackage(suffix: string, target: string): Record<string, string> {
-  return Object.fromEntries(GATEWAY_PACKAGE_NAMES.map((name) => [`${name}/${suffix}`, target]));
+  return { [`${PLAYER_ONE_PACKAGE_NAME}/${suffix}`]: target };
 }
 
 const cachedPluginSdkExportedSubpaths = new Map<string, string[]>();

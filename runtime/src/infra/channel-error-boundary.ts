@@ -41,7 +41,7 @@ export function handleScopedChannelError(reason: unknown, origin: ChannelErrorOr
     return true;
   } catch (error) {
     console.error(
-      `[openclaw] Channel error boundary failed (${boundary.channelId}:${boundary.accountId}):`,
+      `[player-one] Channel error boundary failed (${boundary.channelId}:${boundary.accountId}):`,
       formatUncaughtError(error),
     );
     return false;

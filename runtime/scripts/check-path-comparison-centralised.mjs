@@ -4,10 +4,8 @@
  *
  * Deploy 93 (mai, 2026-09-02) was a runtime that would not start because one
  * of about fifty hand-rolled "is this path inside that root" helpers compared
- * `/home/.../.openclaw/hooks/transforms` with `/home/.../.easy/hooks/transforms`
- * and called them different directories. They are the same directory: since
- * the 2026-09-02 resolver ruling the Player One name wins wherever it exists, and
- * `~/.openclaw` is a symlink onto `~/.easy` on every migrated host.
+ * two spellings of one directory, reached through a symlink, and called them
+ * different directories.
  *
  * The fix was one API in `src/canon/paths.ts` -- isSamePath, isWithin,
  * relativeWithin, findContaining. This guard is what stops the class growing

@@ -89,9 +89,7 @@ vi.mock("../workspaces/manager.js", async (importOriginal) => ({
   workspaceGetDefault: async () => ({ id: "ws-global", localPath: "/ws/global" }),
   // The lines the search indexer writes above ws-1's files (#827).
   workspaceGet: async (id: string) =>
-    id === "ws-1"
-      ? { id, name: "Team space", slug: "team-space", localPath: "/home/node/.1p/workspaces/docs" }
-      : null,
+    id === "ws-1" ? { id, name: "Team space", slug: "team-space", localPath: "/home/node/.1p/workspaces/docs" } : null,
   getAgentWorkspaceIdSync: () => "ws-agent",
 }));
 vi.mock("../context-sources/service.js", async (importOriginal) => ({
@@ -515,7 +513,7 @@ beforeEach(() => {
         description:
           "Send a message, photo or voice note through the connected Telegram bot. Use the chat id from the inbound message; the bot must already be connected. Long messages are split at 4096 characters, which is Telegram's own limit.",
       },
-      { name: "transcribe", source: "openclaw", description: "Turn an audio file into text." },
+      { name: "transcribe", source: "player-one", description: "Turn an audio file into text." },
     ].slice(0, query.includes("channel file") ? 1 : limit),
   );
   stubs.searchToolsets.mockReset().mockImplementation((query: string) =>

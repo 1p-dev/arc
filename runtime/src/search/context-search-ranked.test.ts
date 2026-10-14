@@ -346,7 +346,7 @@ beforeEach(() => {
   ]);
   stubs.searchTools.mockReset().mockReturnValue([
     { name: "telegram_send", source: "plugin", description: "Send a message through the Telegram bot." },
-    { name: "transcribe", source: "openclaw", description: "Turn an audio file into text." },
+    { name: "transcribe", source: "player-one", description: "Turn an audio file into text." },
   ]);
   stubs.searchToolsets.mockReset().mockReturnValue([
     {

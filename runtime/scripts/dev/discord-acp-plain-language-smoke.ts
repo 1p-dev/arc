@@ -42,7 +42,7 @@ type DiscordUser = {
 
 const execFileAsync = promisify(execFile);
 
-type DriverMode = "token" | "webhook" | "openclaw";
+type DriverMode = "token" | "webhook" | "player-one";
 
 type Args = {
   channelId: string;
@@ -149,13 +149,13 @@ function hasFlag(flag: string): boolean {
 function usage(): string {
   return (
     "Usage: bun scripts/dev/discord-acp-plain-language-smoke.ts " +
-    "--channel <discord-channel-id> [--token <driver-token> | --driver webhook --bot-token <bot-token> | --driver openclaw] [options]\n\n" +
+    "--channel <discord-channel-id> [--token <driver-token> | --driver webhook --bot-token <bot-token> | --driver player-one] [options]\n\n" +
     "Manual live smoke only (not CI). Sends a plain-language instruction in Discord and verifies:\n" +
     "1) Player One spawned an ACP thread binding\n" +
     "2) agent replied in that bound thread with the expected ACK token\n\n" +
     "Options:\n" +
     "  --channel <id>               Parent Discord channel id (required)\n" +
-    "  --driver <token|webhook|openclaw> Driver transport mode (default: token)\n" +
+    "  --driver <token|webhook|player-one> Driver transport mode (default: token)\n" +
     "  --token <token>              Driver Discord token (required for driver=token)\n" +
     "  --token-prefix <prefix>      Auth prefix for --token (default: Bot)\n" +
     "  --bot-token <token>          Bot token for webhook driver mode\n" +
@@ -166,7 +166,7 @@ function usage(): string {
     "  --timeout-ms <n>             Total timeout in ms (default: 240000)\n" +
     "  --poll-ms <n>                Poll interval in ms (default: 1500)\n" +
     "  --thread-bindings-path <p>   Override thread-bindings json path\n" +
-    "  --player-one-bin <path>        Player One CLI binary for driver=openclaw (default: openclaw)\n" +
+    "  --player-one-bin <path>        Player One CLI binary for driver=player-one (default: 1p)\n" +
     "  --json                       Emit JSON output\n" +
     "\n" +
     "Environment fallbacks:\n" +
@@ -192,8 +192,8 @@ function parseArgs(): Args {
   const driverMode: DriverMode =
     normalizedDriverMode === "webhook"
       ? "webhook"
-      : normalizedDriverMode === "openclaw"
-        ? "openclaw"
+      : normalizedDriverMode === "player-one"
+        ? "player-one"
         : normalizedDriverMode === "token"
           ? "token"
           : "token";
@@ -214,7 +214,7 @@ function parseArgs(): Args {
     resolveArg("--thread-bindings-path") ||
     process.env.PLAYER_ONE_DISCORD_SMOKE_THREAD_BINDINGS_PATH ||
     defaultBindingsPath;
-  const playerOneBin = resolveArg("--player-one-bin") || process.env.PLAYER_ONE_DISCORD_SMOKE_PLAYER_ONE_BIN || "openclaw";
+  const playerOneBin = resolveArg("--player-one-bin") || process.env.PLAYER_ONE_DISCORD_SMOKE_PLAYER_ONE_BIN || "1p";
   const json = hasFlag("--json");
 
   if (!channelId) {
@@ -252,7 +252,7 @@ async function playerOneCliJson<T>(params: { playerOneBin: string; args: string[
   });
   const stdout = (result.stdout || "").trim();
   if (!stdout) {
-    throw new Error(`openclaw ${params.args.join(" ")} returned empty stdout`);
+    throw new Error(`1p ${params.args.join(" ")} returned empty stdout`);
   }
   return JSON.parse(stdout) as T;
 }
@@ -441,7 +441,7 @@ function toRecentMessageRow(message: DiscordMessage) {
 }
 
 async function loadParentRecentMessages(params: { args: Args; readAuthHeader: string }): Promise<DiscordMessage[]> {
-  if (params.args.driverMode === "openclaw") {
+  if (params.args.driverMode === "player-one") {
     return await readMessagesWithPlayerOne({
       playerOneBin: params.args.playerOneBin,
       target: params.args.channelId,
@@ -702,7 +702,7 @@ async function run(): Promise<SuccessResult | FailureResult> {
     while (Date.now() < deadline && !ackMessage) {
       try {
         const threadMessages =
-          args.driverMode === "openclaw"
+          args.driverMode === "player-one"
             ? await readMessagesWithPlayerOne({
                 playerOneBin: args.playerOneBin,
                 target: threadId,

@@ -6,7 +6,6 @@ import { loadConfig, writeConfigFile } from "../config/config.js";
 import { danger } from "../globals.js";
 import { resolveMessageChannelSelection } from "../infra/outbound/channel-selection.js";
 import { defaultRuntime } from "../runtime.js";
-import { formatDocsLink } from "../terminal/links.js";
 import { getTerminalTableWidth, renderTable } from "../terminal/table.js";
 import { theme } from "../terminal/theme.js";
 import { formatHelpExamples } from "./help-format.js";
@@ -75,7 +74,7 @@ export function registerDirectoryCli(program: Command) {
           ['1p directory peers list --channel slack --query "alice"', "Search contact/user IDs by name."],
           ["1p directory groups list --channel discord", "List available groups/channels."],
           ["1p directory groups members --channel discord --group-id <id>", "List members for a specific group."],
-        ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/directory", "docs.openclaw.ai/cli/directory")}\n`,
+        ])}\n`,
     )
     .action(() => {
       directory.help({ error: true });

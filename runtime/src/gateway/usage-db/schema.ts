@@ -101,9 +101,9 @@ function importLegacyApiKeyUsage(db: DatabaseSync): void {
   }
   let imported = 0;
   try {
-    const easy = getPlayerOneDb();
-    if (tableExists(easy, "api_key_usage")) {
-      const rows = easy
+    const mainDb = getPlayerOneDb();
+    if (tableExists(mainDb, "api_key_usage")) {
+      const rows = mainDb
         .prepare(
           `SELECT api_key_id, day, model, calls, input_tokens, output_tokens,
                   cache_read_tokens, cache_write_tokens, cost_usd

@@ -691,7 +691,7 @@ describe("prepareSlackMessage sender prefix", () => {
       useAccessGroups: true,
       slashCommand: {
         enabled: false,
-        name: "openclaw",
+        name: "player-one",
         sessionPrefix: "slack:slash",
         ephemeral: true,
       },

@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
-import { requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
@@ -141,7 +140,7 @@ export const execSchema = Type.Object({
         Type.Object(
           {
             source: Type.Literal("connection"),
-            provider: Type.Literal("easy"),
+            provider: Type.Literal("player-one"),
             adapter: Type.Literal("google-workspace"),
             id: Type.String({ minLength: 1 }),
           },
@@ -150,7 +149,7 @@ export const execSchema = Type.Object({
         Type.Object(
           {
             source: Type.Literal("vault"),
-            provider: Type.Literal("easy"),
+            provider: Type.Literal("player-one"),
             id: Type.String({ minLength: 1 }),
           },
           { additionalProperties: false },
@@ -721,26 +720,18 @@ export async function runExecProcess(opts: {
   const supervisor = getProcessSupervisor();
   const shellRuntimeEnv: Record<string, string> = {
     ...opts.env,
-    // Both spellings (R2): this marker exists to be read by a tenant's own
-    // shell startup files, so dropping the legacy name would break a
-    // .bashrc written against it. The legacy spelling is composed from the
-    // canon pair and lives until the operator ends the compat window.
+    // This marker exists to be read by a tenant's own shell startup files.
     PLAYER_ONE_SHELL: "exec",
-    [requirePlayerOneEnvAlias("PLAYER_ONE_SHELL").legacy]: "exec",
   };
   // Expose the calling cron job id to shell watchers (gap G1) so a shell-driven
-  // poll can self-disable with `openclaw cron edit "$EASY_CRON_JOB_ID"
+  // poll can self-disable with `1p cron edit "$PLAYER_ONE_CRON_JOB_ID"
   // --disable` instead of hardcoding its id. Derived from the run's own session
   // key (`agent:<agentId>:cron:<jobId>`); empty for non-cron runs. Injected after
   // env sanitization like PLAYER_ONE_SHELL -- the value is gateway-derived, not
   // caller-supplied, and PLAYER_ONE_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
-    // Both spellings (1.2 flip): a tenant's saved watcher script reads whichever
-    // spelling it was written against; the legacy name is composed from the
-    // canon pair and lives until the operator ends the compat window.
     shellRuntimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
-    shellRuntimeEnv[requirePlayerOneEnvAlias("PLAYER_ONE_CRON_JOB_ID").legacy] = cronJobId;
   }
   const session: ProcessSession = {
     id: sessionId,

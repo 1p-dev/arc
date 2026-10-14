@@ -12,7 +12,7 @@ import {
 } from "./interactions.modal.js";
 
 // Prefix for Player One-generated action IDs to scope our handler
-const PLAYER_ONE_ACTION_PREFIX = "openclaw:";
+const PLAYER_ONE_ACTION_PREFIX = "player-one:";
 const SLACK_INTERACTION_EVENT_PREFIX = "Slack interaction: ";
 const REDACTED_INTERACTION_VALUE = "[redacted]";
 const SLACK_INTERACTION_EVENT_MAX_CHARS = 2400;

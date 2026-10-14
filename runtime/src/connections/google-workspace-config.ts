@@ -1,6 +1,5 @@
 import { randomBytes } from "node:crypto";
 import type { SessionInputOrigin } from "../agents/session-input/types.js";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import type { VaultService } from "../vault/service.js";
 import type { VaultAuthorizationContext, VaultItemMetadata, VaultRef, VaultStoredItem } from "../vault/types.js";
 import { GOOGLE_WORKSPACE_BROKER_CONSUMER } from "./google-workspace-oauth.js";
@@ -191,7 +190,7 @@ function canonicalHttpsUrl(value: string, label: string): string {
 
 export function resolveGoogleWorkspaceCallbackUrl(env: NodeJS.ProcessEnv = process.env): string {
   const raw =
-    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+    env.PLAYER_ONE_GATEWAY_PUBLIC_URL?.trim() || env.PLAYER_ONE_PUBLIC_URL?.trim() || env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!raw) {
     throw new Error("This Player One instance has no public gateway URL configured for OAuth callbacks");
   }
@@ -294,7 +293,7 @@ export function parseVaultRef(value: unknown): VaultRef {
   if (
     Object.keys(record).some((key) => !["source", "provider", "id"].includes(key)) ||
     record.source !== "vault" ||
-    record.provider !== "easy"
+    record.provider !== "player-one"
   ) {
     throw new Error("credentialRef must be the native Vault reference from secure capture");
   }
@@ -302,7 +301,7 @@ export function parseVaultRef(value: unknown): VaultRef {
   if (!id) {
     throw new Error("credentialRef must include an item ID");
   }
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 export function parseGoogleOAuthWebClient(material: Uint8Array, expectedCallbackUrl: string): GoogleOAuthWebClient {

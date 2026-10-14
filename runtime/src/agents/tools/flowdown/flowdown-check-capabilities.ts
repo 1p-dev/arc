@@ -310,7 +310,7 @@ export const FlowdownCheckCapabilitiesInput = {
       type: "array",
       description:
         "Credential identities you resolved in this chat, one per credential the flow uses. Two shapes, exactly. " +
-        'Catalogue connection: {name, connectionRef: {source: "connection", provider: "easy", adapter, id}, capability, access?} -- ' +
+        'Catalogue connection: {name, connectionRef: {source: "connection", provider: "player-one", adapter, id}, capability, access?} -- ' +
         'capability is the adapter\'s published capability id (lowercase letters, digits, hyphens: e.g. "gmail", "calendar", "drive"), ' +
         'and the access level is the separate access field ("readonly" | "readwrite"); "gmail.readonly" is not an id. ' +
         "Long-tail service with no adapter: {name, bindingId, consumer, purpose}, minted FOR the flow -- a binding minted in this chat is the agent's and a flow cannot open it. " +

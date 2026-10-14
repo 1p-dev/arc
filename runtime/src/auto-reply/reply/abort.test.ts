@@ -207,8 +207,8 @@ describe("abort detection", () => {
       "wait",
       "exit",
       "interrupt",
-      "stop openclaw",
-      "1p stop",
+      "stop player one",
+      "player one stop",
       "stop action",
       "stop current action",
       "stop run",
@@ -222,8 +222,8 @@ describe("abort detection", () => {
       "do not do that",
       "please stop",
       "stop please",
-      "STOP PLAYER_ONE",
-      "stop openclaw!!!",
+      "STOP PLAYER ONE",
+      "stop player one!!!",
       "stop don’t do anything",
       "detente",
       "detén",
@@ -264,7 +264,7 @@ describe("abort detection", () => {
     expect(isAbortRequestText("Stop")).toBe(true);
     expect(isAbortRequestText("STOP")).toBe(true);
     expect(isAbortRequestText("stop action")).toBe(true);
-    expect(isAbortRequestText("stop openclaw!!!")).toBe(true);
+    expect(isAbortRequestText("stop player one!!!")).toBe(true);
     expect(isAbortRequestText("やめて")).toBe(true);
     expect(isAbortRequestText("остановись")).toBe(true);
     expect(isAbortRequestText("halt")).toBe(true);

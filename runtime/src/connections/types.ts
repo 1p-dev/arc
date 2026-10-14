@@ -96,7 +96,7 @@ export type ConnectionManifest = {
 /** Stable semantic reference. Its opaque id may point at a versioned Vault-backed account. */
 export type ConnectionRef = {
   source: "connection";
-  provider: "easy";
+  provider: "player-one";
   adapter: string;
   id: string;
 };

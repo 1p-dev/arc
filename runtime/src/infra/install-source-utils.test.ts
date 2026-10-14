@@ -257,7 +257,6 @@ describe("packNpmSpecToArchive", () => {
     if (!result.ok) {
       expect(result.error).toContain("Package not found on npm");
       expect(result.error).toContain("@1p-dev/whatsapp");
-      expect(result.error).toContain("docs.openclaw.ai/tools/plugin");
     }
   });
 

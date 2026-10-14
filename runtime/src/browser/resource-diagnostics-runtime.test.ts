@@ -18,12 +18,12 @@ import type { NativeBrowserRuntimeInfo, ProfileStatus } from "./server-context.j
 
 function profileStatus(overrides: Partial<ProfileStatus> = {}): ProfileStatus {
   return {
-    name: "easy",
+    name: "player-one",
     transport: "cdp",
     cdpPort: 18800,
     cdpUrl: "http://127.0.0.1:18800",
     color: "#ff4500",
-    driver: "openclaw",
+    driver: "player-one",
     running: true,
     tabCount: 3,
     isDefault: true,
@@ -47,8 +47,8 @@ function diagnostics(profiles: BrowserResourceDiagnostics["payload"]["profiles"]
 
 function managedBrowser(overrides: Partial<NativeBrowserRuntimeInfo> = {}): NativeBrowserRuntimeInfo {
   return {
-    profile: "easy",
-    userDataDir: path.join(CONFIG_DIR, "browser", "openclaw", "user-data"),
+    profile: "player-one",
+    userDataDir: path.join(CONFIG_DIR, "browser", "player-one", "user-data"),
     pid: 4242,
     startedAtMs: 1_000,
     lastUsedAtMs: 5_000,
@@ -73,7 +73,7 @@ describe("managed browser idle reading (#621)", () => {
     const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [profileStatus()], [managedBrowser()]);
 
     expect(merged.payload.profiles).toEqual([
-      expect.objectContaining({ profile: "easy", transport: "cdp", idleMs: 95_000 }),
+      expect.objectContaining({ profile: "player-one", transport: "cdp", idleMs: 95_000 }),
     ]);
     expect(merged.hasInactiveOwnedSession).toBe(true);
     expect(JSON.stringify(merged.payload)).not.toContain("4242");
@@ -118,7 +118,7 @@ describe("browser resource runtime profile enrichment", () => {
   it("merges aliases by physical CDP endpoint without adding duplicate profile rows", () => {
     const base = diagnostics([
       {
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: 12,
         state: "starting",
@@ -128,7 +128,7 @@ describe("browser resource runtime profile enrichment", () => {
         tabCount: null,
       },
       {
-        profile: "openclaw",
+        profile: "alias",
         transport: "chrome-mcp",
         processCount: 12,
         state: "running",
@@ -140,8 +140,8 @@ describe("browser resource runtime profile enrichment", () => {
     ]);
 
     const merged = mergeBrowserRuntimeProfileStatuses(base, [
-      profileStatus({ name: "openclaw", isDefault: false, tabCount: 99 }),
-      profileStatus({ name: "easy", tabCount: 3 }),
+      profileStatus({ name: "alias", isDefault: false, tabCount: 99 }),
+      profileStatus({ name: "player-one", tabCount: 3 }),
       profileStatus({ name: "remote", cdpPort: 18801, isRemote: true, tabCount: 5 }),
       profileStatus({
         name: "external",
@@ -156,7 +156,7 @@ describe("browser resource runtime profile enrichment", () => {
 
     expect(merged.payload.profiles).toEqual([
       expect.objectContaining({
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: 12,
         state: "running",
@@ -169,10 +169,10 @@ describe("browser resource runtime profile enrichment", () => {
     expect(merged.payload.processes).toEqual(base.payload.processes);
   });
 
-  it("renames a legacy-only profile row to the configured default without losing evidence", () => {
+  it("renames an alias-only profile row to the configured default without losing evidence", () => {
     const base = diagnostics([
       {
-        profile: "openclaw",
+        profile: "alias",
         transport: "chrome-mcp",
         processCount: 12,
         state: "starting",
@@ -184,13 +184,13 @@ describe("browser resource runtime profile enrichment", () => {
     ]);
 
     const merged = mergeBrowserRuntimeProfileStatuses(base, [
-      profileStatus({ name: "openclaw", isDefault: false, tabCount: 99 }),
-      profileStatus({ name: "easy", tabCount: 3 }),
+      profileStatus({ name: "alias", isDefault: false, tabCount: 99 }),
+      profileStatus({ name: "player-one", tabCount: 3 }),
     ]);
 
     expect(merged.payload.profiles).toEqual([
       {
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: 12,
         state: "running",
@@ -203,15 +203,15 @@ describe("browser resource runtime profile enrichment", () => {
     expect(merged.payload.processes).toEqual(base.payload.processes);
   });
 
-  it("applies canonical activity once after renaming a legacy-only row", async () => {
+  it("applies canonical activity once after renaming an alias-only row", async () => {
     await withAgentBrowserExecution("agent:main:session", async () => {
-      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
-        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+      await withBrowserAgentCall("player-one", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("player-one", "http://127.0.0.1:18800");
       });
     });
     const base = diagnostics([
       {
-        profile: "openclaw",
+        profile: "alias",
         transport: "cdp",
         processCount: 12,
         state: "running",
@@ -223,12 +223,12 @@ describe("browser resource runtime profile enrichment", () => {
     ]);
 
     const merged = mergeBrowserRuntimeProfileStatuses(base, [
-      profileStatus({ name: "openclaw", isDefault: false }),
-      profileStatus({ name: "easy" }),
+      profileStatus({ name: "alias", isDefault: false }),
+      profileStatus({ name: "player-one" }),
     ]);
 
     expect(merged.payload.profiles).toEqual([
-      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+      expect.objectContaining({ profile: "player-one", connectionCount: 1, activeCalls: 0 }),
     ]);
   });
 
@@ -240,7 +240,7 @@ describe("browser resource runtime profile enrichment", () => {
 
     expect(merged.payload.profiles).toEqual([
       {
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: null,
         state: "running",
@@ -262,32 +262,32 @@ describe("browser resource runtime profile enrichment", () => {
 
   it("adds direct-CDP agent activity to a runtime-only local profile", async () => {
     await withAgentBrowserExecution("agent:main:session", async () => {
-      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
-        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+      await withBrowserAgentCall("player-one", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("player-one", "http://127.0.0.1:18800");
       });
     });
 
     const merged = mergeBrowserRuntimeProfileStatuses(diagnostics(), [profileStatus()]);
 
     expect(merged.payload.profiles).toEqual([
-      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+      expect.objectContaining({ profile: "player-one", connectionCount: 1, activeCalls: 0 }),
     ]);
   });
 
   it("merges activity once for overlapping visual and configured evidence without stale caches", async () => {
-    const userDataDir = path.join(CONFIG_DIR, "browser", "easy", "user-data");
+    const userDataDir = path.join(CONFIG_DIR, "browser", "player-one", "user-data");
     browserResourceTesting.setDepsForTest({
       listChromeMcpSessions: (() => []) as never,
       listRecentBrowserSessionReleases: (() => []) as never,
       loadConfig: (() => ({
         browser: {
-          defaultProfile: "easy",
-          profiles: { easy: { cdpPort: 18800, color: "#ff4500" } },
+          defaultProfile: "player-one",
+          profiles: { "player-one": { cdpPort: 18800, color: "#ff4500" } },
         },
       })) as never,
       listVisualBrowserProcessOwners: (() => [
         {
-          profile: "easy",
+          profile: "player-one",
           owner: { rootPid: 600, rootStartTimeTicks: "1000", userDataDir },
         },
       ]) as never,
@@ -304,11 +304,11 @@ describe("browser resource runtime profile enrichment", () => {
     expect((await readBrowserResourceDiagnosticsWithRuntime(10_000)).payload.profiles[0]?.connectionCount).toBe(0);
 
     await withAgentBrowserExecution("agent:main:session", async () => {
-      await withBrowserAgentCall("easy", "http://127.0.0.1:18800", async () => {
-        markBrowserAgentConnectionAttached("easy", "http://127.0.0.1:18800");
+      await withBrowserAgentCall("player-one", "http://127.0.0.1:18800", async () => {
+        markBrowserAgentConnectionAttached("player-one", "http://127.0.0.1:18800");
         expect((await readBrowserResourceDiagnosticsWithRuntime(10_001)).payload.profiles).toEqual([
           expect.objectContaining({
-            profile: "easy",
+            profile: "player-one",
             connectionCount: 1,
             activeCalls: 1,
             tabCount: 4,
@@ -318,7 +318,7 @@ describe("browser resource runtime profile enrichment", () => {
     });
 
     expect((await readBrowserResourceDiagnosticsWithRuntime(10_002)).payload.profiles).toEqual([
-      expect.objectContaining({ profile: "easy", connectionCount: 1, activeCalls: 0 }),
+      expect.objectContaining({ profile: "player-one", connectionCount: 1, activeCalls: 0 }),
     ]);
   });
 

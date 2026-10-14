@@ -46,7 +46,7 @@ export const PI_CODING_AGENT_PATCH_PATH = "patches/@earendil-works__pi-coding-ag
 export const PI_CODING_AGENT_PATCH_SHA256 = "d46358b7c6ebb6c2864198e326f12f8de1af1a3a1d1ec18c6acb780b55327805";
 export const PI_CODING_AGENT_PATCH_CONTRACT = "planning/coding-harness/pi-headless-runtime-patch.md";
 export const PI_CODING_AGENT_PATCH_CONTRACT_URL =
-  "https://github.com/agency-agent/agency-agent/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
+  "https://github.com/1p-dev/1p/blob/main/planning/coding-harness/pi-headless-runtime-patch.md";
 
 const PI_CODING_AGENT_INSTALL_ROOTS = [path.join("node_modules", "@earendil-works", "pi-coding-agent")];
 

@@ -5,7 +5,7 @@ export function buildOfficialChannelCatalog(params?: { repoRoot?: string; cwd?: 
     name: string;
     version?: string;
     description?: string;
-    openclaw: {
+    "player-one": {
       channel: Record<string, unknown>;
       install: {
         npmSpec: string;

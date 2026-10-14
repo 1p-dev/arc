@@ -28,7 +28,7 @@ antiPatterns:
   - improvising around the script
   - leaking PII in logs or replies
 credit:
-  author: Generation One
+  author: Player One
   licence: internal
   attribution: |
     Anchor `social-community-manager` is internal to this project. Hinted skills mix 3 AgentLand v2 practice(s) (MIT) with 1 internal v1 specialist(s).

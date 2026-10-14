@@ -41,14 +41,14 @@ Welcome, with the same standard as any other. No label or disclosure is required
 
 ## Spelling and style
 
-British English across the repository, with one exception: code, comments and documentation inside `runtime/` use American spelling, to match the half-million lines it was forked from. Prose is one paragraph per line, without hard wrapping.
+British English across the repository, with one exception: code, comments and documentation inside `runtime/` use American spelling, to match the half-million lines of existing code. Prose is one paragraph per line, without hard wrapping.
 
 ## What will not be merged
 
 - Secrets, personal data, host names or machine-specific paths in any tracked file, including commit messages.
 - A version bump or a `v*` tag nobody asked for. A tag push is a release.
 - Compatibility seams between the runtime, the UI and the shipped content. They deploy as one unit from one commit.
-- A second formatter, a second spelling of an import path, or a new `PLAYER_ONE_*` environment name.
+- A second formatter, or a second spelling of an import path or an environment name.
 - Code that can throw on the way up, truncate the configuration in place, or delete without failing closed. The guards section of the conventions page explains each.
 
 ## Maintainers

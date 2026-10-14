@@ -43,7 +43,7 @@ describe("phone line secrets in the vault", () => {
       title: "Phone line line_1: line key",
       description: "test",
     });
-    expect(minted.ref).toEqual({ source: "vault", provider: "easy", id: expect.any(String) });
+    expect(minted.ref).toEqual({ source: "vault", provider: "player-one", id: expect.any(String) });
     expect(minted.commandRef).toBe(`vault:{${minted.ref.id}}`);
     expect(minted.name).toBe("phone-line-line_1-key");
     expect(JSON.stringify(minted)).not.toContain("the-real-token");
@@ -104,6 +104,6 @@ describe("phone line secrets in the vault", () => {
     expect(parseVaultCommandRef("Bearer vault:{abc}")).toBeUndefined();
     expect(parseVaultCommandRef("vault:{}")).toBeUndefined();
     expect(parseVaultCommandRef(42)).toBeUndefined();
-    expect(vaultCommandRef({ source: "vault", provider: "easy", id: "x" })).toBe("vault:{x}");
+    expect(vaultCommandRef({ source: "vault", provider: "player-one", id: "x" })).toBe("vault:{x}");
   });
 });

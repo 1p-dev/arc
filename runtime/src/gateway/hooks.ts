@@ -264,8 +264,7 @@ export function resolveHookIdempotencyKey(params: {
 }): string | undefined {
   return (
     resolveOptionalHookIdempotencyKey(params.headers?.["idempotency-key"]) ||
-    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER.easy]) ||
-    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER.legacy]) ||
+    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER]) ||
     resolveOptionalHookIdempotencyKey(params.payload.idempotencyKey)
   );
 }

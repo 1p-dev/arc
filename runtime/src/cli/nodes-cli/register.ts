@@ -1,5 +1,4 @@
 import type { Command } from "commander";
-import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
 import { formatHelpExamples } from "../help-format.js";
 import { registerNodesCameraCommands } from "./register.camera.js";
@@ -24,7 +23,7 @@ export function registerNodesCli(program: Command) {
           ["1p nodes pairing pending", "Show pending node pairing requests."],
           ['1p nodes run --node <id> --raw "uname -a"', "Run a shell command on a node."],
           ["1p nodes camera snap --node <id>", "Capture a photo from a node camera."],
-        ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/nodes", "docs.openclaw.ai/cli/nodes")}\n`,
+        ])}\n`,
     );
 
   registerNodesStatusCommands(nodes);

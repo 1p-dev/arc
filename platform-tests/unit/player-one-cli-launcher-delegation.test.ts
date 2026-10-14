@@ -6,16 +6,15 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 /**
- * Plan step 1.3: `openclaw.mjs` delegates to `easy.mjs`, proven by running it.
+ * `1p.mjs` boots the CLI, proven by running it.
  *
- * The sibling naming test reads the two files and asserts the shim's shape.
- * That is not the same claim. What a container, a systemd unit and a deploy
- * script depend on is that `node <root>/1p.mjs <args>` still BOOTS the
- * CLI -- which needs the shim's relative import to resolve against `1p.mjs`'s
- * own URL rather than the shim's cwd, and needs argv to arrive untouched.
- * A file-shape assertion passes on a shim that cannot run.
+ * The sibling naming test reads the manifest and asserts the binding. That is
+ * not the same claim. What a container, a systemd unit and a deploy script
+ * depend on is that `node <root>/1p.mjs <args>` BOOTS the CLI, with argv
+ * arriving untouched. A file-shape assertion passes on a launcher that cannot
+ * run.
  *
- * The launchers are copied into a temp root with a stand-in `dist/entry.js`, so
+ * The launcher is copied into a temp root with a stand-in `dist/entry.js`, so
  * the pin needs no build and cannot be answered by a stale `dist/` in the
  * worktree.
  */
@@ -34,9 +33,7 @@ function bootFrom(root: string, launcher: string, args: string[] = []): Boot {
 
 function makeRoot(options: { withDist: boolean }): string {
   const root = mkdtempSync(join(tmpdir(), "player-one-launcher-"));
-  for (const launcher of ["1p.mjs", "1p.mjs"]) {
-    copyFileSync(join(runtimeDir, launcher), join(root, launcher));
-  }
+  copyFileSync(join(runtimeDir, "1p.mjs"), join(root, "1p.mjs"));
   if (options.withDist) {
     mkdirSync(join(root, "dist"), { recursive: true });
     writeFileSync(
@@ -51,12 +48,9 @@ function makeRoot(options: { withDist: boolean }): string {
 const roots: string[] = [];
 
 beforeAll(() => {
-  // Guard the whole suite against the rename half-landing: without both files
-  // the copy below throws inside beforeAll and every case reads as an infra
-  // failure rather than as the missing launcher it is.
-  for (const launcher of ["1p.mjs", "1p.mjs"]) {
-    expect(existsSync(join(runtimeDir, launcher)), `runtime/${launcher} must exist`).toBe(true);
-  }
+  // Without the launcher the copy below throws inside each case, which reads as
+  // an infra failure rather than as the missing launcher it is.
+  expect(existsSync(join(runtimeDir, "1p.mjs")), "runtime/1p.mjs must exist").toBe(true);
 });
 
 afterAll(() => {
@@ -65,7 +59,7 @@ afterAll(() => {
   }
 });
 
-describe("the CLI launchers boot", () => {
+describe("the CLI launcher boots", () => {
   it("loads the built entry through `1p.mjs`", () => {
     const root = makeRoot({ withDist: true });
     roots.push(root);
@@ -77,29 +71,14 @@ describe("the CLI launchers boot", () => {
     expect(seen.argv.slice(2)).toEqual(["gateway", "--bind", "lan"]);
   });
 
-  it("loads the same entry through the `1p.mjs` shim, with argv untouched", () => {
-    const root = makeRoot({ withDist: true });
-    roots.push(root);
-    const boot = bootFrom(root, "1p.mjs", ["gateway", "--bind", "lan", "--port", "18789"]);
-    expect(boot.status, boot.stderr).toBe(0);
-    const seen = JSON.parse(boot.stdout) as { marker: string; argv: string[] };
-    expect(seen.marker).toBe("entry-ran");
-    // argv[1] stays the shim: that is what the entry-point guard in
-    // `src/entry.ts` keys on, and why `1p.mjs` stays in its wrapper list.
-    expect(seen.argv[1]).toBe(join(root, "1p.mjs"));
-    expect(seen.argv.slice(2)).toEqual(["gateway", "--bind", "lan", "--port", "18789"]);
-  });
-
-  it("reports a missing build under the Player One name, through either launcher", () => {
-    // The control: the cases above would pass against a launcher that silently
+  it("reports a missing build under the CLI's name", () => {
+    // The control: the case above would pass against a launcher that silently
     // did nothing, because a silent launcher also exits 0 with empty output.
-    // Here the entry is genuinely absent and both launchers must SAY so.
+    // Here the entry is genuinely absent and the launcher must SAY so.
     const root = makeRoot({ withDist: false });
     roots.push(root);
-    for (const launcher of ["1p.mjs", "1p.mjs"]) {
-      const boot = bootFrom(root, launcher);
-      expect(boot.status, `${launcher} must fail without a build`).not.toBe(0);
-      expect(boot.stderr).toContain("1p: missing dist/entry");
-    }
+    const boot = bootFrom(root, "1p.mjs");
+    expect(boot.status, "1p.mjs must fail without a build").not.toBe(0);
+    expect(boot.stderr).toContain("1p: missing dist/entry");
   });
 });

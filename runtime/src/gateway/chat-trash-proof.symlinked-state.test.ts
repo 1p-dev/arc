@@ -9,7 +9,7 @@ import { captureChatTrashProof, type ChatTrashProofSnapshotV1 } from "./chat-tra
  *
  * `passthrough-reaper` realpaths the store directory and then refuses any
  * variant whose realpath differs from the path recorded in the proof. A proof
- * minted through a compatibility symlink (`~/.openclaw -> .easy`) with lexical
+ * minted through a symlinked state directory (`~/.1p-link -> .1p`) with lexical
  * paths would make that comparison permanently unequal -- honest paths, no
  * attacker, and reaping stops with nothing logged. It does not, and the reason
  * is one line in a distant helper: `resolvePathWithinSessionsDir`
@@ -42,14 +42,14 @@ function writeTranscript(filePath: string, sessionId: string): void {
   );
 }
 
-/** A home holding `.easy` plus the `.openclaw` compatibility link onto it. */
-function createReHomedInstall(options: { symlinked: boolean }): Fixture {
+/** A home holding `.1p` plus a `.1p-link` symlink onto it. */
+function createSymlinkedInstall(options: { symlinked: boolean }): Fixture {
   const home = path.join(root, "home");
   const realState = path.join(home, ".1p");
   fs.mkdirSync(realState, { recursive: true });
-  // Relative, exactly as the compatibility link on a re-homed install is written.
-  fs.symlinkSync(".1p", path.join(home, ".1p"));
-  const spelledState = options.symlinked ? path.join(home, ".1p") : realState;
+  // Relative, as an operator usually writes such a link.
+  fs.symlinkSync(".1p", path.join(home, ".1p-link"));
+  const spelledState = options.symlinked ? path.join(home, ".1p-link") : realState;
   const realSessionsDir = path.join(realState, "agents", "main", "sessions");
   const spelledSessionsDir = path.join(spelledState, "agents", "main", "sessions");
   fs.mkdirSync(realSessionsDir, { recursive: true });
@@ -100,7 +100,7 @@ const runOnPosix = it.runIf(process.platform !== "win32");
 
 describe("chat trash proof minted through a symlinked state directory", () => {
   runOnPosix("records paths a canonicalising reader can match", () => {
-    const fixture = createReHomedInstall({ symlinked: true });
+    const fixture = createSymlinkedInstall({ symlinked: true });
     const transcriptPath = path.join(fixture.realSessionsDir, `${SESSION_ID}.jsonl`);
     writeTranscript(transcriptPath, SESSION_ID);
 
@@ -114,9 +114,9 @@ describe("chat trash proof minted through a symlinked state directory", () => {
     expect(variant.path).toBe(transcriptPath);
     // And the candidate for the store's own sessions directory, which the reaper
     // checks against the realpathed store directory, is canonical for the same
-    // reason. (Candidates in directories that do not exist -- the legacy config
-    // home here -- keep their lexical spelling; the reaper skips a path it
-    // cannot realpath rather than judging it unclean.)
+    // reason. (Candidates in directories that do not exist keep their lexical
+    // spelling; the reaper skips a path it cannot realpath rather than judging
+    // it unclean.)
     expect(snapshot.generations[0]?.candidatePaths).toContain(transcriptPath);
     expect(snapshot.generations[0]?.candidatePaths).not.toContain(
       path.join(fixture.spelledSessionsDir, `${SESSION_ID}.jsonl`),
@@ -124,7 +124,7 @@ describe("chat trash proof minted through a symlinked state directory", () => {
   });
 
   runOnPosix("records the same paths when nothing is symlinked (control)", () => {
-    const fixture = createReHomedInstall({ symlinked: false });
+    const fixture = createSymlinkedInstall({ symlinked: false });
     const transcriptPath = path.join(fixture.realSessionsDir, `${SESSION_ID}.jsonl`);
     writeTranscript(transcriptPath, SESSION_ID);
 
@@ -138,7 +138,7 @@ describe("chat trash proof minted through a symlinked state directory", () => {
     // The basename is deliberately not resolved: a symlinked transcript must
     // stay spelled as the link so this refusal survives, and so a later reaper
     // renames the link rather than whatever it points at.
-    const fixture = createReHomedInstall({ symlinked: true });
+    const fixture = createSymlinkedInstall({ symlinked: true });
     const target = path.join(root, "elsewhere.jsonl");
     writeTranscript(target, SESSION_ID);
     fs.symlinkSync(target, path.join(fixture.realSessionsDir, `${SESSION_ID}.jsonl`));
@@ -154,7 +154,7 @@ describe("chat trash proof minted through a symlinked state directory", () => {
     // A candidate whose leaf is missing but whose directory exists still gets the
     // canonical spelling: recording it lexically would leave the same mixed
     // comparison one level down.
-    const fixture = createReHomedInstall({ symlinked: true });
+    const fixture = createSymlinkedInstall({ symlinked: true });
 
     const snapshot = capture(fixture);
 

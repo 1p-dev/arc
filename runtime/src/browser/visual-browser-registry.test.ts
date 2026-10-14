@@ -63,12 +63,12 @@ describe("visual browser registry", () => {
       stop: vi.fn(async () => {}),
     };
 
-    registerVisualBrowserBackend("easy", backend);
+    registerVisualBrowserBackend("player-one", backend);
 
     expect(getVisualBrowserBackendsRevision()).toBe(before + 1);
     expect(listVisualBrowserProcessOwners()).toEqual([
       {
-        profile: "easy",
+        profile: "player-one",
         owner: {
           rootPid: 4321,
           rootStartTimeTicks: "987654",

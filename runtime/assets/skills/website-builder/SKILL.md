@@ -304,7 +304,7 @@ If a public app binding is unavailable and hot reload is not essential, build th
 ### 5. Show it in a tab
 
 ```
-panels({ action: "open", kind: "url", title: "Bakery site", url: "https://abc123.d656aa3d.openclaw.app" })
+panels({ action: "open", kind: "url", title: "Bakery site", url: "https://bakery.example.com" })
 ```
 
 This opens the site in a tab beside the chat. They see the live site right next to the conversation.

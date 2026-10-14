@@ -44,21 +44,21 @@ describe("findExtraGatewayServices (win32)", () => {
     expect(result).toEqual([]);
   });
 
-  it("collects only non-player-one marker tasks from schtasks output", async () => {
+  it("collects marker tasks other than the gateway's own from schtasks output", async () => {
     execSchtasksMock.mockResolvedValueOnce({
       code: 0,
       stdout: [
         "TaskName: Player One Gateway",
         "Task To Run: C:\\Program Files\\PlayerOne\\player-one.exe gateway run",
         "",
-        "TaskName: Clawdbot Legacy",
-        "Task To Run: C:\\clawdbot\\clawdbot.exe run",
+        "TaskName: Player One Gateway (work)",
+        "Task To Run: C:\\Program Files\\PlayerOne\\player-one.exe gateway run --profile work",
         "",
         "TaskName: Other Task",
         "Task To Run: C:\\tools\\helper.exe",
         "",
-        "TaskName: MoltBot Legacy",
-        "Task To Run: C:\\moltbot\\moltbot.exe run",
+        "TaskName: Stray Watchdog",
+        "Task To Run: C:\\tools\\player-one\\watchdog.cmd",
         "",
       ].join("\n"),
       stderr: "",
@@ -68,19 +68,9 @@ describe("findExtraGatewayServices (win32)", () => {
     expect(result).toEqual([
       {
         platform: "win32",
-        label: "Clawdbot Legacy",
-        detail: "task: Clawdbot Legacy, run: C:\\clawdbot\\clawdbot.exe run",
+        label: "Stray Watchdog",
+        detail: "task: Stray Watchdog, run: C:\\tools\\player-one\\watchdog.cmd",
         scope: "system",
-        marker: "clawdbot",
-        legacy: true,
-      },
-      {
-        platform: "win32",
-        label: "MoltBot Legacy",
-        detail: "task: MoltBot Legacy, run: C:\\moltbot\\moltbot.exe run",
-        scope: "system",
-        marker: "moltbot",
-        legacy: true,
       },
     ]);
   });

@@ -15,6 +15,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
 
 export type CgroupMode = "v2" | "v1" | "none";
 
@@ -434,7 +435,7 @@ export class CgroupReader {
       return {
         pid,
         ppid: null,
-        name: "player-one-gateway",
+        name: `${CLI_COMMAND_NAME}-gateway`,
         rssBytes: process.memoryUsage().rss,
       };
     }
@@ -457,7 +458,7 @@ export class CgroupReader {
     if (!name) {
       return null;
     }
-    return { pid, ppid, name: friendlyProcessName(name), rssBytes: rssKb * 1024 };
+    return { pid, ppid, name, rssBytes: rssKb * 1024 };
   }
 
   /**
@@ -480,20 +481,4 @@ export class CgroupReader {
       oomKillCount: null,
     };
   }
-}
-
-/**
- * Product-facing process names: the platform is "easy"; the binary still
- * titles itself player-one-*. /proc comm is truncated to 15 chars, so the
- * runtime reads as "player-one-gatewa" — special-case it, then swap the prefix
- * for anything else in the family. Display only: kills/attribution use PIDs.
- */
-function friendlyProcessName(name: string): string {
-  if (name.startsWith("player-one-gatewa")) {
-    return "player-one-gateway";
-  }
-  if (name.startsWith("openclaw")) {
-    return `easy${name.slice("openclaw".length)}`;
-  }
-  return name;
 }

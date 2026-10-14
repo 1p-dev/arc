@@ -128,7 +128,7 @@ describe("config io write", () => {
           channels: {
             telegram: {
               accounts: {
-                main: { botToken: { source: "vault", provider: "easy", id: "real-vault-id" } },
+                main: { botToken: { source: "vault", provider: "player-one", id: "real-vault-id" } },
               },
             },
           },
@@ -156,7 +156,7 @@ describe("config io write", () => {
       const baseline = await io.readConfigFileSnapshotForWrite();
       const next = structuredClone(baseline.snapshot.config) as Record<string, any>;
       next.channels = {
-        slack: { botToken: { source: "vault", provider: "easy", id: REDACTED_SENTINEL } },
+        slack: { botToken: { source: "vault", provider: "player-one", id: REDACTED_SENTINEL } },
       };
       await expect(io.writeConfigFile(next, baseline.writeOptions)).rejects.toThrow(/redaction placeholder/i);
     });
@@ -343,11 +343,8 @@ describe("config io write", () => {
 
   // The only case in this file that is a genuine FIRST write: `withSuiteHome`
   // hands back a barren home, where every sibling case seeds
-  // `.1p/1p.json` through `writeConfigAndCreateIo` first. Since
-  // 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One
-  // names") a first write on a barren home creates `.1p/1p.json`; the
-  // twenty seeded cases around it are the standing control that an existing
-  // old-named install still resolves and is written on its old name.
+  // `.1p/1p.json` through `writeConfigAndCreateIo` first. A first write on a
+  // barren home creates `.1p/1p.json`.
   it("does not mutate caller config when unsetPaths is applied on first write", async () => {
     await withSuiteHome(async (home) => {
       const configPath = path.join(home, ".1p", "1p.json");

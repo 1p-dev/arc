@@ -4,7 +4,6 @@ import os from "node:os";
 import path from "node:path";
 import { KNOWN_PROVIDERS } from "../src/agents/providers/known-providers.js";
 import { getProviderEnvVars } from "../src/secrets/provider-env-vars.js";
-import { playerOneEnvNamesToClear } from "../src/test-utils/env.js";
 
 type RestoreEntry = { key: string; value: string | undefined };
 
@@ -42,17 +41,8 @@ export function genericCuratedGateEnvKeys(): string[] {
   ];
 }
 
-/**
- * Names the isolation has to remove, expanded to BOTH spellings of a canon
- * pair. `readEasyEnv` falls back to the OpenClaw spelling, so deleting the
- * Easy name alone leaves a developer's `OPENCLAW_STATE_DIR` (or config path,
- * or gateway port) answering inside every suite that believes it has a bare
- * temp home. The pair table is the canon's; this file states no legacy
- * literal of its own.
- */
-const SCRUBBED_OVERRIDE_NAMES = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_BRIDGE_PORT"].flatMap(
-  playerOneEnvNamesToClear,
-);
+/** Names the isolation has to remove. */
+const SCRUBBED_OVERRIDE_NAMES = ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_CONFIG_PATH", "PLAYER_ONE_GATEWAY_PORT", "PLAYER_ONE_BRIDGE_PORT"];
 
 function restoreEnv(entries: RestoreEntry[]): void {
   for (const { key, value } of entries) {
@@ -145,7 +135,7 @@ export function installTestEnv(): { cleanup: () => void; tempHome: string } {
   // Never touch the developer's real config/state, even with overrides set;
   // derive the state dir from HOME so nested tests that change HOME isolate
   // too; and prefer test-controlled ports over developer overrides (port
-  // collisions across platform-tests workers). Both spellings, always.
+  // collisions across platform-tests workers).
   for (const key of SCRUBBED_OVERRIDE_NAMES) {
     delete process.env[key];
   }

@@ -17,7 +17,7 @@ vi.mock("../../gateway/call.js", () => ({
 
 describe("gateway tool defaults", () => {
   const envSnapshot = {
-    openclaw: process.env.PLAYER_ONE_GATEWAY_TOKEN,
+    gatewayToken: process.env.PLAYER_ONE_GATEWAY_TOKEN,
   };
 
   beforeEach(async () => {
@@ -29,10 +29,10 @@ describe("gateway tool defaults", () => {
   });
 
   afterAll(() => {
-    if (envSnapshot.openclaw === undefined) {
+    if (envSnapshot.gatewayToken === undefined) {
       delete process.env.PLAYER_ONE_GATEWAY_TOKEN;
     } else {
-      process.env.PLAYER_ONE_GATEWAY_TOKEN = envSnapshot.openclaw;
+      process.env.PLAYER_ONE_GATEWAY_TOKEN = envSnapshot.gatewayToken;
     }
   });
 

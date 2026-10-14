@@ -35,7 +35,7 @@ import { type CardVaultTicketGrant, type CardVaultTickets, isCardVaultTicketId }
  *   path (name ownership, the kind kept on rotation, captures write-only),
  *   with the metadata the card's own `persist` block declares. Only then is
  *   the text composed, carrying the native reference
- *   `{"source":"vault","provider":"easy","id":"<item>"}` under the field's key
+ *   `{"source":"vault","provider":"player-one","id":"<item>"}` under the field's key
  *   and never the value. A press carrying secrets that is refused anywhere,
  *   before or after the lock, discards the card's staged values; a refusal
  *   after the lock gives it back.

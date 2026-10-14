@@ -256,7 +256,6 @@ async function noteChannelPrimer(
       `Approve with: ${formatCliCommand("1p pairing approve <channel> <code>")}`,
       'Public DMs require dmPolicy="open" + allowFrom=["*"].',
       "Multi-user DMs: every sender gets their own isolated session automatically; there is nothing to configure.",
-      `Docs: ${formatDocsLink("/channels/pairing", "channels/pairing")}`,
       "",
       ...channelLines,
     ].join("\n"),
@@ -315,7 +314,6 @@ async function maybeConfigureDmPolicies(params: {
         `Allowlist DMs: ${policyKey}="allowlist" + ${allowFromKey} entries.`,
         `Public DMs: ${policyKey}="open" + ${allowFromKey} includes "*".`,
         "Multi-user DMs: every sender gets their own isolated session automatically; there is nothing to configure.",
-        `Docs: ${formatDocsLink("/channels/pairing", "channels/pairing")}`,
       ].join("\n"),
       `${policy.label} DM access`,
     );

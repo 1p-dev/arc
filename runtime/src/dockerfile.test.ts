@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { requirePlayerOneEnvAlias } from "./canon/env-names.js";
 
 const repoRoot = resolve(fileURLToPath(new URL(".", import.meta.url)), "..");
 const dockerfilePath = join(repoRoot, "Dockerfile");
@@ -11,19 +10,12 @@ const releaseDockerfilePath = resolve(repoRoot, "..", "Dockerfile");
 describe("Dockerfile", () => {
   it("uses shared multi-arch base image refs for all root Node stages", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
-    // The dual-ARG compat shape (1.2 flip): the legacy ARG carries the pinned
-    // digest default, the Player One ARG defaults to it. Legacy names composed from
-    // the canon pair so no legacy literal lands here for a future sweep.
-    const image = requirePlayerOneEnvAlias("PLAYER_ONE_NODE_BOOKWORM_IMAGE").legacy;
-    const slim = requirePlayerOneEnvAlias("PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE").legacy;
     expect(dockerfile).toContain(
-      `ARG ${image}="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"`,
+      'ARG PLAYER_ONE_NODE_BOOKWORM_IMAGE="node:24-bookworm@sha256:3a09aa6354567619221ef6c45a5051b671f953f0a1924d1f819ffb236e520e6b"',
     );
-    expect(dockerfile).toContain(`ARG PLAYER_ONE_NODE_BOOKWORM_IMAGE=\${${image}}`);
     expect(dockerfile).toContain(
-      `ARG ${slim}="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"`,
+      'ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE="node:24-bookworm-slim@sha256:e8e2e91b1378f83c5b2dd15f0247f34110e2fe895f6ca7719dbb780f929368eb"',
     );
-    expect(dockerfile).toContain(`ARG PLAYER_ONE_NODE_BOOKWORM_SLIM_IMAGE=\${${slim}}`);
     expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS ext-deps");
     expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS build");
     expect(dockerfile).toContain("FROM ${PLAYER_ONE_NODE_BOOKWORM_IMAGE} AS base-default");
@@ -76,10 +68,7 @@ describe("Dockerfile", () => {
 
   it("pins bundled plugin discovery to copied source extensions in runtime images", async () => {
     const dockerfile = await readFile(dockerfilePath, "utf8");
-    // Deliberately the legacy spelling (1.2 flip): an image-baked EASY_*
-    // default would outrank a chart-set legacy override under the Player One-wins
-    // mapping in start.sh. Composed from the canon pair.
-    expect(dockerfile).toContain(`ENV ${requirePlayerOneEnvAlias("PLAYER_ONE_BUNDLED_PLUGINS_DIR").legacy}=/app/extensions`);
+    expect(dockerfile).toContain("ENV PLAYER_ONE_BUNDLED_PLUGINS_DIR=/app/extensions");
   });
 
   it("normalizes plugin and agent paths permissions in image layers", async () => {

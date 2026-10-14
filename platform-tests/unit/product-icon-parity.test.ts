@@ -69,7 +69,7 @@ describe("the product icon", () => {
   });
 
   it("is what a site with no icon gets while it keeps the default name, and only then", () => {
-    for (const name of ["", "Player One", "Player One", "  Player One  "]) {
+    for (const name of ["", "Player One", "  Player One  "]) {
       expect(isDefaultSiteName(name), name).toBe(true);
       expect(fallbackIconSvg(name), name).toBe(RUNTIME_ICON);
       expect(fallbackIconSvg(name, "favicon"), name).toBe(RUNTIME_FAVICON);

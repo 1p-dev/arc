@@ -165,8 +165,7 @@ export const A2A_CONTENT_TOTAL_TIMEOUT_MS = 60 * 60_000;
  * THEY WERE SPELLED OUT HERE AND THAT WAS THE DEFECT. `canon/wire-headers.ts`
  * is the one answer to "what names are on our wire", and
  * `check-wire-header-names.mjs` has been naming these three as unregistered
- * since chunk A landed. Having no OpenClaw twin is the reason they are born-Easy
- * entries rather than pairs; it was never a reason to live outside the table.
+ * since chunk A landed.
  */
 export const A2A_CONTENT_HEADERS = {
   /** The contract version. A receiver that does not know it refuses. */

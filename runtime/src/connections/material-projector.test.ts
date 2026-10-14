@@ -303,7 +303,7 @@ describe("Player One test service access token projection", () => {
     const projector = new PlayerOneTestServiceAccessTokenProjector({ env: {} });
 
     await expect(projector.project(projectionInput(material, "another-consumer"))).rejects.toThrow(
-      "Player One test service OAuth material requires the easy test service consumer",
+      "Player One test service OAuth material requires the Player One test service consumer",
     );
 
     const ordinary = Buffer.from("ordinary-secret"); // secret-scan-ok
@@ -325,7 +325,7 @@ describe("connection broker material dispatch", () => {
   it("fails closed when an OAuth bundle is paired with the wrong consumer", async () => {
     const testMaterial = oauthMaterial();
     await expect(projectConnectionBrokerMaterial(projectionInput(testMaterial, "another-consumer"))).rejects.toThrow(
-      "Player One test service OAuth material requires the easy test service consumer",
+      "Player One test service OAuth material requires the Player One test service consumer",
     );
     testMaterial.fill(0);
 

@@ -27,7 +27,7 @@ export async function projectConnectionBrokerMaterial(input: ConnectionBrokerMat
     throw new Error("Google Workspace OAuth material requires the Google Workspace consumer");
   }
   if (isPlayerOneTestServiceOAuthBundle(input.material) && input.binding.consumer !== PLAYER_ONE_TEST_SERVICE_BROKER_CONSUMER) {
-    throw new Error("Player One test service OAuth material requires the easy test service consumer");
+    throw new Error("Player One test service OAuth material requires the Player One test service consumer");
   }
   if (isMicrosoft365OAuthBundle(input.material)) {
     // A mailbox bundle is drawn on by the email channel through the connection

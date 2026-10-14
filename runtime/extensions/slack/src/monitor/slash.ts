@@ -29,13 +29,8 @@ import { resolveSlackRoomContextHints } from "./room-context.js";
 
 type SlackBlock = { type: string; [key: string]: unknown };
 
-// The action id on a slash-command argument menu. Slack keeps the ephemeral
-// message that carries it, so a menu posted before a deploy is picked from
-// after one: the handler and the options provider are registered under BOTH
-// spellings and only the rendered id moves.
+// The action id on a slash-command argument menu.
 const SLACK_COMMAND_ARG_ACTION_ID = "player_one_cmdarg";
-const LEGACY_SLACK_COMMAND_ARG_ACTION_ID = "player_one_cmdarg";
-const SLACK_COMMAND_ARG_ACTION_IDS = [SLACK_COMMAND_ARG_ACTION_ID, LEGACY_SLACK_COMMAND_ARG_ACTION_ID] as const;
 const SLACK_COMMAND_ARG_VALUE_PREFIX = "cmdarg";
 const SLACK_COMMAND_ARG_BUTTON_ROW_SIZE = 5;
 const SLACK_COMMAND_ARG_OVERFLOW_MIN = 3;
@@ -742,9 +737,7 @@ export async function registerSlackMonitorSlashCommands(params: {
         }));
       await ack({ options });
     };
-    for (const actionId of SLACK_COMMAND_ARG_ACTION_IDS) {
-      appWithOptions.options(actionId, handleArgOptions);
-    }
+    appWithOptions.options(SLACK_COMMAND_ARG_ACTION_ID, handleArgOptions);
   };
   // Treat external arg-menu registration as best-effort: if Bolt's app.options()
   // throws (e.g. from receiver init issues), disable external selects and fall back
@@ -833,7 +826,5 @@ export async function registerSlackMonitorSlashCommands(params: {
       });
     });
   };
-  for (const actionId of SLACK_COMMAND_ARG_ACTION_IDS) {
-    registerArgAction(actionId);
-  }
+  registerArgAction(SLACK_COMMAND_ARG_ACTION_ID);
 }

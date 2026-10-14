@@ -29,7 +29,6 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../../canon/env-names.js";
 
 vi.mock("../../infra/boot-profiler.js", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -66,10 +65,8 @@ const savedEnv = new Map<string, string | undefined>();
 const ENV_KEYS = [
   "HOME",
   "USERPROFILE",
-  PLAYER_ONE_CONFIG_PATH_ENV.easy,
-  PLAYER_ONE_CONFIG_PATH_ENV.legacy,
-  PLAYER_ONE_STATE_DIR_ENV.easy,
-  PLAYER_ONE_STATE_DIR_ENV.legacy,
+  "PLAYER_ONE_CONFIG_PATH",
+  "PLAYER_ONE_STATE_DIR",
 ] as const;
 let result: { methodNames: string[] };
 let toolsBefore: number;
@@ -87,10 +84,7 @@ beforeAll(async () => {
   writeFileSync(configPath, JSON.stringify({ agents: { list: [] } }), "utf-8");
   process.env.HOME = root;
   process.env.USERPROFILE = root;
-  // Both graphs must agree whichever spelling a rung reads (legacy composed
-  // from the canon pair).
   process.env.PLAYER_ONE_CONFIG_PATH = configPath;
-  process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy] = configPath;
   process.env.PLAYER_ONE_STATE_DIR = join(root, "state");
 
   resetCoreRegistrationsForTests();

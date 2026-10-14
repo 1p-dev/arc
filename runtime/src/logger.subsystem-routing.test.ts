@@ -85,7 +85,7 @@ describe("the tool-failure line leaves exactly one record", () => {
  *
  * The mai probe of 0.3.213 (abnormality 3) read BOTH exec policy denials twice
  * in the file log -- `21:21:55.800Z`/`.801Z` and `21:22:08.660Z`/`.661Z`,
- * identical text, `name` = `openclaw` -- while the three single-line refusals
+ * identical text, `name` = `player-one` -- while the three single-line refusals
  * beside them landed once each with `name` = `{"subsystem":"tools"}`. The
  * difference is a newline: `subsystemPrefixRe` had no `s` flag, so `.` stopped
  * at the first line break, the prefix never matched, and the message went down

@@ -62,7 +62,7 @@ export function resolvePreferredPlayerOneTmpDir(options: ResolvePreferredPlayerO
 
   const fallback = (): string => {
     const base = tmpdir();
-    const suffix = uid === undefined ? "easy" : `player-one-${uid}`;
+    const suffix = uid === undefined ? "player-one" : `player-one-${uid}`;
     return path.join(base, suffix);
   };
 
@@ -104,7 +104,7 @@ export function resolvePreferredPlayerOneTmpDir(options: ResolvePreferredPlayerO
         return false;
       }
       chmodSync(candidatePath, 0o700);
-      warn(`[openclaw] tightened permissions on temp dir: ${candidatePath}`);
+      warn(`[player-one] tightened permissions on temp dir: ${candidatePath}`);
       return resolveDirState(candidatePath) === "available";
     } catch {
       return false;

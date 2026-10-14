@@ -73,9 +73,9 @@ describe("workspace path resolution", () => {
           await editTool.execute("ws-edit", {
             path: editFile,
             oldText: "world",
-            newText: "openclaw",
+            newText: "player one",
           });
-          expect(await fs.readFile(path.join(workspaceDir, editFile), "utf8")).toBe("hello openclaw");
+          expect(await fs.readFile(path.join(workspaceDir, editFile), "utf8")).toBe("hello player one");
         } finally {
           cwdSpy.mockRestore();
         }

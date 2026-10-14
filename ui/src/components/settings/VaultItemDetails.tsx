@@ -126,7 +126,7 @@ const VAULT_ITEM_ASSIST_DEFS = [
 ] as const;
 
 function vaultRef(id: string): VaultRef {
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 function formatDate(value?: number): string {

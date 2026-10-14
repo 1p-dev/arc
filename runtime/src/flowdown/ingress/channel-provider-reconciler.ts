@@ -1,7 +1,7 @@
 /**
  * Channel-adapter provider reconciler.
  *
- * Reads the Easy channel configuration (openclaw.json
+ * Reads the Player One channel configuration (1p.json
  * `channels.<channelId>.accounts.<accountId>`) and the in-memory
  * adapter registry (`listOperatorChannelAdapters`) and upserts a
  * `flow_providers` row for every enabled (channel, account) pair.

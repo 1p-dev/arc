@@ -79,7 +79,7 @@ const run = (input: Record<string, unknown>): Promise<Result> =>
     input,
   );
 
-const capturedRef = { source: "vault", provider: "easy", id: "captured-item-1" } as const;
+const capturedRef = { source: "vault", provider: "player-one", id: "captured-item-1" } as const;
 
 describe("providers tool", () => {
   beforeEach(() => {

@@ -5,6 +5,7 @@ import { inspect } from "node:util";
 import { cancel, isCancel } from "@clack/prompts";
 import { DEFAULT_AGENT_WORKSPACE_DIR, ensureAgentWorkspace } from "../agents/workspace.js";
 import { playerOneStatePath } from "../canon/paths.js";
+import { PRODUCT_EMOJI, PRODUCT_NAME } from "../canon/product-name.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { CONFIG_PATH } from "../config/config.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
@@ -99,19 +100,13 @@ export function validateGatewayPasswordInput(value: unknown): string | undefined
 }
 
 export function printWizardHeader(runtime: RuntimeEnv) {
-  const header = [
-    "▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄",
-    "██░▄▄▄░██░▄▄░██░▄▄▄██░▀██░██░▄▄▀██░████░▄▄▀██░███░██",
-    "██░███░██░▀▀░██░▄▄▄██░█░█░██░█████░████░▀▀░██░█░█░██",
-    "██░▀▀▀░██░█████░▀▀▀██░██▄░██░▀▀▄██░▀▀░█░██░██▄▀▄▀▄██",
-    "▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀",
-    "                  🦞 PLAYER_ONE 🦞                    ",
-    " ",
-  ].join("\n");
-  runtime.log(header);
+  runtime.log(`${PRODUCT_EMOJI} ${PRODUCT_NAME}\n`);
 }
 
-export function applyWizardMetadata(cfg: PlayerOneConfig, params: { command: string; mode: OnboardMode }): PlayerOneConfig {
+export function applyWizardMetadata(
+  cfg: PlayerOneConfig,
+  params: { command: string; mode: OnboardMode },
+): PlayerOneConfig {
   const commit = process.env.GIT_COMMIT?.trim() || process.env.GIT_SHA?.trim() || undefined;
   return {
     ...cfg,
@@ -206,9 +201,6 @@ export function formatControlUiSshHint(params: { port: number; basePath?: string
     "Then open:",
     localUrl,
     authedUrl,
-    "Docs:",
-    "https://docs.openclaw.ai/gateway/remote",
-    "https://docs.openclaw.ai/web/control-ui",
   ]
     .filter(Boolean)
     .join("\n");

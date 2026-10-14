@@ -46,7 +46,7 @@ import { createVoiceCredentialSaveTool } from "../../runtime/src/voice/setup-too
 
 type ToolResult = { content: Array<{ type: string; text: string }> };
 const linkCredential = vi.fn();
-const capturedRef = { source: "vault", provider: "easy", id: "voice-capture-1" } as const;
+const capturedRef = { source: "vault", provider: "player-one", id: "voice-capture-1" } as const;
 
 async function run(params: Record<string, unknown>): Promise<Record<string, unknown>> {
   const result = await createVoiceCredentialSaveTool({ linkCredential }).execute(

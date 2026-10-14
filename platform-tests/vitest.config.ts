@@ -34,12 +34,10 @@ export default defineConfig({
     // the worker so memory is released between files.
     fileParallelism: false,
     // Alias the runtime's plugin SDK so unit tests can import plugin code
-    // without a published npm dependency (the package is named `easy`; the
-    // directory is runtime). Every pattern accepts both package names --
-    // `easy`, and `openclaw` for one release after the rename (R1 step 4) --
-    // and maps them to ONE file, so the two spellings are one module here as
-    // they are in the image. Tests that want to stub these out further (e.g.
-    // the v4 targetResolver tests) overlay this with vi.mock("player-one/...").
+    // without a published npm dependency (the package is named `player-one`;
+    // the directory is runtime). Tests that want to stub these out further
+    // (e.g. the v4 targetResolver tests) overlay this with
+    // vi.mock("player-one/...").
     //
     // ONLY THE EXCEPTIONS ARE LISTED. The last-resort catch-all at the bottom
     // maps every subpath to its runtime SOURCE, so an entry is worth writing
@@ -51,35 +49,35 @@ export default defineConfig({
     // back.
     alias: [
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/conversation-runtime$/,
+        find: /^player-one\/plugin-sdk\/conversation-runtime$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/conversation-runtime.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/agent-runtime$/,
+        find: /^player-one\/plugin-sdk\/agent-runtime$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/agent-runtime.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/curated-models$/,
+        find: /^player-one\/plugin-sdk\/curated-models$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/curated-models.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/resource-monitor$/,
+        find: /^player-one\/plugin-sdk\/resource-monitor$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/resource-monitor.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-auth$/,
+        find: /^player-one\/plugin-sdk\/provider-auth$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/provider-auth.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/provider-models$/,
+        find: /^player-one\/plugin-sdk\/provider-models$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/provider-models.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk\/plugin-entry$/,
+        find: /^player-one\/plugin-sdk\/plugin-entry$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/plugin-entry.js"),
       },
       {
-        find: /^(?:easy|openclaw)\/plugin-sdk$/,
+        find: /^player-one\/plugin-sdk$/,
         replacement: resolve(__dirname, "../runtime/dist/plugin-sdk/index.js"),
       },
       {
@@ -92,7 +90,7 @@ export default defineConfig({
         // extensions/signal/src/accounts.ts). Resolution only: it does NOT make the
         // core-to-extension edge legal, and the graph guard's "present" rows carry that
         // truth.
-        find: /^(?:easy|openclaw)\/plugin-sdk\/(.+)$/,
+        find: /^player-one\/plugin-sdk\/(.+)$/,
         replacement: resolve(__dirname, "../runtime/src/plugin-sdk/$1.ts"),
       },
       // `ws` is a transitive dep of plugin/src (subagentRuntimeFallback) that

@@ -61,12 +61,12 @@ describe("session tab registry", () => {
     expect(closeTab).toHaveBeenNthCalledWith(1, {
       targetId: "tab-a",
       baseUrl: "http://127.0.0.1:9222",
-      profile: "openclaw",
+      profile: "player-one",
     });
     expect(closeTab).toHaveBeenNthCalledWith(2, {
       targetId: "tab-b",
       baseUrl: "http://127.0.0.1:9222",
-      profile: "openclaw",
+      profile: "player-one",
     });
     expect(__countTrackedSessionBrowserTabsForTests()).toBe(0);
   });
@@ -165,14 +165,14 @@ describe("session tab registry", () => {
       trackSessionBrowserTab({
         sessionKey: "agent:main:chat-a",
         targetId: "tab-1",
-        profile: "openclaw",
+        profile: "player-one",
         origin: "opened",
       });
 
       const { previousOwner } = claimTrackedTargetForSession({
         sessionKey: "agent:main:chat-b",
         targetId: "tab-1",
-        profile: "openclaw",
+        profile: "player-one",
       });
       expect(previousOwner).toBe("agent:main:chat-a");
 
@@ -180,14 +180,14 @@ describe("session tab registry", () => {
         findOtherSessionOwningTarget({
           targetId: "tab-1",
           sessionKey: "agent:main:chat-b",
-          profile: "openclaw",
+          profile: "player-one",
         }),
       ).toBeUndefined();
       expect(
         findOtherSessionOwningTarget({
           targetId: "tab-1",
           sessionKey: "agent:main:chat-a",
-          profile: "openclaw",
+          profile: "player-one",
         }),
       ).toBe("agent:main:chat-b");
 
@@ -208,7 +208,7 @@ describe("session tab registry", () => {
       const { previousOwner } = claimTrackedTargetForSession({
         sessionKey: "agent:main:chat-b",
         targetId: "tab-human",
-        profile: "openclaw",
+        profile: "player-one",
       });
       expect(previousOwner).toBeUndefined();
 
@@ -223,13 +223,13 @@ describe("session tab registry", () => {
       trackSessionBrowserTab({
         sessionKey: "agent:main:chat-a",
         targetId: "tab-1",
-        profile: "openclaw",
+        profile: "player-one",
         origin: "opened",
       });
       const { previousOwner } = claimTrackedTargetForSession({
         sessionKey: "agent:main:chat-a",
         targetId: "tab-1",
-        profile: "openclaw",
+        profile: "player-one",
       });
       expect(previousOwner).toBeUndefined();
       expect(__countTrackedSessionBrowserTabsForTests("agent:main:chat-a")).toBe(1);
@@ -241,20 +241,20 @@ describe("session tab registry", () => {
     trackSessionBrowserTab({
       sessionKey: "agent:main:chat-a",
       targetId: "tab-1",
-      profile: "openclaw",
+      profile: "player-one",
       origin: "opened",
     });
     trackSessionBrowserTab({
       sessionKey: "agent:main:chat-a:subagent:99999999-9999-9999-9999-999999999999",
       targetId: "tab-1",
-      profile: "openclaw",
+      profile: "player-one",
       origin: "adopted",
     });
 
     const { previousOwner } = claimTrackedTargetForSession({
       sessionKey: "agent:main:chat-b",
       targetId: "tab-1",
-      profile: "openclaw",
+      profile: "player-one",
     });
 
     expect(previousOwner).toBe("agent:main:chat-a");
@@ -262,7 +262,7 @@ describe("session tab registry", () => {
       findOtherSessionOwningTarget({
         targetId: "tab-1",
         sessionKey: "agent:main:chat-a",
-        profile: "openclaw",
+        profile: "player-one",
       }),
     ).toBe("agent:main:chat-b");
   });
@@ -271,14 +271,14 @@ describe("session tab registry", () => {
     trackSessionBrowserTab({
       sessionKey: "agent:main:chat-a:subagent:99999999-9999-9999-9999-999999999999",
       targetId: "tab-1",
-      profile: "openclaw",
+      profile: "player-one",
       origin: "opened",
     });
 
     const { previousOwner } = claimTrackedTargetForSession({
       sessionKey: "agent:main:chat-a",
       targetId: "tab-1",
-      profile: "openclaw",
+      profile: "player-one",
     });
     expect(previousOwner).toBeUndefined();
   });

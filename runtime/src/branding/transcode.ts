@@ -6,7 +6,7 @@
  * (`media/image-ops.ts` does the same). While this lived in the plugin it could
  * not be: the plugin is not under the runtime's node_modules on a bare-metal
  * install, so the old code tried a plain import and then re-resolved `sharp`
- * through the `openclaw` package as a fallback. Both of those steps existed
+ * through the runtime package as a fallback. Both of those steps existed
  * only because of where the file sat, and the move is what retires them.
  *
  * The import stays lazy so loading this module never costs a sharp

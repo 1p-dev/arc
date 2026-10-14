@@ -16,7 +16,7 @@ const SAFE_RESOLUTION_MESSAGE =
   "Email credentials could not be resolved. Check the configured secret, then save the account to retry.";
 const INVALID_ACCOUNT_MESSAGE = "Email account configuration is invalid. Check the account settings, then save again.";
 
-const vaultRef = { source: "vault", provider: "easy", id: "itm_mailbox_password" } as const;
+const vaultRef = { source: "vault", provider: "player-one", id: "itm_mailbox_password" } as const;
 
 const account = (pass: unknown) => ({
   address: "betsy@example.com",

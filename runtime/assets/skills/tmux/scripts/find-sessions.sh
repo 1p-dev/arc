@@ -20,7 +20,7 @@ socket_name=""
 socket_path=""
 query=""
 scan_all=false
-socket_dir="${PLAYER_ONE_TMUX_SOCKET_DIR:-${PLAYER_ONE_TMUX_SOCKET_DIR:-${TMPDIR:-/tmp}/player-one-tmux-sockets}}"
+socket_dir="${PLAYER_ONE_TMUX_SOCKET_DIR:-${TMPDIR:-/tmp}/player-one-tmux-sockets}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in

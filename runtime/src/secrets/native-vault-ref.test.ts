@@ -5,7 +5,7 @@ import { SecretRefSchema as ConfigSecretRefSchema } from "../config/zod-schema.c
 import { SecretRefSchema as ProtocolSecretRefSchema } from "../gateway/protocol/schema/primitives.js";
 import { resolveSecretRefString, resolveSecretRefValues } from "./resolve.js";
 
-const ref = { source: "vault" as const, provider: "easy", id: "opaque-item-id" };
+const ref = { source: "vault" as const, provider: "player-one", id: "opaque-item-id" };
 
 describe("native Player One vault references", () => {
   it("uses one strict shape across runtime, config and protocol schemas", () => {
@@ -33,7 +33,7 @@ describe("native Player One vault references", () => {
     const vaultResolver = vi.fn(async () => "shared-value");
     const resolved = await resolveSecretRefValues([ref, ref], { config: {}, vaultResolver });
 
-    expect(resolved.get("vault:easy:opaque-item-id")).toBe("shared-value");
+    expect(resolved.get("vault:player-one:opaque-item-id")).toBe("shared-value");
     expect(vaultResolver).toHaveBeenCalledTimes(1);
   });
 

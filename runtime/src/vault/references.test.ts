@@ -23,12 +23,12 @@ const item = (id = "item-1"): VaultStoredItem => ({
 
 describe("vault item reference discovery", () => {
   it("finds exact native references without treating unrelated IDs as bindings", () => {
-    const target = { source: "vault", provider: "easy", id: "item-1" };
+    const target = { source: "vault", provider: "player-one", id: "item-1" };
     const input = {
       talk: { apiKey: target },
       profiles: {
         "groq:default": { keyRef: target },
-        other: { keyRef: { source: "vault", provider: "easy", id: "item-2" } },
+        other: { keyRef: { source: "vault", provider: "player-one", id: "item-2" } },
       },
       unrelated: { id: "item-1" },
     };
@@ -44,7 +44,9 @@ describe("vault item reference discovery", () => {
     for (let depth = 0; depth < 40; depth += 1) {
       input = { nested: input };
     }
-    expect(() => findNativePlayerOneVaultReferencePaths(input, "item-1")).toThrow("Vault reference depth limit exceeded");
+    expect(() => findNativePlayerOneVaultReferencePaths(input, "item-1")).toThrow(
+      "Vault reference depth limit exceeded",
+    );
   });
 
   it("registers replaceable sources and reports source failures without leaking internals", async () => {

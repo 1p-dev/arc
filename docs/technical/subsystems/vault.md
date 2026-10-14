@@ -23,7 +23,7 @@ Encryption is envelope-shaped. `runtime/src/vault/crypto.ts` mints a random 32-b
 
 Kinds are `secret-text`, `secure-note`, `api-key`, `private-key`, `certificate`, `password`, `oauth-bundle` and `credential-bundle` (`VAULT_ITEM_KINDS` in `runtime/src/vault/types.ts`).
 
-What an agent holds is a `VaultRef`, `{ source: "vault", provider: "easy", id }`, with a command form `vault:{<item-id>}`. Neither carries the value nor permission to use it, and both survive sharing, rotation and new versions because the item id is immutable. Only a `secure-note` can have its content enter model context, under an explicit `read` grant.
+What an agent holds is a `VaultRef`, `{ source: "vault", provider: "player-one", id }`, with a command form `vault:{<item-id>}`. Neither carries the value nor permission to use it, and both survive sharing, rotation and new versions because the item id is immutable. Only a `secure-note` can have its content enter model context, under an explicit `read` grant.
 
 ## Grants
 

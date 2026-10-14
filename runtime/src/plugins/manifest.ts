@@ -6,18 +6,10 @@ import { isRecord } from "../utils.js";
 import type { PluginConfigUiHint, PluginKind, ProviderAuthKind } from "./types.js";
 
 /**
- * The manifest filename pair is a canon fact
- * (`canon/plugin-manifest-filename.ts`): `1p.plugin.json` for Player One-authored
- * extensions, `openclaw.plugin.json` for the ones inherited from the upstream
- * fork, both accepted and the Player One one preferred. Re-exported here so the
- * plugins domain keeps one import site for it.
+ * The manifest filename is a canon fact (`canon/plugin-manifest-filename.ts`).
+ * Re-exported here so the plugins domain keeps one import site for it.
  */
-export {
-  PLAYER_ONE_PLUGIN_MANIFEST_FILENAME,
-  hasPluginManifestIn,
-  INHERITED_PLUGIN_MANIFEST_FILENAME,
-  PLUGIN_MANIFEST_FILENAMES,
-} from "../canon/plugin-manifest-filename.js";
+export { PLAYER_ONE_PLUGIN_MANIFEST_FILENAME, hasPluginManifestIn } from "../canon/plugin-manifest-filename.js";
 
 export type PluginManifest = {
   id: string;
@@ -280,7 +272,7 @@ export function loadPluginManifest(rootDir: string, rejectHardlinks = true): Plu
   };
 }
 
-// package.json "openclaw" metadata (used for setup/catalog)
+// package.json "player-one" metadata (used for setup/catalog)
 export type PluginPackageChannel = {
   id?: string;
   label?: string;
@@ -347,7 +339,9 @@ export type PackageManifest = {
   description?: string;
 } & Partial<Record<ManifestKey, PlayerOnePackageManifest>>;
 
-export function getPackageManifestMetadata(manifest: PackageManifest | undefined): PlayerOnePackageManifest | undefined {
+export function getPackageManifestMetadata(
+  manifest: PackageManifest | undefined,
+): PlayerOnePackageManifest | undefined {
   if (!manifest) {
     return undefined;
   }

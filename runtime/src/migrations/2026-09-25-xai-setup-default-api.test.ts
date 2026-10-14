@@ -13,16 +13,21 @@ import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { getProvider, setProvidersDbPathForTests, upsertProvider } from "../agents/providers/store.js";
 import { clearConfigCache, clearConfigSnapshotCache, clearRuntimeConfigSnapshot } from "../config/io.js";
-import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
 import { claimGatewayProcessOwnership } from "../infra/gateway-process-context.js";
-import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
+import { closePlayerOneDb, getPlayerOneDb } from "../player-one-db/database.js";
+import { captureEnv } from "../test-utils/env.js";
 import {
   XAI_SETUP_DEFAULT_API_MIGRATION_ID,
   clearXaiSetupDefaultApiFromConfig,
   isXaiSetupDefaultApi,
   migration,
 } from "./2026-09-25-xai-setup-default-api.js";
-import { PLAYER_ONE_MIGRATIONS, playerOneMigrationMarkerKey, preparePlayerOneMigrations, runPlayerOneMigrations } from "./index.js";
+import {
+  PLAYER_ONE_MIGRATIONS,
+  playerOneMigrationMarkerKey,
+  preparePlayerOneMigrations,
+  runPlayerOneMigrations,
+} from "./index.js";
 import type { PlayerOneMigrationLogger } from "./types.js";
 
 describe("the setup default", () => {
@@ -42,9 +47,9 @@ describe("at boot", () => {
     "PLAYER_ONE_CONFIG_PATH",
     "PLAYER_ONE_DISABLE_CONFIG_CACHE",
     "XAI_TEST_HEADER",
-    ...playerOneEnvNamesToClear("PLAYER_ONE_HOME"),
-    ...playerOneEnvNamesToClear("PLAYER_ONE_CONFIG_DIR"),
-    ...playerOneEnvNamesToClear("PLAYER_ONE_TEST_FAST"),
+    "PLAYER_ONE_HOME",
+    "PLAYER_ONE_CONFIG_DIR",
+    "PLAYER_ONE_TEST_FAST",
   ];
   let envSnapshot: ReturnType<typeof captureEnv>;
   let root: string;

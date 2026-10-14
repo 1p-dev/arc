@@ -73,27 +73,22 @@ function hasRuntimeDeps(packageJson) {
 }
 
 function shouldStageRuntimeDeps(packageJson) {
-  return packageJson.openclaw?.bundle?.stageRuntimeDependencies === true;
+  return packageJson["player-one"]?.bundle?.stageRuntimeDependencies === true;
 }
 
-// The runtime under both of its names: `easy` (the package) and `openclaw` (its
-// name before the rename, accepted for one release; the pair's owner is
-// src/canon/env-names.ts, which this plain script cannot import). Every bundled
-// extension links the runtime as a workspace dependency, and npm knows neither
-// the `workspace:` protocol nor the peer range, so the link is stripped before
-// the runtime install. The rename of 2026-08-29 turned this from "strip
-// Player One" into "strip both": a name-keyed strip that missed made npm fail on
-// `1p: workspace:*` in the image build.
-const GATEWAY_PACKAGE_NAMES = ["easy", "openclaw"];
+// The runtime's package name (the canon's src/canon/package-name.ts, which
+// this plain script cannot import; package-name.test.ts pins the copy). Every
+// bundled extension links the runtime as a workspace dependency, and npm knows
+// neither the `workspace:` protocol nor the peer range, so the link is stripped
+// before the runtime install.
+const PLAYER_ONE_PACKAGE_NAME = "player-one";
 
 function withoutGatewayPackage(section) {
-  if (!section || !GATEWAY_PACKAGE_NAMES.some((name) => name in section)) {
+  if (!section || !(PLAYER_ONE_PACKAGE_NAME in section)) {
     return { next: section, changed: false };
   }
   const next = { ...section };
-  for (const name of GATEWAY_PACKAGE_NAMES) {
-    delete next[name];
-  }
+  delete next[PLAYER_ONE_PACKAGE_NAME];
   return { next: Object.keys(next).length === 0 ? undefined : next, changed: true };
 }
 

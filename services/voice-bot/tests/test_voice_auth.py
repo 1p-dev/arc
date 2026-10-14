@@ -600,7 +600,7 @@ class StartAuthTests(FreshRegistryMixin, unittest.IsolatedAsyncioTestCase):
         return replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, boot_mode="live", auth_secret=secret, auth_mode=mode),
-            chat=replace(app_module.config.chat, target="player_one"),
+            chat=replace(app_module.config.chat, target="player-one"),
         )
 
     def connect(self, capabilities=()):
@@ -828,7 +828,7 @@ class EndAndCallsAuthTests(unittest.IsolatedAsyncioTestCase):
         return replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, auth_mode=mode),
-            chat=replace(app_module.config.chat, target="player_one"),
+            chat=replace(app_module.config.chat, target="player-one"),
         )
 
     async def end(self, payload, mode):
@@ -953,7 +953,7 @@ class CallSlotTests(unittest.IsolatedAsyncioTestCase):
         config = replace(
             app_module.config,
             runtime=replace(app_module.config.runtime, boot_mode="live", auth_mode="off"),
-            chat=replace(app_module.config.chat, target="player_one"),
+            chat=replace(app_module.config.chat, target="player-one"),
         )
         with (
             patch.object(app_module, "config", config),

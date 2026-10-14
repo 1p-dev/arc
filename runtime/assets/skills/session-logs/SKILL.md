@@ -16,7 +16,7 @@ Use this skill when the user asks about prior chats, parent conversations, or hi
 
 ## Location
 
-Session logs live under `<state-dir>/agents/<agentId>/sessions/`. Use the State directory and `agent=<id>` shown in the system prompt. In shell examples, set `STATE_DIR="${EASY_STATE_DIR:-$HOME/.openclaw}"` once.
+Session logs live under `<state-dir>/agents/<agentId>/sessions/`. Use the State directory and `agent=<id>` shown in the system prompt. In shell examples, set `STATE_DIR="${PLAYER_ONE_STATE_DIR:-$HOME/.1p}"` once.
 
 - **`<session-id>.jsonl`** - Full conversation transcript per session
 - The session **list + metadata** (keys, titles, models, timestamps) now lives in

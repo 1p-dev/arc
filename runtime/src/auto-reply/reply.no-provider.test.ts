@@ -37,7 +37,7 @@ describe("a reply with no provider connected", () => {
       closeRoutingStore();
       flushRouterCaches();
       const cfg = {
-        agents: { defaults: { workspace: path.join(home, "openclaw") } },
+        agents: { defaults: { workspace: path.join(home, "player-one") } },
         channels: { whatsapp: { allowFrom: ["*"] } },
         session: { store: path.join(home, "sessions.json") },
       } as PlayerOneConfig;

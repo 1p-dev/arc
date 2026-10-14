@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import type { PlayerOneConfig } from "../config/config.js";
 import { loadConfig, resolveConfigPath, resolveGatewayPort, resolveStateDir } from "../config/config.js";
 import { resolveSecretInputRef } from "../config/types.secrets.js";
@@ -214,7 +213,7 @@ export function buildGatewayConnectionDetails(
       ? optionUrlOverride
       : cliUrlOverride
         ? undefined
-        : readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+        : trimToUndefined(process.env.PLAYER_ONE_GATEWAY_LISTEN_URL);
   const allowPrivateWs = process.env.PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS === "1";
   // PLAYER_ONE_GATEWAY_LISTEN_URL is the runtime's PUBLIC origin, set on every deployment so
   // the UI/sidecar and external links can reach the runtime. It must NOT be used as a
@@ -269,8 +268,6 @@ export function buildGatewayConnectionDetails(
         allowPrivateWs
           ? undefined
           : "Break-glass (trusted private networks only): set PLAYER_ONE_ALLOW_INSECURE_PRIVATE_WS=1",
-
-        "Docs: https://docs.openclaw.ai/gateway/remote",
       ].join("\n"),
     );
   }
@@ -335,7 +332,7 @@ function resolveGatewayCallContext(opts: CallGatewayBaseOptions): ResolvedGatewa
   const isRemoteMode = config.gateway?.mode === "remote";
   const remote = isRemoteMode ? (config.gateway?.remote as GatewayRemoteSettings | undefined) : undefined;
   const cliUrlOverride = trimToUndefined(opts.url);
-  const envUrlOverride = cliUrlOverride ? undefined : readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+  const envUrlOverride = cliUrlOverride ? undefined : trimToUndefined(process.env.PLAYER_ONE_GATEWAY_LISTEN_URL);
   const urlOverride = cliUrlOverride ?? envUrlOverride;
   const urlOverrideSource = cliUrlOverride ? "cli" : envUrlOverride ? "env" : undefined;
   const remoteUrl = trimToUndefined(remote?.url);

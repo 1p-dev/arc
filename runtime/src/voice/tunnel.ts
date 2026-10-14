@@ -312,10 +312,7 @@ export class VoiceTunnelClient {
     const url = `http://127.0.0.1:${this.gatewayPort}/v1/chat/completions`;
     const isStreaming = reqBody?.stream === true;
 
-    // Forward the caller's Player One wire headers, in BOTH spellings. The shared
-    // voice-bot serves a whole cluster at once, so one process talks to old and
-    // new gateways and sends both twins of every header; a filter keyed on the
-    // legacy prefix alone would silently drop the Player One half.
+    // Forward the caller's Player One wire headers.
     const headers: Record<string, string> = {};
     for (const [k, v] of Object.entries(reqHeaders)) {
       if (isWireHeaderName(k)) {

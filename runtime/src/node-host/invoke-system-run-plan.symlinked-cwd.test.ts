@@ -6,11 +6,11 @@ import { hardenApprovedExecutionPaths, revalidateApprovedCwdSnapshot } from "./i
 
 /**
  * An ask-approved exec must survive a state directory reached through a
- * compatibility symlink.
+ * symlink.
  *
- * `~/.openclaw -> .easy` (the re-home shape, and mai's existing
- * `~/.clawdbot -> .1p`) puts a symlink under a writable parent in EVERY
- * workspace cwd. Judging the REQUESTED spelling refused all of them; the
+ * A symlinked state directory (`~/.1p -> /data/1p`, say) puts a symlink under
+ * a writable parent in EVERY workspace cwd. Judging the REQUESTED spelling
+ * refused all of them; the
  * canonical chain is what the exec actually runs in, and it is what the
  * revalidation on the other side of the approval already re-examines.
  */

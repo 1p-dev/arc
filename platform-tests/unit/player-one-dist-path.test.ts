@@ -14,31 +14,20 @@ describe("resolvePlayerOneDistDir package name", () => {
     return { asked, resolve };
   }
 
-  it("asks for `easy` first -- the package name since R1 step 4", () => {
+  it("asks for the `player-one` package", () => {
     const { asked, resolve } = recorder({
-      easy: "/app/node_modules/player-one/dist/index.js",
-      openclaw: "/app/node_modules/player-one/dist/index.js",
+      "player-one": "/app/node_modules/player-one/dist/index.js",
     });
     expect(resolvePlayerOneDistDir(resolve)).toBe("/app/node_modules/player-one/dist");
-    // Both names resolve on a current image; the new one has to win, or the
-    // alias becomes the authority and outlives the release it was kept for.
-    expect(asked).toEqual(["easy"]);
+    expect(asked).toEqual(["player-one"]);
   });
 
-  it("falls back to `openclaw` on an image built before the rename", () => {
-    const { asked, resolve } = recorder({
-      openclaw: "/app/node_modules/player-one/dist/index.js",
-    });
-    expect(resolvePlayerOneDistDir(resolve)).toBe("/app/node_modules/player-one/dist");
-    expect(asked).toEqual(["easy", "openclaw"]);
-  });
-
-  it("still reaches the process entry point when neither name resolves", () => {
+  it("still reaches the process entry point when the package does not resolve", () => {
     const { asked, resolve } = recorder({});
     expect(resolvePlayerOneDistDir(resolve, "/home/operator/player-one-g1/dist/entry.js")).toBe(
       "/home/operator/player-one-g1/dist",
     );
-    expect(asked).toEqual(["easy", "openclaw"]);
+    expect(asked).toEqual(["player-one"]);
   });
 });
 
@@ -53,9 +42,6 @@ describe("resolvePlayerOneDistDir", () => {
   });
 
   it("uses the package root when the resolved entry is outside dist", () => {
-    // Both launchers: `1p.mjs` is what the image runs since plan step 1.3,
-    // and `1p.mjs` is the shim beside it that older layouts still name.
-    expect(resolvePlayerOneDistDir(() => "/app/1p.mjs")).toBe("/app/dist");
     expect(resolvePlayerOneDistDir(() => "/app/1p.mjs")).toBe("/app/dist");
   });
 
@@ -68,8 +54,8 @@ describe("resolvePlayerOneDistDir", () => {
   });
 
   it("preserves Windows install paths during local development", () => {
-    expect(resolvePlayerOneDistDir(() => String.raw`C:\Users\operator\openclaw\dist\index.js`)).toBe(
-      String.raw`C:\Users\operator\openclaw\dist`,
+    expect(resolvePlayerOneDistDir(() => String.raw`C:\Users\operator\player-one\dist\index.js`)).toBe(
+      String.raw`C:\Users\operator\player-one\dist`,
     );
   });
 

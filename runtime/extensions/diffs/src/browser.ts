@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import type { PlayerOneConfig } from "../api.js";
 import type { DiffRenderOptions, DiffTheme } from "./types.js";
 import { VIEWER_ASSET_PREFIX, getServedViewerAsset } from "./viewer-assets.js";
-import { ACCEPTED_VIEWER_READY_DATASET_KEYS } from "./viewer-ready-flags.js";
+import { VIEWER_READY_DATASET_KEY } from "./viewer-ready-flags.js";
 
 const DEFAULT_BROWSER_IDLE_MS = 30_000;
 const SHARED_BROWSER_KEY = "__default__";
@@ -114,18 +114,15 @@ export class PlaywrightDiffScreenshotter implements DiffScreenshotter {
         });
         await page.setContent(injectBaseHref(params.html), { waitUntil: "load" });
         await page.waitForFunction(
-          // The keys are passed in rather than written inline: the bundle that
-          // raises the flag is built out of band, so which spelling arrives
-          // depends on when it was last built, and both are accepted.
-          (readyKeys: readonly string[]) => {
-            if (readyKeys.some((key) => document.documentElement.dataset[key] === "true")) {
+          (readyKey: string) => {
+            if (document.documentElement.dataset[readyKey] === "true") {
               return true;
             }
             return [...document.querySelectorAll("[data-player-one-diff-host]")].every((element) => {
               return element instanceof HTMLElement && element.shadowRoot?.querySelector("[data-diffs]");
             });
           },
-          [...ACCEPTED_VIEWER_READY_DATASET_KEYS],
+          VIEWER_READY_DATASET_KEY,
           {
             timeout: 10_000,
           },

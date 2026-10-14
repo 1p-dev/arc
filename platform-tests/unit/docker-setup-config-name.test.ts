@@ -8,21 +8,12 @@ import { createDockerSetupShim, dockerSetupTsxBin } from "../helpers/docker-setu
 import { resolveContainerConfigFile } from "../../ops/deploy/docker-setup.mjs";
 
 /**
- * The container pre-flight's config-file NAME decision.
+ * The container pre-flight's config-file decision.
  *
- * `ops/deploy/docker-setup.mjs` seeds a config before any runtime exists,
- * so the name it picks is the name a tenant is born with and keeps: the
+ * `ops/deploy/docker-setup.mjs` seeds a config before any runtime exists; the
  * runtime's own resolver runs afterwards, finds that file, and agrees with it.
- * The rule is the canon's (`runtime/src/canon/config-path.ts`) and the plan's
- * 1.1 ruling: an install that already has a config keeps the name it has, a
- * genuinely fresh install is born on the Player One name, and an explicit
+ * The name is the canon's (`runtime/src/canon/config-path.ts`), and an explicit
  * `PLAYER_ONE_CONFIG_PATH` always wins.
- *
- * Until 2026-09-03 the preflight hardcoded `<stateDir>/1p.json`, so a
- * fresh k8s tenant was born on the legacy name whatever the resolver would have
- * chosen. These are the cases that must never regress -- and the existing-install
- * ones matter most: getting them wrong renames a live tenant's config on the
- * boot after an upgrade, which the 1.1 ruling forbids outright.
  */
 
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -45,42 +36,12 @@ function makeRoots(): { stateDir: string; configDir: string; homeDir: string } {
 }
 
 describe("docker-setup: which config file a container seeds", () => {
-  it("is born on the Player One name when NOTHING exists in either root", () => {
+  it("is the canon's config filename in the state dir", () => {
     const { stateDir, configDir } = makeRoots();
-    expect(resolveContainerConfigFile({ env: {}, stateDir, configDir })).toBe(
-      path.join(stateDir, "1p.json"),
-    );
+    expect(resolveContainerConfigFile({ env: {}, stateDir, configDir })).toBe(path.join(stateDir, "1p.json"));
   });
 
-  it("keeps the old name when the state dir already holds an old-named config", () => {
-    const { stateDir, configDir } = makeRoots();
-    fs.writeFileSync(path.join(stateDir, "1p.json"), "{}\n", "utf8");
-    expect(resolveContainerConfigFile({ env: {}, stateDir, configDir })).toBe(
-      path.join(stateDir, "1p.json"),
-    );
-  });
-
-  it("keeps the old name when only the LEGACY HOME tree holds a config", () => {
-    // The marker-less split shape (the 1.1 census's F3): the state dir is empty
-    // and the install's only config sits in ~/.player-one. That is an EXISTING
-    // install, so mergeStateTreesOnce must promote it under the name it already
-    // has rather than inventing a Player One-named twin for it.
-    const { stateDir, configDir } = makeRoots();
-    fs.writeFileSync(path.join(configDir, "1p.json"), "{}\n", "utf8");
-    expect(resolveContainerConfigFile({ env: {}, stateDir, configDir })).toBe(
-      path.join(stateDir, "1p.json"),
-    );
-  });
-
-  it("stays on the Player One name once a Player One-named config exists (idempotent)", () => {
-    const { stateDir, configDir } = makeRoots();
-    fs.writeFileSync(path.join(stateDir, "1p.json"), "{}\n", "utf8");
-    expect(resolveContainerConfigFile({ env: {}, stateDir, configDir })).toBe(
-      path.join(stateDir, "1p.json"),
-    );
-  });
-
-  it("honours PLAYER_ONE_CONFIG_PATH over both roots", () => {
+  it("honours PLAYER_ONE_CONFIG_PATH", () => {
     const { stateDir, configDir } = makeRoots();
     const explicit = path.join(String(root), "elsewhere", "pinned.json");
     fs.writeFileSync(path.join(stateDir, "1p.json"), "{}\n", "utf8");
@@ -92,12 +53,11 @@ describe("docker-setup: which config file a container seeds", () => {
 
 /**
  * The decision, exercised through the real script rather than through its
- * exported function. The F3 shape is the one with teeth: an existing install
- * whose only config is in the home tree must be promoted into the state dir
- * under its OWN name, so a live tenant is never renamed by an upgrade.
+ * exported function: an install whose only config is in the home tree has it
+ * promoted into the state dir.
  */
-describe("docker-setup: the whole preflight over a legacy-home-only install", () => {
-  it("promotes the home config into the state dir under the old name", () => {
+describe("docker-setup: the whole preflight over a home-only install", () => {
+  it("promotes the home config into the state dir", () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "docker-setup-f3-"));
     const stateDir = path.join(root, "state");
     const homeDir = path.join(root, "home");
@@ -140,10 +100,6 @@ describe("docker-setup: the whole preflight over a legacy-home-only install", ()
     );
 
     expect(result.status, `stdout=${result.stdout}\nstderr=${result.stderr}`).toBe(0);
-    // The promotion above is this fixture's own control: the state dir was
-    // written to in this very run, so the absence below is a decision and not
-    // an unwritable directory.
     expect(fs.readFileSync(path.join(stateDir, "1p.json"), "utf8")).toBe(raw);
-    expect(fs.existsSync(path.join(stateDir, "1p.json"))).toBe(false);
   });
 });

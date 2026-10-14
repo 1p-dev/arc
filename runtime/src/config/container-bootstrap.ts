@@ -1,11 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../canon/env-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
 import { ALWAYS_ALLOWED_BUNDLED_EXTENSION_IDS } from "../plugins/config-state.js";
-import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { readConfigFileSnapshotForWrite, writeConfigFile } from "./io.js";
 import { resolveStateDir } from "./paths.js";
 import { isConfigWriteConflictError } from "./write-transaction.js";
@@ -94,12 +92,10 @@ function copyHookTransformsMissingOnly(params: {
   }
   const sourceDir = path.resolve(expanded);
   const targetDir = path.resolve(params.stateDir, "hooks", "transforms");
-  // Spelling-aware: the target is derived from the state dir and the source is
-  // PERSISTED. Raw, a tree wearing both names reads as two trees, so every
-  // boot re-walks the source (which IS the target through the alias link),
-  // copies each file onto itself and re-logs "moved hooks.transformsDir into
-  // the state tree" for ever.
-  if (isWithin(targetDir, sourceDir, { env: params.env, homedir: () => params.home })) {
+  // Through the comparison API: the target is derived from the state dir and
+  // the source is PERSISTED, so a source that IS the target through a link
+  // must not be re-walked, copied onto itself and re-logged on every boot.
+  if (isWithin(targetDir, sourceDir)) {
     return undefined;
   }
 
@@ -134,155 +130,6 @@ function appendUnique(values: string[], value: string): boolean {
   }
   values.push(value);
   return true;
-}
-
-/**
- * THE DIRECTORY RENAME (2026-09-02), deploy 93's second finding.
- *
- * The freeze commit renamed the source directory `player-one/` to `runtime/`,
- * and a bare-metal host that loads a plugin out of its own checkout carries
- * that path in `plugins.load.paths`. mai's config named
- * `<checkout>/player-one/extensions/voice-call`, which stopped existing the
- * moment the husk was removed: discovery reports a missing load path at level
- * error, validation turns it into a config issue at `plugins.load.paths`, and
- * every boot from then on prints "Invalid config ... plugin path not found".
- *
- * This is a RENAME, so the repair is a rename: the entry is repointed at the
- * `runtime/` twin, never dropped. The 2026-09-01 tenant-1a2b3c4e post-mortem is
- * explicit that dropping a load path merely because it fails to resolve would
- * silently delete a customer's plugin registration (`<state>/plugins/...` on a
- * tenant PVC is a real shape), so the three conditions here are all necessary:
- * the configured path must be GONE, it must carry an `easyclaw` path SEGMENT,
- * and the twin must be THERE. An entry that fails any of them is returned
- * untouched and validation reports it exactly as it does today.
- *
- * Tenants are structurally out of scope: their load paths are `/app/...` and
- * `<state>/...` and contain no `easyclaw` segment, so the planner returns
- * nothing for them.
- */
-// Two constants rather than one: a `g` regex carries `lastIndex` between
-// calls, and a shared one used for both `test` and `replace` is a footgun for
-// the next reader.
-const PLAYER_ONE_SEGMENT = /(^|[\\/])easyclaw(?=[\\/])/;
-const PLAYER_ONE_SEGMENT_ALL = /(^|[\\/])easyclaw(?=[\\/])/g;
-
-type LoadPathRewrite = { from: string; to: string };
-
-function planPlayerOneLoadPathRewrites(plugins: unknown): LoadPathRewrite[] {
-  if (!plugins || typeof plugins !== "object" || Array.isArray(plugins)) {
-    return [];
-  }
-  const load = (plugins as MutableConfig).load;
-  if (!load || typeof load !== "object" || Array.isArray(load)) {
-    return [];
-  }
-  const paths = (load as MutableConfig).paths;
-  if (!Array.isArray(paths)) {
-    return [];
-  }
-
-  const rewrites: LoadPathRewrite[] = [];
-  for (const entry of paths) {
-    if (typeof entry !== "string") {
-      continue;
-    }
-    const from = entry.trim();
-    if (!from) {
-      continue;
-    }
-    if (!PLAYER_ONE_SEGMENT.test(from)) {
-      continue;
-    }
-    if (existsQuietly(from)) {
-      continue;
-    }
-    const to = from.replace(PLAYER_ONE_SEGMENT_ALL, "$1runtime");
-    if (to === from || !isDirectoryQuietly(to)) {
-      continue;
-    }
-    rewrites.push({ from, to });
-  }
-  return rewrites;
-}
-
-function existsQuietly(candidate: string): boolean {
-  try {
-    return fs.existsSync(candidate);
-  } catch {
-    return false;
-  }
-}
-
-function isDirectoryQuietly(candidate: string): boolean {
-  try {
-    return fs.statSync(candidate).isDirectory();
-  } catch {
-    return false;
-  }
-}
-
-const PLAYER_ONE_LOAD_PATH_NOTICE_SLOT = Symbol.for("player-one.config.player-one-load-path-notices");
-
-function playerOneLoadPathNoticeState(): {
-  seen: Set<string>;
-  emitter: ((line: string) => void) | null;
-} {
-  return resolveGlobalSingleton(PLAYER_ONE_LOAD_PATH_NOTICE_SLOT, () => ({
-    seen: new Set<string>(),
-    emitter: null as ((line: string) => void) | null,
-  }));
-}
-
-/** Test seam for the loud line; the notice is otherwise quiet under vitest. */
-export function setPlayerOneLoadPathNoticeEmitterForTests(emitter: ((line: string) => void) | null): void {
-  const state = playerOneLoadPathNoticeState();
-  state.emitter = emitter;
-  state.seen.clear();
-}
-
-/**
- * One line per rewritten path per boot, deduped on a `Symbol.for` slot so the
- * plugin loader's second module graph cannot double it (the same shape as
- * canon's `[player-one-name-split]` and `[deprecated-env]` notices). The audit half
- * is the change line the reconcile writes to the journal; this is the half an
- * operator greps for.
- */
-function notePlayerOneLoadPathRewrite(rewrite: LoadPathRewrite): void {
-  const state = playerOneLoadPathNoticeState();
-  const key = `${rewrite.from} -> ${rewrite.to}`;
-  if (state.seen.has(key)) {
-    return;
-  }
-  state.seen.add(key);
-  const line = `[player-one-load-path] ${rewrite.from} no longer exists; the directory rename moved it to ${rewrite.to}, and plugins.load.paths has been repointed there.`;
-  if (state.emitter) {
-    state.emitter(line);
-    return;
-  }
-  if (process.env.VITEST) {
-    return;
-  }
-  console.warn(line);
-}
-
-function applyPlayerOneLoadPathRewrites(load: MutableConfig, rewrites: LoadPathRewrite[], changes: string[]): void {
-  if (rewrites.length === 0) {
-    return;
-  }
-  const byFrom = new Map(rewrites.map((rewrite) => [rewrite.from, rewrite]));
-  const paths = Array.isArray(load.paths) ? (load.paths as unknown[]) : [];
-  const next = paths.map((entry) => {
-    if (typeof entry !== "string") {
-      return entry;
-    }
-    const rewrite = byFrom.get(entry.trim());
-    return rewrite ? rewrite.to : entry;
-  });
-  load.paths = next;
-  for (const rewrite of rewrites) {
-    changes.push(`repointed renamed plugin path ${rewrite.from} -> ${rewrite.to}`);
-    notePlayerOneLoadPathRewrite(rewrite);
-  }
 }
 
 export function applyContainerConfigBootstrap(
@@ -386,17 +233,13 @@ export function applyContainerConfigBootstrap(
     (inputAllow.length === 0 ||
       inputAllow.some((entry: unknown) => typeof entry === "string" && inputEnabledChannelIds.has(entry)));
   const bareMetalConvergenceNeeded = elevatedSeedPresent || allowConvergenceNeeded;
-  // The rename rewrite qualifies the pass ON ITS OWN: mai's config had been
-  // through the retirement scrub already, so nothing above it would have run
-  // and the dead load path would have stayed dead for every future boot.
-  const renameTwinRewrites = planPlayerOneLoadPathRewrites(inputPlugins);
   const shapingQualifies =
     bundled.size > 0 ||
     whatsappPresent ||
     presentBundledExtensionIds.length > 0 ||
     retiredReferenced ||
     bareMetalConvergenceNeeded;
-  if (!shapingQualifies && renameTwinRewrites.length === 0) {
+  if (!shapingQualifies) {
     return null;
   }
 
@@ -418,15 +261,6 @@ export function applyContainerConfigBootstrap(
   const explicitConfigPath = env.PLAYER_ONE_CONFIG_PATH?.trim();
   if (explicitConfigPath) {
     quarantinedDiscoveryRoots.add(path.join(path.dirname(explicitConfigPath), "extensions"));
-  }
-
-  applyPlayerOneLoadPathRewrites(load, renameTwinRewrites, changes);
-  if (!shapingQualifies) {
-    // Qualified through the renamed load paths alone: rewrite them and stop.
-    // Deploy 75 is the standing lesson about a pass that qualifies on one
-    // narrow ground going on to do broad work -- the container seeds it left
-    // on a bare-metal host took two more boots to converge off.
-    return { config, changes };
   }
 
   if (isContainer) {
@@ -466,7 +300,7 @@ export function applyContainerConfigBootstrap(
       changes.push("enabled device authentication");
     }
     const desiredOrigins = [SIDEKICK_ORIGIN];
-    const publicUrlRaw = env.PLAYER_ONE_GATEWAY_PUBLIC_URL || readPlayerOneEnv(env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+    const publicUrlRaw = env.PLAYER_ONE_GATEWAY_PUBLIC_URL || env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
     if (publicUrlRaw) {
       try {
         const url = new URL(publicUrlRaw);

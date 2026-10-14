@@ -148,7 +148,7 @@ describe("resolveSandboxedMediaSource", () => {
       expected: /sandbox/i,
     },
     {
-      name: "absolute paths under host tmp outside openclaw tmp root",
+      name: "absolute paths under host tmp outside the Player One tmp root",
       media: path.join(os.tmpdir(), "outside-player-one", "passwd"),
       expected: /sandbox/i,
     },

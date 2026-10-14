@@ -180,7 +180,7 @@ export function isOperatorDeviceEntry(message: unknown): boolean {
     return true;
   }
   const data = meta.data ?? {};
-  return data.source === "surface" && typeof data.surface === "string" && data.surface.startsWith("rider");
+  return data.source === "surface" && typeof data.surface === "string" && data.surface.startsWith("sidekick");
 }
 
 /**

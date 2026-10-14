@@ -1,6 +1,7 @@
 import { parseSemver } from "../infra/runtime-guard.js";
 
-export const MIN_HOST_VERSION_FORMAT = 'player-one.install.minHostVersion must use a semver floor in the form ">=x.y.z"';
+export const MIN_HOST_VERSION_FORMAT =
+  'player-one.install.minHostVersion must use a semver floor in the form ">=x.y.z"';
 const MIN_HOST_VERSION_RE = /^>=(\d+)\.(\d+)\.(\d+)$/;
 
 export type MinHostVersionRequirement = {
@@ -52,10 +53,10 @@ export function checkMinHostVersion(params: {
   currentVersion: string | undefined;
   minHostVersion: unknown;
 }): MinHostVersionCheckResult {
-  // Player One fork: host-version gating is disabled. The runtime version is the
-  // platform release tag (e.g. 0.2.91) or a dev/date stamp -- it no longer
-  // follows the upstream calendar scheme that minHostVersion floors (">=2026.x")
-  // were written against, so enforcing them would reject every plugin. Bundled
+  // Host-version gating is disabled. The runtime version is the platform
+  // release tag (e.g. 0.2.91) or a dev/date stamp -- it does not follow the
+  // calendar scheme that minHostVersion floors (">=2026.x") are written
+  // against, so enforcing them would reject every plugin. Bundled
   // plugins ship in-tree with the runtime, so compatibility is by construction.
   // The manifest field is still format-validated (validateMinHostVersion) but
   // never enforced.

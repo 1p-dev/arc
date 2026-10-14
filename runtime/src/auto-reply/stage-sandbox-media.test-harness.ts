@@ -29,7 +29,7 @@ export function createSandboxMediaStageConfig(home: string): PlayerOneConfig {
     agents: {
       defaults: {
         model: "anthropic/claude-opus-4-5",
-        workspace: join(home, "openclaw"),
+        workspace: join(home, "player-one"),
         sandbox: {
           mode: "non-main",
           workspaceRoot: join(home, "sandboxes"),

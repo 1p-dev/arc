@@ -219,9 +219,9 @@ describe("the MCP page, before it holds a key", () => {
     expect(prompt).toBe(harnessAgentPrompt("claude-code", window.location.origin, null));
     // The add-server command, the origin and setup, in the one prompt.
     expect(prompt).toContain(
-      `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${HARNESS_KEY_PLACEHOLDER}" --scope user`,
+      `claude mcp add --transport http player-one ${window.location.origin}/mcp --header "Authorization: Bearer ${HARNESS_KEY_PLACEHOLDER}" --scope user`,
     );
-    expect(prompt).toContain(`Call the ${MCP_SETUP_TOOL} tool on the easy server`);
+    expect(prompt).toContain(`Call the ${MCP_SETUP_TOOL} tool on the player-one server`);
     expect(prompt).toContain("what to do to load it");
     expect(prompt).toContain("/mcp");
   });
@@ -445,7 +445,7 @@ describe("step 2: every prompt and line carries the key the page holds", () => {
     expect(await copied("Stdio config")).toBe(harnessStdioConfig(window.location.origin, CREATED));
     expect(JSON.parse(harnessStdioConfig(window.location.origin, CREATED))).toEqual({
       mcpServers: {
-        easy: {
+        "player-one": {
           command: "npx",
           args: ["mcp-remote", `${window.location.origin}/mcp`, "--header", "Authorization:${AUTH_HEADER}"],
           env: { AUTH_HEADER: `Bearer ${CREATED}` },
@@ -460,15 +460,15 @@ describe("the prompts", () => {
     const origin = "https://player-one.example.test/";
     const add = (harness: (typeof HARNESSES)[number]["id"]) => harnessAgentPrompt(harness, origin, "ek_x");
     expect(add("claude-code")).toContain(
-      'claude mcp add --transport http easy https://player-one.example.test/mcp --header "Authorization: Bearer ek_x" --scope user',
+      'claude mcp add --transport http player-one https://player-one.example.test/mcp --header "Authorization: Bearer ek_x" --scope user',
     );
     expect(add("codex")).toContain(
-      '[mcp_servers.easy]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
+      '[mcp_servers.player-one]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
     );
     expect(add("codex")).toContain("~/.codex/config.toml");
     expect(add("cursor")).toContain("~/.cursor/mcp.json");
     expect(add("vscode")).toContain(
-      `code --add-mcp '{"name":"easy","type":"http","url":"https://player-one.example.test/mcp","headers":{"Authorization":"Bearer ek_x"}}'`,
+      `code --add-mcp '{"name":"player-one","type":"http","url":"https://player-one.example.test/mcp","headers":{"Authorization":"Bearer ek_x"}}'`,
     );
     expect(add("other")).toContain('npx mcp-remote https://player-one.example.test/mcp --header "Authorization: Bearer ek_x"');
     for (const harness of HARNESSES) {
@@ -483,7 +483,7 @@ describe("the prompts", () => {
 
   it("names the key in the short setup prompt only when it is given one, and never carries a key", () => {
     expect(harnessSetupPrompt("https://player-one.example.test/", "Claude Code (laptop)")).toContain(
-      'at https://player-one.example.test/mcp, as the MCP server "easy", with the key "Claude Code (laptop)".',
+      'at https://player-one.example.test/mcp, as the MCP server "player-one", with the key "Claude Code (laptop)".',
     );
     expect(harnessSetupPrompt("https://player-one.example.test", "  ")).not.toContain("with the key");
     expect(harnessSetupPrompt("https://player-one.example.test")).toContain(`the ${MCP_SETUP_TOOL} tool`);
@@ -525,8 +525,8 @@ describe("the panels", () => {
 
 describe("readHarnessSkillVersion", () => {
   it("reads metadata.version from the front matter and nothing else", () => {
-    expect(readHarnessSkillVersion('---\nname: easy\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe("2.3.4");
-    expect(readHarnessSkillVersion("---\nname: easy\nversion: 2.3.4\n---\n")).toBeNull();
+    expect(readHarnessSkillVersion('---\nname: player-one\nmetadata:\n  version: "2.3.4"\n---\n# PlayerOne\n')).toBe("2.3.4");
+    expect(readHarnessSkillVersion("---\nname: player-one\nversion: 2.3.4\n---\n")).toBeNull();
     expect(readHarnessSkillVersion("# PlayerOne\n\nmetadata:\n  version: 9.9.9\n")).toBeNull();
   });
 });

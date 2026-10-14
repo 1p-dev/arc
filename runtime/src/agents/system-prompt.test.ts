@@ -188,28 +188,6 @@ describe("buildAgentSystemPrompt", () => {
     expect(prompt).toContain("<final>...</final>");
   });
 
-  it("never names the upstream project in the prompt the model reads", () => {
-    // The operator's ruling of 2026-09-02: the product is Player One. The system
-    // prompt is the one surface where the name is not merely read but BELIEVED
-    // -- an agent told it runs inside Player One will say so to a tenant, and
-    // will look for OpenClaw documentation that this fork diverged from.
-    // Asserted over the widest prompt the builder makes, with every optional
-    // section on, so a section added later cannot reintroduce the name
-    // unnoticed.
-    const prompt = buildAgentSystemPrompt({
-      workspaceDir: "/tmp/player-one",
-      ownerNumbers: ["+123"],
-      reasoningTagHint: true,
-      heartbeatPrompt: "ping",
-      toolNames: ["message", "memory_search", "browser"],
-      skillsPrompt: "skills",
-    });
-    expect(prompt).not.toMatch(/(?<![A-Za-z0-9_$])Player One(?![A-Za-z0-9_$])/);
-    // The control: the prompt is a real one, not an empty string that would
-    // satisfy the assertion for the wrong reason.
-    expect(prompt.length).toBeGreaterThan(500);
-  });
-
   it("leaves CLI reference guidance to the platform skill layer", () => {
     const prompt = buildAgentSystemPrompt({
       workspaceDir: "/tmp/player-one",
@@ -758,7 +736,7 @@ describe("buildSubagentSystemPrompt", () => {
     expect(prompt).toContain("For ACP harness sessions (codex/claudecode/gemini)");
     expect(prompt).toContain("set `agentId` unless `acp.defaultAgent` is configured");
     expect(prompt).toContain("Do not ask users to run slash commands or CLI");
-    expect(prompt).toContain("Do not use `exec` (`openclaw ...`, `acpx ...`)");
+    expect(prompt).toContain("Do not use `exec` (`1p ...`, `acpx ...`)");
     expect(prompt).toContain("Never wait for or infer an automatic completion reply");
     expect(prompt).toContain("spawned by the main agent");
     expect(prompt).toContain("reported to the main agent");

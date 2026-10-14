@@ -416,7 +416,7 @@ export function applyVaultProfilesToAuthStore(params: {
               : existing?.oauthRef;
         if (
           existingRef?.source === "vault" &&
-          existingRef.provider === "easy" &&
+          existingRef.provider === "player-one" &&
           existingRef.id === ref.id &&
           (cutoverMode !== "secure" || existing?.metadata?.vaultCutoverMode === "secure")
         ) {
@@ -484,7 +484,7 @@ export async function cutoverProviderEnvironmentMigration(
   for (const candidate of candidates) {
     const item = await input.service.findImportedItem(input.context, candidate.sourceId);
     if (item) {
-      refs.set(candidate.sourceId, { source: "vault", provider: "easy", id: item.id });
+      refs.set(candidate.sourceId, { source: "vault", provider: "player-one", id: item.id });
     }
   }
 

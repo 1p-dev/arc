@@ -202,7 +202,7 @@ export async function searchToolsProvider(keywords: string, limit: number): Prom
   return [
     ...results.map((t) => ({
       provider: "tools",
-      type: t.source, // "plugin" | "openclaw"
+      type: t.source, // "plugin" | "player-one"
       path: t.name,
       snippet: truncate(t.description, 200),
       rank: { name: t.name, description: t.description },

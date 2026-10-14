@@ -15,7 +15,7 @@ Use this workflow whenever an agent-controlled process needs secret-backed autho
 
 ## Contract
 
-- A native reference such as `{ "source": "vault", "provider": "easy", "id": "..." }` identifies an item. `oc_vault` also returns its command form, `vault:{item-id}`. Neither carries the value or permission.
+- A native reference such as `{ "source": "vault", "provider": "player-one", "id": "..." }` identifies an item. `oc_vault` also returns its command form, `vault:{item-id}`. Neither carries the value or permission.
 - New agent-created items belong to that agent in the current project by default. The creator may share use, block an agent or add another owner inside that project. Ordinary agents search permitted names, descriptions, kinds, tags, aliases and dates; Main alone may search metadata across every project. Sandboxed and passthrough agents have no vault surface.
 - Credential and private-key items are use-only. `secure-note` is readable only through an explicit read grant because its content enters model context, and never when it was captured through a card's secret field: that note is use-only like a credential, the read is refused as `captured_write_only`, and no read grant can be issued for it.
 - Use requires a matching grant scoped to the principal, project, item and lifetime. A project grant includes eligible agents added later. An explicit block wins over broader sharing.

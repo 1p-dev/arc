@@ -15,7 +15,7 @@
 
 import fs from "node:fs";
 import path from "node:path";
-import { CONFIG_FILENAME } from "../canon/config-path.js";
+import { PLAYER_ONE_CONFIG_FILENAME } from "../canon/config-path.js";
 import { isSamePath } from "../canon/paths.js";
 import { resolvePlayerOneConfigHome, resolvePlayerOneStateDir } from "../canon/paths.js";
 
@@ -43,13 +43,13 @@ export const ORPHAN_STATE_ROOT_DB_NAMES = ["team-orchestration.db", "plugin.db"]
 export const EMPTY_DB_MIN_AGE_MS = 60 * 60 * 1000;
 
 const CONFIG_RING_PREFIXES = [
-  `${CONFIG_FILENAME}.bak`,
-  `${CONFIG_FILENAME}.broken.`,
-  `${CONFIG_FILENAME}.good.`,
+  `${PLAYER_ONE_CONFIG_FILENAME}.bak`,
+  `${PLAYER_ONE_CONFIG_FILENAME}.broken.`,
+  `${PLAYER_ONE_CONFIG_FILENAME}.good.`,
 ] as const;
 
 function isConfigRingMember(name: string): boolean {
-  return name === CONFIG_FILENAME || CONFIG_RING_PREFIXES.some((prefix) => name.startsWith(prefix));
+  return name === PLAYER_ONE_CONFIG_FILENAME || CONFIG_RING_PREFIXES.some((prefix) => name.startsWith(prefix));
 }
 
 /**
@@ -148,7 +148,7 @@ export function listStrayStateFiles(
           kind: "config-copy-at-config-home",
           path: filePath,
           bytes: stat.size,
-          reason: `the live config is ${path.join(stateDir, CONFIG_FILENAME)}; a regular file here is never read`,
+          reason: `the live config is ${path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME)}; a regular file here is never read`,
         });
       } else if (dirent.name.endsWith(".db") && stat.size > 0) {
         findings.push({

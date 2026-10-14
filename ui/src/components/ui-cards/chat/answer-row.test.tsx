@@ -157,7 +157,7 @@ describe("the row a card press leaves in the chat", () => {
     expect(document.body.textContent).not.toContain("tkt_");
     const drawnFirst = first.outerHTML;
     cleanup();
-    draw(durable(preview, { action: "choose", round: 1, revision: 1, values: { selection: "pro", "__vault/apiKey": { source: "vault", provider: "easy", id: "item-1" } } }, "press-3"));
+    draw(durable(preview, { action: "choose", round: 1, revision: 1, values: { selection: "pro", "__vault/apiKey": { source: "vault", provider: "player-one", id: "item-1" } } }, "press-3"));
     expect((await chip()).outerHTML).toBe(drawnFirst);
   });
 

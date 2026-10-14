@@ -46,7 +46,7 @@ describe("#604 credential identity in the sealed workflow", () => {
       name: "gmail_readonly",
       connectionRef: {
         source: "connection" as const,
-        provider: "easy",
+        provider: "player-one",
         adapter: "google-workspace",
         id: "e0ebb2ad",
       },
@@ -77,7 +77,7 @@ describe("#604 credential identity in the sealed workflow", () => {
     const result = checkFlowdownCredentialIdentities([
       {
         name: "gmail_readonly",
-        connectionRef: { source: "connection", provider: "easy" },
+        connectionRef: { source: "connection", provider: "player-one" },
         capability: "gmail.readonly",
       },
     ]);
@@ -167,7 +167,7 @@ describe("#604 credential identity in the sealed workflow", () => {
       name: "gmail_readonly",
       connectionRef: {
         source: "connection",
-        provider: "easy",
+        provider: "player-one",
         adapter: "google-workspace",
         id: "e0ebb2ad-2ab5-4f61-99f9-0dba7f67aef1",
       },

@@ -161,15 +161,15 @@ describe("browser resource diagnostics", () => {
     expect(wire).not.toContain("cmdline");
   });
 
-  it("matches the renamed Player One profile to its legacy Player One user-data directory", () => {
-    const legacyDir = path.join(CONFIG_DIR, "browser", "openclaw", "user-data");
+  it("matches the default Player One profile to its user-data directory", () => {
+    const userDataDir = path.join(CONFIG_DIR, "browser", "player-one", "user-data");
     __testing.setDepsForTest({
       listChromeMcpSessions: (() => []) as never,
       listRecentBrowserSessionReleases: (() => []) as never,
       loadConfig: (() => ({
         browser: {
-          defaultProfile: "openclaw",
-          profiles: { openclaw: { cdpPort: 18800, color: "#123456" } },
+          defaultProfile: "player-one",
+          profiles: { "player-one": { cdpPort: 18800, color: "#123456" } },
         },
       })) as never,
       readBrowserProcessSnapshot: (() => ({
@@ -177,7 +177,7 @@ describe("browser resource diagnostics", () => {
         processes: [
           {
             pid: 311,
-            cmdline: ["chrome", `--user-data-dir=${legacyDir}`],
+            cmdline: ["chrome", `--user-data-dir=${userDataDir}`],
             rssAnonBytes: 20 * MIB,
           },
         ],
@@ -186,7 +186,7 @@ describe("browser resource diagnostics", () => {
 
     expect(readBrowserResourceDiagnostics().payload.profiles).toEqual([
       {
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: 1,
         state: "running",
@@ -358,14 +358,14 @@ describe("browser resource diagnostics", () => {
 
   it("counts a visual Docker browser through its exact host process-tree identity", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
-    const userDataDir = path.join(managedRoot, "easy", "user-data");
+    const userDataDir = path.join(managedRoot, "player-one", "user-data");
     __testing.setDepsForTest({
       listChromeMcpSessions: (() => []) as never,
       listRecentBrowserSessionReleases: (() => []) as never,
       loadConfig: (() => ({ browser: {} })) as never,
       listVisualBrowserProcessOwners: (() => [
         {
-          profile: "easy",
+          profile: "player-one",
           owner: { rootPid: 600, rootStartTimeTicks: "1000", userDataDir },
         },
       ]) as never,
@@ -416,7 +416,7 @@ describe("browser resource diagnostics", () => {
     });
     expect(diagnostics.payload.profiles).toEqual([
       {
-        profile: "easy",
+        profile: "player-one",
         transport: "cdp",
         processCount: 2,
         state: "running",
@@ -426,8 +426,8 @@ describe("browser resource diagnostics", () => {
         tabCount: null,
       },
     ]);
-    expect(diagnostics.processNotes.get(601)).toBe("managed browser profile easy");
-    expect(diagnostics.processNotes.get(602)).toBe("managed browser profile easy");
+    expect(diagnostics.processNotes.get(601)).toBe("managed browser profile player-one");
+    expect(diagnostics.processNotes.get(602)).toBe("managed browser profile player-one");
     expect(diagnostics.processNotes.has(701)).toBe(false);
     const wire = JSON.stringify(diagnostics.payload);
     expect(wire).not.toContain(userDataDir);
@@ -454,7 +454,7 @@ describe("browser resource diagnostics", () => {
 
   it("invalidates the shared process inventory when a visual backend is registered", () => {
     const managedRoot = path.join(CONFIG_DIR, "browser");
-    const userDataDir = path.join(managedRoot, "easy", "user-data");
+    const userDataDir = path.join(managedRoot, "player-one", "user-data");
     let revision = 0;
     let owners: Array<{
       profile: string;
@@ -479,7 +479,7 @@ describe("browser resource diagnostics", () => {
     expect(readBrowserResourceDiagnostics(1_000_000).payload.profiles).toEqual([]);
     owners = [
       {
-        profile: "easy",
+        profile: "player-one",
         owner: { rootPid: 800, rootStartTimeTicks: "8000", userDataDir },
       },
     ];

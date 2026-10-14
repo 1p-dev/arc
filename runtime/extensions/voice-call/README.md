@@ -9,8 +9,6 @@ Providers:
 - **Plivo** (Voice API + XML transfer + GetInput speech)
 - **Mock** (dev/no network)
 
-Docs: `https://docs.openclaw.ai/plugins/voice-call` Plugin system: `https://docs.openclaw.ai/plugin`
-
 ## Install (local dev)
 
 ### Option A: install via Player One (recommended)
@@ -88,26 +86,21 @@ Notes:
 - Twilio/Telnyx/Plivo require a **publicly reachable** webhook URL.
 - `mock` is a local dev provider (no network calls).
 - Telnyx requires `telnyx.publicKey` (or `TELNYX_PUBLIC_KEY`) unless `skipSignatureVerification` is true.
-- advanced webhook, streaming, and tunnel notes: `https://docs.openclaw.ai/plugins/voice-call`
-
-## Stale call reaper
-
-See the plugin docs for recommended ranges and production examples: `https://docs.openclaw.ai/plugins/voice-call#stale-call-reaper`
 
 ## TTS for calls
 
-Voice Call uses the core `messages.tts` configuration for streaming speech on calls. Override examples and provider caveats live here: `https://docs.openclaw.ai/plugins/voice-call#tts-for-calls`
+Voice Call uses the core `messages.tts` configuration for streaming speech on calls.
 
 ## CLI
 
 ```bash
-openclaw voicecall call --to "+15555550123" --message "Hello from Player One"
-openclaw voicecall continue --call-id <id> --message "Any questions?"
-openclaw voicecall speak --call-id <id> --message "One moment"
-openclaw voicecall end --call-id <id>
-openclaw voicecall status --call-id <id>
-openclaw voicecall tail
-openclaw voicecall expose --mode funnel
+1p voicecall call --to "+15555550123" --message "Hello from Player One"
+1p voicecall continue --call-id <id> --message "Any questions?"
+1p voicecall speak --call-id <id> --message "One moment"
+1p voicecall end --call-id <id>
+1p voicecall status --call-id <id>
+1p voicecall tail
+1p voicecall expose --mode funnel
 ```
 
 ## Tool

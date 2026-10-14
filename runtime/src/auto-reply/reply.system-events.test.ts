@@ -29,7 +29,7 @@ async function captureRun(body: string, beforeRun: () => void): Promise<SeenRun>
       vi.mocked(loadModelCatalog).mockResolvedValue(DEFAULT_TEST_MODEL_CATALOG);
       seedReplyRouting(home);
       const cfg = {
-        agents: { defaults: { workspace: path.join(home, "openclaw") } },
+        agents: { defaults: { workspace: path.join(home, "player-one") } },
         channels: { whatsapp: { allowFrom: ["*"] } },
         session: { store: path.join(home, "sessions.json") },
       } as unknown as PlayerOneConfig;

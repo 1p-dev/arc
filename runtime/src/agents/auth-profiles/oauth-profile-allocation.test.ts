@@ -6,7 +6,7 @@ import type { AuthProfileStore, OAuthCredential } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
   storeOAuthCredential: vi.fn(async ({ profileId, credential }: { profileId: string; credential: OAuthCredential }) => {
-    const ref = { source: "vault" as const, provider: "easy", id: `item:${profileId}` };
+    const ref = { source: "vault" as const, provider: "player-one", id: `item:${profileId}` };
     const { access: _access, refresh: _refresh, ...publicCredential } = credential;
     return {
       credential: { ...publicCredential, oauthRef: ref },

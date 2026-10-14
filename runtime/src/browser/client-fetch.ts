@@ -47,11 +47,7 @@ function withLoopbackBrowserAuthImpl(
   deps: LoopbackBrowserAuthDeps,
 ): RequestInit & { timeoutMs?: number } {
   const headers = new Headers(init?.headers ?? {});
-  if (
-    headers.has("authorization") ||
-    headers.has(BROWSER_PASSWORD_HEADER.easy) ||
-    headers.has(BROWSER_PASSWORD_HEADER.legacy)
-  ) {
+  if (headers.has("authorization") || headers.has(BROWSER_PASSWORD_HEADER)) {
     return { ...init, headers };
   }
   if (!isLoopbackHttpUrl(url)) {
@@ -66,7 +62,7 @@ function withLoopbackBrowserAuthImpl(
       return { ...init, headers };
     }
     if (auth.password) {
-      headers.set(BROWSER_PASSWORD_HEADER.easy, auth.password);
+      headers.set(BROWSER_PASSWORD_HEADER, auth.password);
       return { ...init, headers };
     }
   } catch {
@@ -87,7 +83,7 @@ function withLoopbackBrowserAuthImpl(
     if (bridgeAuth?.token) {
       headers.set("Authorization", `Bearer ${bridgeAuth.token}`);
     } else if (bridgeAuth?.password) {
-      headers.set(BROWSER_PASSWORD_HEADER.easy, bridgeAuth.password);
+      headers.set(BROWSER_PASSWORD_HEADER, bridgeAuth.password);
     }
   } catch {
     // ignore
@@ -141,7 +137,7 @@ export function resolveBrowserRateLimitMessage(url: string): string {
 function resolveBrowserFetchOperatorHint(url: string): string {
   const isLocal = !isAbsoluteHttp(url);
   return isLocal
-    ? `Restart the Player One gateway (or run \`${formatCliCommand("openclaw gateway")}\`).`
+    ? `Restart the Player One gateway (or run \`${formatCliCommand("1p gateway")}\`).`
     : "If this is a sandboxed session, ensure the sandbox browser is running.";
 }
 

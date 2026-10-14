@@ -73,7 +73,7 @@ export async function runMatrixStartupMaintenance(params: {
     const deviceHealth = summarizeMatrixDeviceHealth(await params.client.listOwnDevices());
     if (deviceHealth.stalePlayerOneDevices.length > 0) {
       params.logger.warn(
-        `matrix: stale Player One devices detected for ${params.auth.userId}: ${deviceHealth.stalePlayerOneDevices.map((device) => device.deviceId).join(", ")}. Run 'openclaw matrix devices prune-stale --account ${params.effectiveAccountId}' to keep encrypted-room trust healthy.`,
+        `matrix: stale Player One devices detected for ${params.auth.userId}: ${deviceHealth.stalePlayerOneDevices.map((device) => device.deviceId).join(", ")}. Run '1p matrix devices prune-stale --account ${params.effectiveAccountId}' to keep encrypted-room trust healthy.`,
       );
     }
   } catch (err) {
@@ -97,7 +97,7 @@ export async function runMatrixStartupMaintenance(params: {
       startupVerification.kind === "pending" ||
       startupVerification.kind === "request-failed"
     ) {
-      params.logger.info("matrix: device not verified — run 'openclaw matrix verify device <key>' to enable E2EE");
+      params.logger.info("matrix: device not verified — run '1p matrix verify device <key>' to enable E2EE");
       if (startupVerification.kind === "pending") {
         params.logger.info(
           "matrix: startup verification request is already pending; finish it in another Matrix client",

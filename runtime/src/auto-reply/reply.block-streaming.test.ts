@@ -54,7 +54,7 @@ function createReplyConfig(home: string, streamMode?: "block"): PlayerOneConfig 
   return {
     agents: {
       defaults: {
-        workspace: path.join(home, "openclaw"),
+        workspace: path.join(home, "player-one"),
       },
     },
     channels: { telegram: { allowFrom: ["*"], streamMode } },
@@ -207,7 +207,7 @@ describe("block streaming", () => {
       expect(onBlockReply).toHaveBeenCalledTimes(1);
       expect(onBlockReply.mock.calls[0][0]).toMatchObject({
         text: "Result",
-        mediaUrls: [path.join(home, "openclaw", "image.png")],
+        mediaUrls: [path.join(home, "player-one", "image.png")],
       });
     });
   });

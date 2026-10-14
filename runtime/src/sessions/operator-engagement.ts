@@ -124,7 +124,7 @@ function isAbortTranscriptLine(parsed: unknown): boolean {
     return false;
   }
   const record = parsed as Record<string, unknown>;
-  if (record.type === "custom" && record.customType === "openclaw:prompt-error") {
+  if (record.type === "custom" && record.customType === "player-one:prompt-error") {
     const data = record.data;
     if (!data || typeof data !== "object") {
       return false;

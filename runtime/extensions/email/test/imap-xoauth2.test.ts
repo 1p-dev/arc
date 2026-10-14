@@ -14,7 +14,7 @@ import { FakeImapServer } from "./fake-imap-server.js";
 const USER = "ian@example.com";
 const MAILBOX_CONNECTION = {
   source: "connection",
-  provider: "easy",
+  provider: "player-one",
   adapter: "microsoft-365",
   id: "itm_m365",
 } as const;

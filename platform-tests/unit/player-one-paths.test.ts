@@ -25,7 +25,7 @@ import { resolveCanonicalConfigPath, resolveStateDir } from "../../runtime/src/c
  * The plugin's path helpers at the boundary that survived the move into the
  * runtime canon: the names the plugin imports through the `player-one-paths` seam,
  * and the answers they give on the two layouts the platform actually runs.
- * The last block is the parity pin: every old name answers exactly as the
+ * The last block is the parity pin: every plugin name answers exactly as the
  * canon and as the runtime's own resolvers (`config/paths.ts`).
  *
  *   bare metal (mai, host.example.com): no PLAYER_ONE_STATE_DIR -- the state dir IS the config
@@ -84,10 +84,7 @@ afterEach(() => {
 describe("bare metal: the state dir is the config home", () => {
   it("state dir, config home and config path all sit under ~/.1p", () => {
     const { configHome } = layoutBareMetal();
-    // An existing install: the config file is present under the old name.
-    // (Since the amended 1.1 ruling a config-less directory answers
-    // 1p.json for a FIRST write; the existing-install answer is pinned
-    // here and the fresh default in its own case below.)
+    // An existing install: the config file is present.
     fs.writeFileSync(path.join(configHome, "1p.json"), "{}\n", "utf-8");
     expect(getConfigHome()).toBe(configHome);
     expect(getStateDir()).toBe(configHome);
@@ -95,7 +92,7 @@ describe("bare metal: the state dir is the config home", () => {
     expect(getConfigPath()).toBe(path.join(configHome, "1p.json"));
   });
 
-  it("a first write on an existing old-named home creates 1p.json (fresh-file default)", () => {
+  it("a home with no config file yet answers 1p.json for the first write", () => {
     const { configHome } = layoutBareMetal();
     expect(getConfigPath()).toBe(path.join(configHome, "1p.json"));
   });
@@ -115,7 +112,7 @@ describe("bare metal: the state dir is the config home", () => {
 describe("k8s: the state dir is a separate mount, the config home stays under HOME", () => {
   it("runtime state resolves to PLAYER_ONE_STATE_DIR", () => {
     const { stateDir } = layoutK8s();
-    // A provisioned tenant: the seed config exists under the old name.
+    // A provisioned tenant: the seed config exists.
     fs.writeFileSync(path.join(stateDir, "1p.json"), "{}\n", "utf-8");
     expect(getStateDir()).toBe(stateDir);
     expect(getConfigPath()).toBe(path.join(stateDir, "1p.json"));
@@ -153,23 +150,15 @@ describe("explicit overrides", () => {
 
   it("PLAYER_ONE_HOME moves the config home, including a ~-prefixed value", () => {
     layoutBareMetal();
-    // Barren homes under the override answer the Player One name since the
-    // amended 1.1 ruling: a fresh location is born on ~/.player-one.
     process.env.PLAYER_ONE_HOME = "/opt/oc-home";
     expect(getConfigHome()).toBe(path.join("/opt/oc-home", ".1p"));
     process.env.PLAYER_ONE_HOME = "~/nested";
     expect(getConfigHome()).toBe(path.join(os.homedir(), "nested", ".1p"));
   });
 
-  // These two used to assert path.join(os.homedir(), ".1p") -- the
-  // DEVELOPER'S REAL HOME. The resolver's rule (runtime/src/canon/paths.ts:96)
-  // is "an existing ~/.easy first, else an existing ~/.openclaw, else ~/.easy",
-  // so the answer depended on whether the machine running the suite happened to
-  // have ~/.player-one. This box does; a fresh CI container does not. That is why
-  // they passed here and failed on run 33784096559 -- the assertion was about
-  // the host, not the code.
-  //
-  // They now use a home this test OWNS, and pin both halves of the rule.
+  // These use a home this test OWNS: an assertion against the developer's
+  // real home would be about the host, not the code. The config home is
+  // `<home>/.1p` whether or not that directory exists yet.
   const freshHome = () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "player-one-paths-fresh-"));
     tempHomes.push(dir);
@@ -194,7 +183,7 @@ describe("explicit overrides", () => {
     expect(getConfigHome()).toBe(path.join(fresh, ".1p"));
   });
 
-  it("an existing .1p is honoured over the fresh-home default", () => {
+  it("an existing .1p resolves to the same place", () => {
     layoutBareMetal();
     const fresh = freshHome();
     fs.mkdirSync(path.join(fresh, ".1p"), { recursive: true });

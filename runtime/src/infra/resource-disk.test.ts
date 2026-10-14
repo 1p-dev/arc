@@ -352,7 +352,7 @@ describe("measureDiskAttribution", () => {
     expect(entries.find((entry) => entry.label === "other")?.bytes).toBe(250);
   });
 
-  it("also measures the openclaw home, merging labels it shares with the state dir", async () => {
+  it("also measures the config home, merging labels it shares with the state dir", async () => {
     const stateDir = await makeTempDir("disk-attr-home-state-");
     const home = await makeTempDir("disk-attr-home-");
     await fs.mkdir(path.join(stateDir, "jobs"));

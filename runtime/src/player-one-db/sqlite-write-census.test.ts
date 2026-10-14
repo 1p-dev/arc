@@ -143,7 +143,7 @@ const SQLITE_CONNECTIONS: Record<string, ConnectionEntry[]> = {
       busyTimeoutMs: 5_000,
       writable: true,
       contention: "cross-process-observed",
-      note: "Traced: EVERY `easy` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
+      note: "Traced: EVERY `1p` CLI invocation opens this file read-write (models, agents, cron, projects, skills, trash, workspaces, onboarding, vault, sessions). On a fresh store it also writes the schema. Its own writers are per-request operator actions, not a hot path, so they are listed rather than converted.",
     },
   ],
   "agents/routing/store.ts": [

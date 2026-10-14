@@ -1,7 +1,6 @@
 // Split out of `oc-vault-tool.ts` by chunk 18 (the operator-visible wording).
 // Bodies are the original lines, unchanged.
 
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV, readPlayerOneEnv } from "../../canon/env-names.js";
 import { getProject } from "../../projects/store.js";
 import type { VaultToolContext } from "../../vault/access.js";
 import type { VaultSearchResult } from "../../vault/service.js";
@@ -53,7 +52,7 @@ export const VAULT_AGENT_BINDING_SCOPE =
 
 export function vaultReviewUrl(requestId: string): string {
   const path = vaultReviewPath(requestId);
-  const origin = readPlayerOneEnv(process.env, PLAYER_ONE_GATEWAY_LISTEN_URL_ENV);
+  const origin = process.env.PLAYER_ONE_GATEWAY_LISTEN_URL?.trim();
   if (!origin) {
     return path;
   }

@@ -3,16 +3,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { isGatewayArgv } from "../infra/gateway-process-argv.js";
 import { isMainModule } from "../infra/is-main.js";
-import {
-  CLI_LAUNCHER_BASENAMES,
-  CLI_WRAPPER_ENTRY_PAIRS,
-  PLAYER_ONE_CLI_LAUNCHER,
-  LEGACY_CLI_LAUNCHER,
-} from "./cli-launcher.js";
+import { CLI_COMMAND_NAME, CLI_WRAPPER_ENTRY_PAIRS, PLAYER_ONE_CLI_LAUNCHER } from "./cli-launcher.js";
 
 /**
- * Plan step 1.3: renaming the launcher is safe only while every module that
- * branches on its BASENAME learns the new one.
+ * Every module that branches on the launcher's BASENAME must read it from the
+ * canon.
  *
  * The file census for `1p.mjs` finds the Dockerfiles, `start.sh` and the
  * scripts, and all of those fail loudly. The five basename readers do not: they
@@ -25,32 +20,29 @@ import {
 const source = (relativePath: string): string =>
   readFileSync(fileURLToPath(new URL(relativePath, import.meta.url)), "utf8");
 
-describe("the canon launcher pair", () => {
-  it("names the Player One launcher first and keeps the Player One one", () => {
+describe("the canon launcher", () => {
+  it("is named after the command", () => {
+    expect(CLI_COMMAND_NAME).toBe("1p");
     expect(PLAYER_ONE_CLI_LAUNCHER).toBe("1p.mjs");
-    expect(LEGACY_CLI_LAUNCHER).toBe("1p.mjs");
-    expect(CLI_LAUNCHER_BASENAMES).toEqual(["1p.mjs", "1p.mjs"]);
+    expect(CLI_WRAPPER_ENTRY_PAIRS).toEqual([{ wrapperBasename: "1p.mjs", entryBasename: "entry.js" }]);
   });
 });
 
 describe("the entry-point guard", () => {
-  it("treats the built entry as main when either launcher started it", () => {
-    for (const launcher of CLI_LAUNCHER_BASENAMES) {
-      expect(
-        isMainModule({
-          currentFile: "/app/dist/entry.js",
-          argv: ["/usr/bin/node", `/app/${launcher}`, "gateway", "--bind", "lan"],
-          env: {},
-          cwd: "/app",
-          wrapperEntryPairs: [...CLI_WRAPPER_ENTRY_PAIRS],
-        }),
-        `${launcher} must be recognised as the launcher`,
-      ).toBe(true);
-    }
+  it("treats the built entry as main when the launcher started it", () => {
+    expect(
+      isMainModule({
+        currentFile: "/app/dist/entry.js",
+        argv: ["/usr/bin/node", `/app/${PLAYER_ONE_CLI_LAUNCHER}`, "gateway", "--bind", "lan"],
+        env: {},
+        cwd: "/app",
+        wrapperEntryPairs: [...CLI_WRAPPER_ENTRY_PAIRS],
+      }),
+    ).toBe(true);
   });
 
   it("does not treat it as main for an unrelated wrapper", () => {
-    // The control. Every case above would also pass against a guard that had
+    // The control. The case above would also pass against a guard that had
     // simply started answering true.
     expect(
       isMainModule({
@@ -71,13 +63,14 @@ describe("the entry-point guard", () => {
 });
 
 describe("recognising a running gateway by its argv", () => {
-  it("recognises the container command through either launcher", () => {
-    for (const launcher of CLI_LAUNCHER_BASENAMES) {
-      expect(
-        isGatewayArgv(["node", `/app/${launcher}`, "gateway", "--bind", "lan", "--port", "18789"]),
-        `${launcher} must read as a gateway process`,
-      ).toBe(true);
-    }
+  it("recognises the container command through the launcher", () => {
+    expect(isGatewayArgv(["node", `/app/${PLAYER_ONE_CLI_LAUNCHER}`, "gateway", "--bind", "lan", "--port", "18789"])).toBe(
+      true,
+    );
+  });
+
+  it("recognises the installed command", () => {
+    expect(isGatewayArgv([`/usr/local/bin/${CLI_COMMAND_NAME}`, "gateway"])).toBe(true);
   });
 
   it("still refuses an argv that is not a gateway", () => {
@@ -87,14 +80,14 @@ describe("recognising a running gateway by its argv", () => {
 });
 
 describe("the other basename readers name the canon, not a literal", () => {
-  // These three answer "no" rather than throwing when they meet an unknown
-  // launcher, so a literal left behind in any of them is invisible until a
-  // tenant boots. Reading the source is the cheap standing check that the
-  // single owner really is the only owner; the behaviour each one guards is
-  // pinned in its own suite.
+  // These answer "no" rather than throwing when they meet an unknown launcher,
+  // so a literal left behind in any of them is invisible until a tenant boots.
+  // Reading the source is the cheap standing check that the single owner
+  // really is the only owner; the behaviour each one guards is pinned in its
+  // own suite.
   it.each([
-    { file: "../agents/context.ts", reads: "CLI_LAUNCHER_BASENAMES" },
-    { file: "../infra/gateway-process-argv.ts", reads: "CLI_LAUNCHER_BASENAMES" },
+    { file: "../agents/context.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
+    { file: "../infra/gateway-process-argv.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
     { file: "../cli/update-cli/shared.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
     { file: "../commands/doctor-completion.ts", reads: "PLAYER_ONE_CLI_LAUNCHER" },
   ])("$file", ({ file, reads }) => {

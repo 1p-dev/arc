@@ -217,10 +217,8 @@ describe("whatsapp setup wizard", () => {
   });
 
   /**
-   * `1p channels login`: the note goes through `formatCliCommand`, whose
-   * default command name became `easy` with the rename. The negative pin above
-   * moves with it -- left on the retired spelling it would have passed for the
-   * wrong reason, matching nothing whatever the wizard said.
+   * `1p channels login`: the note goes through `formatCliCommand`, which
+   * carries the `1p` command name.
    */
   it("shows follow-up login command note when not linked and linking is skipped", async () => {
     pathExistsMock.mockResolvedValue(false);

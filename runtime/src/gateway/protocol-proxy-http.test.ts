@@ -301,8 +301,6 @@ describe("scoped raw inference endpoint", () => {
       "x-player-one-agent-id",
       "x-player-one-session-key",
       "x-player-one-routing-surface",
-      "x-player-one-agent-id",
-      "x-player-one-session-key",
       "x-player-one-transport",
     ]) {
       const { res } = await runRequest({

@@ -142,7 +142,7 @@ export function isSecretsApplyPlan(value: unknown): value is SecretsApplyPlan {
       typeof ref.id !== "string" ||
       ref.id.trim().length === 0 ||
       (ref.source === "exec" && !isValidExecSecretRefId(ref.id)) ||
-      (ref.source === "vault" && ref.provider !== "easy")
+      (ref.source === "vault" && ref.provider !== "player-one")
     ) {
       return false;
     }

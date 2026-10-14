@@ -73,7 +73,7 @@ session-memory/
 ---
 name: my-hook
 description: "Short description"
-homepage: https://docs.openclaw.ai/automation/hooks#my-hook
+homepage: https://example.com/my-hook
 metadata: { "player-one": { "emoji": "🔗", "events": ["command:new"], "requires": { "bins": ["node"] } } }
 ---
 # Hook Title
@@ -204,11 +204,7 @@ export default myHandler;
 Test your hooks by:
 
 1. Place hook in workspace hooks directory
-2. Restart runtime: `pkill -9 -f 'openclaw.*gateway' && pnpm 1p gateway`
+2. Restart runtime: `pkill -9 -f '1p.*gateway' && pnpm 1p gateway`
 3. Enable the hook: `1p hooks enable my-hook`
 4. Trigger the event (e.g., reset a chat, or send `/stop`)
 5. Check runtime logs for hook execution
-
-## Documentation
-
-Full documentation: https://docs.openclaw.ai/automation/hooks

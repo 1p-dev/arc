@@ -59,17 +59,9 @@ describe("auth health OAuth delegation", () => {
   };
 
   /**
-   * The canonical auth store hangs off the CONFIG HOME, and since 03652c89d
-   * ("feat(canon): [BEHAVIOUR] fresh installs are born on the Player One names") the
-   * config home is `.1p` only when that directory is really there --
-   * otherwise `.easy`. `beforeEach` therefore seeds `.openclaw` under the
-   * fixture home: this suite is about auth-health's delegation on an existing
-   * install, not about the ladder, which canon owns.
-   *
-   * It used to be seeded by accident. Three cases `mkdirSync` this directory to
-   * write a canonical file, and that side effect was the only reason they
-   * resolved the name the helper spells; the cases that write nothing resolved
-   * `.1p` and failed. The fresh end is pinned deliberately at the bottom.
+   * The canonical auth store hangs off the config home, `~/.1p`. `beforeEach`
+   * seeds it under the fixture home: this suite is about auth-health's
+   * delegation on an existing install.
    */
   function canonicalPath(): string {
     return path.join(stateDir, ".1p", "agents", "default", "agent", "auth-profiles.json");
@@ -130,7 +122,7 @@ describe("auth health OAuth delegation", () => {
       type: "oauth" as const,
       provider: "anthropic",
       expires: Date.now() + 60_000,
-      oauthRef: { source: "vault" as const, provider: "easy" as const, id: "oauth-item" },
+      oauthRef: { source: "vault" as const, provider: "player-one" as const, id: "oauth-item" },
     };
 
     expect(__testing.isOAuthCredential(credential)).toBe(true);
@@ -191,24 +183,6 @@ describe("auth health OAuth delegation", () => {
     );
     expect(fetchMock).not.toHaveBeenCalled();
     expect(killSpy).not.toHaveBeenCalled();
-  });
-
-  /**
-   * The other end of that ladder, and the control that `canonicalPath` is not
-   * simply a name this suite froze: with the historical tree taken away the
-   * same delegation names the Player One canonical dir. A resolver that stopped
-   * consulting the filesystem fails one of the pair whichever name it kept.
-   */
-  it("names the Player One canonical dir when the home carries no historical tree", async () => {
-    fs.rmSync(path.join(stateDir, ".1p"), { recursive: true, force: true });
-
-    await __testing.proactiveRefresh("anthropic:fresh", oauthCredential(), stateDir, logger());
-
-    expect(providerRefresh.refreshProviderOAuthProfile).toHaveBeenCalledWith(
-      expect.objectContaining({
-        agentDir: path.join(stateDir, ".1p", "agents", "default", "agent"),
-      }),
-    );
   });
 
   it("uses the canonical profile instead of a conflicting external overlay", async () => {

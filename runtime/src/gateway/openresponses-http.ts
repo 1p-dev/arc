@@ -104,11 +104,10 @@ function createResponseSessionScope(params: {
   return normalizeResponseSessionScope({
     agentId: params.agentId,
     user: params.user,
-    // Both spellings. This read took the legacy name alone until 2026-09-03,
-    // while the session key for the turn itself (`resolveGatewayRequestContext`
-    // above) took either -- so a client that had migrated to the Player One spelling
-    // landed here with no requested key at all, and two such clients shared one
-    // scope: either could reuse the other's `previous_response_id`.
+    // The same header the session key for the turn itself reads
+    // (`resolveGatewayRequestContext` above). Reading a different one let two
+    // clients share one scope, where either could reuse the other's
+    // `previous_response_id`.
     requestedSessionKey: readWireHeader(wireHeaderReader(params.req), SESSION_KEY_HEADER),
   });
 }

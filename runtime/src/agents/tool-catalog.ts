@@ -347,7 +347,7 @@ function buildCoreToolGroupMap() {
   }
   const playerOneTools = CORE_TOOL_DEFINITIONS.filter((tool) => tool.includeInPlayerOneGroup).map((tool) => tool.id);
   return {
-    "group:openclaw": playerOneTools,
+    "group:player-one": playerOneTools,
     ...Object.fromEntries(sectionToolMap.entries()),
   };
 }

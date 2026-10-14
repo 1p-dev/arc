@@ -76,28 +76,28 @@ describe("pw-session connection scoping", () => {
     getChromeWebSocketUrlSpy.mockResolvedValue(null);
 
     await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
-    expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+    expect(getBrowserAgentActivity("player-one").connectionCount).toBe(0);
 
     await withAgentBrowserExecution("agent:main:session", async () => {
       await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
-      expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+      expect(getBrowserAgentActivity("player-one").connectionCount).toBe(0);
 
-      await withBrowserAgentCall("easy", "http://127.0.0.1:9222", async () => {
+      await withBrowserAgentCall("player-one", "http://127.0.0.1:9222", async () => {
         await listPagesViaPlaywright({ cdpUrl: "http://127.0.0.1:9222" });
-        expect(getBrowserAgentActivity("easy")).toEqual({
+        expect(getBrowserAgentActivity("player-one")).toEqual({
           connectionCount: 1,
           activeCalls: 1,
         });
       });
     });
     expect(connectOverCdpSpy.mock.calls).toHaveLength(1);
-    expect(getBrowserAgentActivity("easy")).toEqual({ connectionCount: 1, activeCalls: 0 });
+    expect(getBrowserAgentActivity("player-one")).toEqual({ connectionCount: 1, activeCalls: 0 });
 
     const disconnected = browser.browserOn.mock.calls.find(([event]) => event === "disconnected")?.[1] as
       | (() => void)
       | undefined;
     disconnected?.();
-    expect(getBrowserAgentActivity("easy").connectionCount).toBe(0);
+    expect(getBrowserAgentActivity("player-one").connectionCount).toBe(0);
   });
 
   it("does not share in-flight connectOverCDP promises across different cdpUrls", async () => {

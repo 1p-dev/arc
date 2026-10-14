@@ -10,7 +10,7 @@ describe("channel pairing tool registration", () => {
       expect.arrayContaining([
         expect.objectContaining({
           name: "channel_pairing",
-          source: "openclaw",
+          source: "player-one",
         }),
       ]),
     );

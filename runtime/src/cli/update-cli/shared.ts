@@ -3,10 +3,10 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { PLAYER_ONE_CLI_LAUNCHER } from "../../canon/cli-launcher.js";
-import { GATEWAY_PACKAGE_NAMES } from "../../canon/env-names.js";
-import { resolvePlayerOnePackageRoot } from "../../infra/player-one-root.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../../canon/package-name.js";
 import { readPackageName, readPackageVersion } from "../../infra/package-json.js";
 import { normalizePackageTagInput } from "../../infra/package-tag.js";
+import { resolvePlayerOnePackageRoot } from "../../infra/player-one-root.js";
 import { trimLogTail } from "../../infra/restart-sentinel.js";
 import { parseSemver } from "../../infra/runtime-guard.js";
 import { fetchNpmTagVersion } from "../../infra/update-check.js";
@@ -58,12 +58,10 @@ export function parseTimeoutMsOrExit(timeout?: string): number | undefined | nul
 const PLAYER_ONE_REPO_URL = "https://github.com/openclaw/openclaw.git";
 const MAX_LOG_CHARS = 8000;
 
-export const DEFAULT_PACKAGE_NAME = "openclaw";
-// A checkout is the gateway under either of its names (R1 step 4); the npm spec above is not renamed.
-const CORE_PACKAGE_NAMES = new Set(GATEWAY_PACKAGE_NAMES);
+export const DEFAULT_PACKAGE_NAME = PLAYER_ONE_PACKAGE_NAME;
 
 export function normalizeTag(value?: string | null): string | null {
-  return normalizePackageTagInput(value, ["openclaw", DEFAULT_PACKAGE_NAME]);
+  return normalizePackageTagInput(value, [DEFAULT_PACKAGE_NAME]);
 }
 
 export function normalizeVersionTag(tag: string): string | null {
@@ -100,7 +98,7 @@ export async function isGitCheckout(root: string): Promise<boolean> {
 
 export async function isCorePackage(root: string): Promise<boolean> {
   const name = await readPackageName(root);
-  return Boolean(name && CORE_PACKAGE_NAMES.has(name));
+  return name === PLAYER_ONE_PACKAGE_NAME;
 }
 
 export async function isEmptyDir(targetPath: string): Promise<boolean> {
@@ -123,9 +121,9 @@ export function resolveGitInstallDir(): string {
 function resolveDefaultGitDir(): string {
   const home = os.homedir();
   if (home.startsWith("/")) {
-    return path.posix.join(home, "openclaw");
+    return path.posix.join(home, "player-one");
   }
-  return path.join(home, "openclaw");
+  return path.join(home, "player-one");
 }
 
 export function resolveNodeRunner(): string {
@@ -214,7 +212,7 @@ export async function ensureGitCheckout(params: {
     const empty = await isEmptyDir(params.dir);
     if (!empty) {
       throw new Error(
-        `PLAYER_ONE_GIT_DIR points at a non-git directory: ${params.dir}. Set PLAYER_ONE_GIT_DIR to an empty folder or an openclaw checkout.`,
+        `PLAYER_ONE_GIT_DIR points at a non-git directory: ${params.dir}. Set PLAYER_ONE_GIT_DIR to an empty folder or a Player One checkout.`,
       );
     }
 

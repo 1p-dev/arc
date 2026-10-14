@@ -32,7 +32,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { scaleTestTimeout } from "../../test/helpers/timeout-scale.js";
 import { MINIMAL_TEST_GATEWAY_ENV } from "../canon/test-gateway-mode.js";
-import { captureEnv, playerOneEnvNamesToClear } from "../test-utils/env.js";
+import { captureEnv } from "../test-utils/env.js";
 import { getFreePort, installGatewayTestHooks, startGatewayServer } from "./test-helpers.js";
 
 const startResourceMonitor = vi.hoisted(() =>
@@ -59,12 +59,10 @@ vi.mock("./model-pricing-cache.js", async (importOriginal) => ({
 
 installGatewayTestHooks();
 
-// The harness captures the Easy spelling; the OpenClaw twin is the fallback
-// `readPlayerOneEnv` consults, so a case that clears the fact has to clear both.
 let envSnapshot: ReturnType<typeof captureEnv> | undefined;
 
 beforeEach(() => {
-  envSnapshot = captureEnv(playerOneEnvNamesToClear(MINIMAL_TEST_GATEWAY_ENV));
+  envSnapshot = captureEnv([MINIMAL_TEST_GATEWAY_ENV]);
   startResourceMonitor.mockClear();
   startGatewayModelPricingRefresh.mockClear();
 });
@@ -96,9 +94,7 @@ describe("the minimal test gateway", () => {
     "boots fully when nothing opted in (the control, on the same fixture)",
     { timeout: scaleTestTimeout(300_000) },
     async () => {
-      for (const name of playerOneEnvNamesToClear(MINIMAL_TEST_GATEWAY_ENV)) {
-        delete process.env[name];
-      }
+      delete process.env[MINIMAL_TEST_GATEWAY_ENV];
 
       const server = await startGatewayServer(await getFreePort());
       try {

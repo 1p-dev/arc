@@ -124,7 +124,6 @@ describe("registerSubCliCommands", () => {
     const names = program.commands.map((cmd) => cmd.name());
     expect(names).toContain("acp");
     expect(names).toContain("gateway");
-    expect(names).toContain("clawbot");
     expect(registerAcpCli).not.toHaveBeenCalled();
   });
 
@@ -151,7 +150,7 @@ describe("registerSubCliCommands", () => {
   });
 
   it("re-parses argv for lazy subcommands", async () => {
-    const program = createRegisteredProgram(["node", "1p", "nodes", "list"], "openclaw");
+    const program = createRegisteredProgram(["node", "1p", "nodes", "list"], "1p");
 
     expect(program.commands.map((cmd) => cmd.name())).toEqual(["nodes"]);
 
@@ -162,7 +161,7 @@ describe("registerSubCliCommands", () => {
   });
 
   it("replaces placeholder when registering a subcommand by name", async () => {
-    const program = createRegisteredProgram(["node", "1p", "acp", "--help"], "openclaw");
+    const program = createRegisteredProgram(["node", "1p", "acp", "--help"], "1p");
 
     await registerSubCliByName(program, "acp");
 

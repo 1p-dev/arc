@@ -26,7 +26,7 @@ const mocks = vi.hoisted(() => ({
       credential: OAuthCredential;
       metadata?: Record<string, string>;
     }) => {
-      const ref = { source: "vault" as const, provider: "easy", id: `item:${profileId}` };
+      const ref = { source: "vault" as const, provider: "player-one", id: `item:${profileId}` };
       const { access: _access, refresh: _refresh, ...publicCredential } = credential;
       return {
         credential: {

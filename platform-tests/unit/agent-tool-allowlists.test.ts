@@ -376,7 +376,7 @@ describe("agent tool allowlists", () => {
       );
       expect(getTool("chat_folders")).toMatchObject({
         name: "chat_folders",
-        source: "openclaw",
+        source: "player-one",
       });
     });
   });
@@ -517,7 +517,7 @@ describe("agent tool allowlists", () => {
       expect(SANDBOX_BUILTINS).not.toContain("session_reports");
       expect(getTool("session_reports")).toMatchObject({
         name: "session_reports",
-        source: "openclaw",
+        source: "player-one",
       });
     });
   });

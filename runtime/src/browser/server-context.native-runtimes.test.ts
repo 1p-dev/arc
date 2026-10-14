@@ -49,9 +49,9 @@ function makeBrowserState(): BrowserServerState {
       noSandbox: false,
       attachOnly: false,
       ssrfPolicy: { allowPrivateNetwork: true },
-      defaultProfile: "openclaw",
+      defaultProfile: "player-one",
       profiles: {
-        openclaw: { cdpPort: 18800, color: "#FF4500" },
+        "player-one": { cdpPort: 18800, color: "#FF4500" },
       },
     },
     profiles: new Map(),
@@ -79,12 +79,12 @@ async function launchedHarness(pid = 123) {
 
   const state = makeBrowserState();
   const ctx = createBrowserRouteContext({ getState: () => state });
-  const profile = ctx.forProfile("openclaw");
+  const profile = ctx.forProfile("player-one");
   await profile.ensureBrowserAvailable();
   // From here the launched browser answers its own status probes.
   vi.mocked(chromeModule.isChromeReachable).mockResolvedValue(true);
 
-  const runtime = () => state.profiles.get("openclaw");
+  const runtime = () => state.profiles.get("player-one");
   return { state, ctx, profile, running, runtime };
 }
 
@@ -107,7 +107,7 @@ describe("managed browser runtime inventory (#621)", () => {
 
     expect(rest).toEqual([]);
     expect(entry).toEqual({
-      profile: "openclaw",
+      profile: "player-one",
       userDataDir: running.userDataDir,
       pid: 123,
       startedAtMs: running.startedAt,
@@ -186,7 +186,7 @@ describe("managed browser idle stop guards (#621)", () => {
     const state = makeBrowserState();
     const ctx = createBrowserRouteContext({ getState: () => state });
 
-    await expect(ctx.forProfile("openclaw").stopRunningBrowserIfIdle()).resolves.toEqual({
+    await expect(ctx.forProfile("player-one").stopRunningBrowserIfIdle()).resolves.toEqual({
       stopped: false,
       skippedReason: "not-running",
     });
@@ -219,7 +219,7 @@ describe("managed browser idle stop guards (#621)", () => {
 
   it("declines while a visible browser is attached to the profile", async () => {
     const { profile } = await launchedHarness(123);
-    registerVisualBrowserBackend("openclaw", {
+    registerVisualBrowserBackend("player-one", {
       mode: "local",
       noVncPort: 6080,
       cdpUrl: CDP_URL,
@@ -239,7 +239,7 @@ describe("managed browser idle stop guards (#621)", () => {
     const { profile } = await launchedHarness(123);
 
     await withAgentBrowserExecution("agent:main:session", async () => {
-      await withBrowserAgentCall("openclaw", CDP_URL, async () => {
+      await withBrowserAgentCall("player-one", CDP_URL, async () => {
         await expect(profile.stopRunningBrowserIfIdle()).resolves.toEqual({
           stopped: false,
           skippedReason: "active",

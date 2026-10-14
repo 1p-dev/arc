@@ -31,9 +31,7 @@ export function parseScreenRecordPayload(value: unknown): ScreenRecordPayload {
 
 /**
  * The recording's filename carries the CLI's own name, the way the camera and
- * canvas captures beside it do (`nodes-camera.ts`, `nodes-canvas.ts`). It was
- * the one hardcoded `player-one-` prefix left in the media trio, so a run under
- * the Easy name still produced `openclaw-screen-record-*.mp4`.
+ * canvas captures beside it do (`nodes-camera.ts`, `nodes-canvas.ts`).
  */
 export function screenRecordTempPath(opts: { ext: string; tmpDir?: string; id?: string }) {
   const { tmpDir, id, ext } = resolveTempPathParts(opts);

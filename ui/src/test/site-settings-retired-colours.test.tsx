@@ -51,7 +51,7 @@ beforeEach(() => {
     payload: { settings: method === "site.settings.get" ? OLD_RUNTIME_SETTINGS : { ...OLD_RUNTIME_SETTINGS, updatedAt: 2 } },
   }));
   try {
-    window.localStorage.setItem("easy:topbar-icon-color", "#ff00ff");
+    window.localStorage.setItem("player-one:topbar-icon-color", "#ff00ff");
   } catch {
     /* storage refused: the read side has nothing to pick up either */
   }
@@ -59,7 +59,7 @@ beforeEach(() => {
 
 afterEach(() => {
   try {
-    window.localStorage.removeItem("easy:topbar-icon-color");
+    window.localStorage.removeItem("player-one:topbar-icon-color");
   } catch {
     /* nothing to clean */
   }
@@ -99,6 +99,6 @@ describe("the retired Branding colours in the UI's site settings", () => {
       expect(latest?.settings as unknown as Record<string, unknown>).not.toHaveProperty(key);
     }
     // The stopgap no longer writes either: the key is exactly what this test left.
-    expect(window.localStorage.getItem("easy:topbar-icon-color")).toBe("#ff00ff");
+    expect(window.localStorage.getItem("player-one:topbar-icon-color")).toBe("#ff00ff");
   });
 });

@@ -338,7 +338,7 @@ describeLive("openai plugin live", () => {
 
     const text = String(transcription?.text ?? "").toLowerCase();
     expect(text.length).toBeGreaterThan(0);
-    expect(text).toContain("openclaw");
+    expect(text).toContain("player one");
     expect(text).toMatch(/\bok\b/);
   }, 45_000);
 

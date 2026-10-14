@@ -4,10 +4,10 @@
 </picture>
 <br><br>
 
-[![Checks](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml/badge.svg)](https://github.com/agency-agent/agency-agent/actions/workflows/checks.yml)
-[![Runtime image](https://img.shields.io/github/actions/workflow/status/agency-agent/agency-agent/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/agency-agent/agency-agent/actions/workflows/gateway-build.yml)
-[![UI image](https://img.shields.io/github/actions/workflow/status/agency-agent/agency-agent/ui-build.yml?event=push&label=ui%20image)](https://github.com/agency-agent/agency-agent/actions/workflows/ui-build.yml)
-[![Release](https://img.shields.io/github/v/tag/agency-agent/agency-agent?filter=v*&label=release&color=0f766e)](https://github.com/agency-agent/agency-agent/tags)
+[![Checks](https://github.com/1p-dev/1p/actions/workflows/checks.yml/badge.svg)](https://github.com/1p-dev/1p/actions/workflows/checks.yml)
+[![Runtime image](https://img.shields.io/github/actions/workflow/status/1p-dev/1p/gateway-build.yml?event=push&label=runtime%20image)](https://github.com/1p-dev/1p/actions/workflows/gateway-build.yml)
+[![UI image](https://img.shields.io/github/actions/workflow/status/1p-dev/1p/ui-build.yml?event=push&label=ui%20image)](https://github.com/1p-dev/1p/actions/workflows/ui-build.yml)
+[![Release](https://img.shields.io/github/v/tag/1p-dev/1p?filter=v*&label=release&color=0f766e)](https://github.com/1p-dev/1p/tags)
 [![Node](https://img.shields.io/badge/node-%3E%3D22.19.0-339933?logo=node.js&logoColor=white)](.nvmrc)
 [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue)](LICENSE)
 [![Docs](https://img.shields.io/badge/docs-customer%20%26%20technical-6366f1)](https://docs.1p.dev/)
@@ -66,7 +66,7 @@ A complete installation runs all of these. The runtime and the web UI ship as tw
 
 ## Documentation
 
-- [Using Player One](https://docs.1p.dev/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `player-one/1p.dev` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
+- [Using Player One](https://docs.1p.dev/): what the platform does and how to work with it, for the people who run a business on it. The source lives in the `1p-dev/1p.dev` repository, under `docs/` on the `ops/site-restructure` branch, not in this one.
 - [Technical documentation](docs/technical/README.md): architecture, the runtime, each subsystem, Flowdown, the memory stack, generated reference pages, and how to develop, test and operate an installation.
 
 Reference pages are generated from the source tree: [RPC methods](docs/technical/reference/rpc-methods.md), [tools and toolsets](docs/technical/reference/tools.md), [configuration keys](docs/technical/reference/configuration.md), [environment variables](docs/technical/reference/environment.md), [UI routes](docs/technical/reference/ui-routes.md) and [Flowdown lint rules](docs/technical/reference/flowdown-lint-rules.md).
@@ -85,10 +85,10 @@ Reference pages are generated from the source tree: [RPC methods](docs/technical
 
 [SECURITY.md](SECURITY.md) describes the trust model, the boundaries the project relies on, what counts as a vulnerability, how to report one privately, and what an operator must do to run an installation safely.
 
-## Heritage and licence
+## Licence
 
 The Player One name and logo are trademarks of Player One and are not covered by the MIT licence. [TRADEMARKS.md](TRADEMARKS.md) sets out what you may do with them without asking, and what needs permission.
 
-Easy began as its own project and adopted OpenClaw, the open-source agent harness, as the foundation of its runtime, then forked and diverged. It is not an OpenClaw distribution and is not compatible with it: skills, plugins, configuration and stored state do not transfer, and a one-way migration tool is planned. [Heritage](docs/technical/heritage.md) tells the story.
+Player One is its own project and tracks no upstream. [Heritage](docs/technical/heritage.md) tells the story.
 
-Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Easy's own routing, failover, compaction, tool policy and session storage in place of Pi's. Easy is released under the MIT licence (`LICENSE`). The parts derived from OpenClaw keep the original OpenClaw MIT licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.
+Every agent turn executes on an embedded, reduced and modified build of the [Pi](https://github.com/earendil-works/pi) coding agent: Pi's agent loop and tools, with Player One's own routing, failover, compaction, tool policy and session storage in place of Pi's. Player One is released under the MIT licence (`LICENSE`). Code derived from other open-source projects keeps its original licence and copyright notices, which travel with the code, and Pi is credited in `NOTICE`. [Licensing](docs/technical/licensing.md) records what each part of the repository declares and the third-party components worth knowing about.

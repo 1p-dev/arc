@@ -100,8 +100,7 @@ describe("the exact bytes", () => {
   // legal filename character on POSIX -- so that fixture now answers "lives
   // inside" on Windows and "explicit override" on Linux, and pinning either
   // reds on the other platform. The separator normalisation itself is pinned
-  // where it belongs, in `runtime/src/infra/path-guards.test.ts`, and the
-  // spelling-aware branch in `runtime/src/canon/containment-guards-spelling.test.ts`.
+  // where it belongs, in `runtime/src/infra/path-guards.test.ts`.
   it("without the note or a URL, with the config file outside the state dir", () => {
     const result = buildSystemPathPromptSections({
       stateDir: "/data/state",
@@ -120,39 +119,6 @@ describe("the exact bytes", () => {
         "Keep runtime state in the State directory, your own files in the Workspace directory, and skills or credentials in their platform-managed locations. If a required file is missing, check its old location once, recover and verify it in the resolved location, then remove the old copy; never keep using a legacy path, and preserve the old copy if recovery is uncertain.",
       ].join("\n"),
     );
-  });
-
-  // The two lines that name the config file by name used to spell
-  // `1p.json` outright while the line under them printed the resolved
-  // path. On an install whose config is `1p.json` -- which the canon resolver
-  // now prefers -- the agent was told to avoid a file that is not there, and
-  // handed a state-dir listing naming an entry that does not exist. It reads
-  // like the platform calling itself by another name, which is what the
-  // operator saw the model repeat back on 2026-09-03.
-  it("names the config file the install actually has, on both spellings", () => {
-    const easy = buildSystemPathPromptSections({
-      stateDir: "/data/state",
-      configFile: "/data/state/1p.json",
-      workspaceDir: "/workspaces/assistant",
-    });
-
-    expect(player-one.shared).toContain(
-      "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
-    );
-    expect(player-one.shared).toContain("  1p.json (gateway config), agents/ (per-agent runtime state)");
-    expect(player-one.shared).not.toContain("openclaw");
-
-    // The control: an install that really is `1p.json` reads exactly as
-    // it always did, byte for byte. This is a rename of nothing on those hosts.
-    const legacy = buildSystemPathPromptSections({
-      stateDir: "/data/state",
-      configFile: "/data/state/1p.json",
-      workspaceDir: "/workspaces/assistant",
-    });
-    expect(legacy.shared).toContain(
-      "State dir (gateway runtime; read freely; do NOT write `1p.json` directly, use `site_admin` action=`update_config` or `update_agent`): `/data/state`",
-    );
-    expect(legacy.shared).toContain("  1p.json (gateway config), agents/ (per-agent runtime state)");
   });
 
   // The workspace-state marker is a real directory inside every workspace and

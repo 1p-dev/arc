@@ -87,10 +87,8 @@ function readerBefore697(content: string): string | undefined {
   if (raw) {
     try {
       const parsed = JSON.parse(raw) as Record<string, { emoji?: string } | undefined>;
-      for (const key of ["easy", "openclaw"]) {
-        const found = parsed?.[key]?.emoji;
-        if (found) return found;
-      }
+      const found = parsed?.["player-one"]?.emoji;
+      if (found) return found;
     } catch {
       /* multi-line or JSON5 metadata -- the fallback below is what it fell to */
     }

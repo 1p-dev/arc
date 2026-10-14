@@ -4,7 +4,7 @@ import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describePermissionChange } from "../canon/exec-permission-modes.js";
-import { configHomeFileCandidates } from "../canon/paths.js";
+import { resolveConfigHomeFile } from "../canon/paths.js";
 import { resolveCredentialLayout } from "../config/credential-paths.js";
 import {
   resolveCanonicalConfigPath,
@@ -14,7 +14,7 @@ import {
 } from "../config/paths.js";
 import { resolveOrchestrationDbPath } from "../player-one-db/orchestration-store-path.js";
 import { resolveBoundaryPath, type ResolvedBoundaryPathKind } from "./boundary-path.js";
-import { execApprovalsPathCandidates } from "./exec-approvals.js";
+import { resolveExecApprovalsPath } from "./exec-approvals.js";
 import { sameFileIdentity } from "./file-identity.js";
 import {
   openFileWithinRoot,
@@ -257,17 +257,16 @@ function buildDefaultProtectedPathSpecs(params: {
     legacyHomeDir: params.homedir(),
   });
   // The single-store provider auth store is under the config home, not the
-  // state dir, and the config home is spelt `~/.easy` or `~/.openclaw`: every
-  // spelling is covered, whichever one this installation uses.
+  // state dir.
   const canonicalAuthDirs = new Set([
     path.join(params.homedir(), ".1p", "agents", "default", "agent"),
-    ...configHomeFileCandidates(path.join("agents", "default", "agent"), params.env, params.homedir),
+    resolveConfigHomeFile(path.join("agents", "default", "agent"), params.env, params.homedir),
   ]);
   // The environment files the runtime loads at boot (`infra/dotenv.ts`,
   // `cli/dotenv.ts`); they hold credentials such as the Fold endpoint key.
   const envFiles = new Set([
     path.join(stateDir, ".env"),
-    ...configHomeFileCandidates(".env", params.env, params.homedir),
+    resolveConfigHomeFile(".env", params.env, params.homedir),
   ]);
   const rcloneHome = params.env.WORKSPACE_SYNC_RCLONE_HOME?.trim() || path.join(stateDir, "rclone");
   const rcloneConfig = params.env.RCLONE_CONFIG?.trim();
@@ -275,7 +274,7 @@ function buildDefaultProtectedPathSpecs(params: {
   // it writes (`backup/restore-roots.ts`): the state dir and the config home.
   const restoreDirs = new Set([
     path.join(stateDir, ".restore"),
-    ...configHomeFileCandidates(".restore", params.env, params.homedir),
+    resolveConfigHomeFile(".restore", params.env, params.homedir),
   ]);
   const uploadSessionsDir = resolveUploadSessionsDir();
   const explicitVaultKey = params.env.PLAYER_ONE_VAULT_KEY_FILE?.trim();
@@ -324,13 +323,10 @@ function buildDefaultProtectedPathSpecs(params: {
     ...sqlitePathSpecs(resolveOrchestrationDbPath({ stateDir }), "orchestration store"),
     ...sqlitePathSpecs(path.join(stateDir, "resource-monitor", "history.db"), "resource history store"),
     ...[...configPaths].map((configPath) => exactPathSpec(configPath, "gateway config")),
-    // The approvals file wherever it may be (it follows the config home), and
-    // the per-agent tool settings. The agent records and the tool-group
-    // database are covered above, by the agents tree and the orchestration
-    // store.
-    ...execApprovalsPathCandidates({ env: params.env, homedir: params.homedir }).map((approvalsPath) =>
-      permissionFileSpec(approvalsPath, "the approvals file"),
-    ),
+    // The approvals file (it follows the config home), and the per-agent tool
+    // settings. The agent records and the tool-group database are covered
+    // above, by the agents tree and the orchestration store.
+    permissionFileSpec(resolveExecApprovalsPath({ env: params.env, homedir: params.homedir }), "the approvals file"),
     permissionFileSpec(path.join(stateDir, "plugin-state.json"), "the tool settings"),
     ...credentialLayout.allCredentialDirs.map((credentialDir) =>
       treePathSpec(credentialDir, "gateway credential store"),

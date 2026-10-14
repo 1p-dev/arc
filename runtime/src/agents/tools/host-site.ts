@@ -172,7 +172,7 @@ function warnRegistryFault(action: string, err: unknown): void {
   const repeated =
     last?.signature === signature && last.suppressed > 0 ? ` (and ${last.suppressed} more since the last line)` : "";
   gs.__hostSiteLastFault = { signature, atMs: now, suppressed: 0 };
-  warnHosting(`[easy] hosting: registry ${action} failed at ${where}: ${reason}${repeated}`);
+  warnHosting(`[player-one] hosting: registry ${action} failed at ${where}: ${reason}${repeated}`);
 }
 
 /**
@@ -396,7 +396,7 @@ async function getMount(id: string): Promise<SiteMount | undefined> {
     // Fire-and-forget: the eviction already applies in memory, and a request
     // must not fail because the registry write did. Next persist re-tries it.
     void persistMounts(map).catch((err) => {
-      console.warn(`[easy] hosting: failed to persist expiry of ${id}: ${String(err)}`);
+      console.warn(`[player-one] hosting: failed to persist expiry of ${id}: ${String(err)}`);
     });
     return undefined;
   }
@@ -679,7 +679,7 @@ function buildPlayerOneShim(mount: SiteMount): string {
   var TOKEN = ${tokenJson};
   var BASE = ${baseJson};
   if (!TOKEN) {
-    console.warn("[easy] this mount was created without interactive-page wiring; posts will fail");
+    console.warn("[player-one] this mount was created without interactive-page wiring; posts will fail");
   }
   async function post(payload) {
     if (!payload || typeof payload !== "object") {
@@ -972,7 +972,7 @@ async function mountsForBestEffortWrite(context: string): Promise<Map<string, Si
   try {
     return await loadMounts();
   } catch {
-    warnHosting(`[easy] hosting: skipped ${context} while the registry is unreadable`);
+    warnHosting(`[player-one] hosting: skipped ${context} while the registry is unreadable`);
     return undefined;
   }
 }

@@ -102,7 +102,7 @@ const VALID_ARGS: Record<string, Record<string, unknown>> = {
   tool_test: { name: "sandbox_probe_tool", input: {} },
   tool_secret_set: {
     name: "probe_secret",
-    ref: { source: "vault", provider: "easy", id: "probe-item" },
+    ref: { source: "vault", provider: "player-one", id: "probe-item" },
   },
   tool_secret_list: {},
   tool_secret_delete: { name: "probe_secret" },

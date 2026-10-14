@@ -178,12 +178,8 @@ export function registerBrowserBasicRoutes(app: BrowserRouteRegistrar, ctx: Brow
     if (!name) {
       return jsonError(res, 400, "name is required");
     }
-    if (driver && driver !== "openclaw" && driver !== "clawd" && driver !== "existing-session") {
-      return jsonError(
-        res,
-        400,
-        `unsupported profile driver "${driver}"; use "openclaw", "clawd", or "existing-session"`,
-      );
+    if (driver && driver !== "player-one" && driver !== "existing-session") {
+      return jsonError(res, 400, `unsupported profile driver "${driver}"; use "player-one" or "existing-session"`);
     }
 
     await withProfilesServiceMutation({
@@ -195,12 +191,7 @@ export function registerBrowserBasicRoutes(app: BrowserRouteRegistrar, ctx: Brow
           color: color || undefined,
           cdpUrl: cdpUrl || undefined,
           userDataDir: userDataDir || undefined,
-          driver:
-            driver === "existing-session"
-              ? "existing-session"
-              : driver === "openclaw" || driver === "clawd"
-                ? "openclaw"
-                : undefined,
+          driver: driver === "player-one" || driver === "existing-session" ? driver : undefined,
         }),
     });
   });

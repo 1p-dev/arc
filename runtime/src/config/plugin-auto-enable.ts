@@ -3,6 +3,7 @@ import path from "node:path";
 import { normalizeProviderId } from "../agents/model-selection.js";
 import { isReservedChannelConfigKey } from "../canon/channel-ids.js";
 import { getChatChannelMeta, listChatChannels, normalizeChatChannelId } from "../channels/registry.js";
+import { MANIFEST_KEY } from "../compat/legacy-names.js";
 import { loadPluginManifestRegistry, type PluginManifestRegistry } from "../plugins/manifest-registry.js";
 import { isRecord, resolveConfigDir, resolveUserPath } from "../utils.js";
 import { isChannelConfigured } from "./channel-configured.js";
@@ -179,10 +180,11 @@ function parseExternalCatalogChannelEntries(raw: unknown): ExternalCatalogChanne
 
   const channels: ExternalCatalogChannelEntry[] = [];
   for (const entry of list) {
-    if (!isRecord(entry) || !isRecord(entry.openclaw) || !isRecord(entry.openclaw.channel)) {
+    const manifest = isRecord(entry) ? entry[MANIFEST_KEY] : undefined;
+    if (!isRecord(manifest) || !isRecord(manifest.channel)) {
       continue;
     }
-    const channel = entry.openclaw.channel;
+    const channel = manifest.channel;
     const id = typeof channel.id === "string" ? channel.id.trim() : "";
     if (!id) {
       continue;

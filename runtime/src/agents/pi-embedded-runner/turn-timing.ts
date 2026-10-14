@@ -1,6 +1,5 @@
-// G1 patch: per-turn latency instrumentation, enabled via PLAYER_ONE_TURN_TIMING=1
-// (or PLAYER_ONE_TURN_TIMING=1). Off by default; every entry point is a single
-// env test when disabled.
+// G1 patch: per-turn latency instrumentation, enabled via PLAYER_ONE_TURN_TIMING=1.
+// Off by default; every entry point is a single env test when disabled.
 //
 // Logs one `[turn-timing]` line per pipeline stage so a "delay before the
 // response starts" can be attributed from the runtime journal:
@@ -23,7 +22,6 @@
 // different modules in the same process.
 
 import type { StreamFn } from "@earendil-works/pi-agent-core";
-import { PLAYER_ONE_TURN_TIMING_ENV, readPlayerOneEnv } from "../../canon/env-names.js";
 import { log } from "./logger.js";
 
 type TurnTimingMarks = {
@@ -36,10 +34,7 @@ type TurnTimingMarks = {
 const MAX_ENTRIES = 200;
 
 export function turnTimingEnabled(): boolean {
-  // Through the canon pair (1.2 flip, 2026-09-02): PLAYER_ONE_TURN_TIMING wins, the
-  // legacy spelling stays accepted, and the inline dual-read this replaced is
-  // exactly what the canon-table-only rule forbids.
-  const raw = readPlayerOneEnv(process.env, PLAYER_ONE_TURN_TIMING_ENV) ?? "";
+  const raw = process.env.PLAYER_ONE_TURN_TIMING?.trim() ?? "";
   return /^(1|true|yes|on)$/i.test(raw);
 }
 

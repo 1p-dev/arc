@@ -38,7 +38,7 @@ function writeBundledPlugin(id: string): void {
   mkdirReadable(dir);
   fs.writeFileSync(
     path.join(dir, "package.json"),
-    JSON.stringify({ name: `@player-one-test/${id}`, openclaw: { extensions: ["./index.cjs"] } }, null, 2),
+    JSON.stringify({ name: `@player-one-test/${id}`, "player-one": { extensions: ["./index.cjs"] } }, null, 2),
     "utf-8",
   );
   fs.writeFileSync(
@@ -147,7 +147,9 @@ describe("an activating load with cache: false", () => {
   it("still discovers afresh, finding a plugin added since the last build without any clear", () => {
     writeBundledPlugin("alpha");
     const ids = ["alpha", "late"];
-    expect(loadPlayerOnePlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.id)).toEqual(["alpha"]);
+    expect(loadPlayerOnePlugins({ workspaceDir: root, config: config(ids) }).plugins.map((p) => p.id)).toEqual([
+      "alpha",
+    ]);
 
     writeBundledPlugin("late");
 

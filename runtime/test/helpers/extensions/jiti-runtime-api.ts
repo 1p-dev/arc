@@ -5,18 +5,10 @@ import ts from "typescript";
 
 const JITI_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts", ".mtsx", ".ctsx", ".js", ".mjs", ".cjs", ".json"] as const;
 
-// Both package names the SDK answers to (R1 step 4): the canonical `easy` and,
-// for one release, `openclaw`. A source file may import either spelling, and
-// the alias table this helper builds carries every exported subpath under both.
-const PLUGIN_SDK_SPECIFIER_PREFIXES = ["player-one/plugin-sdk/", "player-one/plugin-sdk/"] as const;
+const PLUGIN_SDK_SPECIFIER_PREFIX = "player-one/plugin-sdk/";
 
 function pluginSdkSubpathOf(specifier: string): string | null {
-  for (const prefix of PLUGIN_SDK_SPECIFIER_PREFIXES) {
-    if (specifier.startsWith(prefix)) {
-      return specifier.slice(prefix.length);
-    }
-  }
-  return null;
+  return specifier.startsWith(PLUGIN_SDK_SPECIFIER_PREFIX) ? specifier.slice(PLUGIN_SDK_SPECIFIER_PREFIX.length) : null;
 }
 const SOURCE_MODULE_EXTENSIONS = [".ts", ".tsx", ".mts", ".cts"] as const;
 
@@ -166,8 +158,8 @@ function collectPluginSdkAliases(params: { modulePath: string; root: string }): 
   visitModule(params.modulePath, true);
 
   const aliasEntries = new Map<string, string>();
-  for (const specifier of listPluginSdkExportedSubpaths(params.root).flatMap((subpath) =>
-    PLUGIN_SDK_SPECIFIER_PREFIXES.map((prefix) => `${prefix}${subpath}`),
+  for (const specifier of listPluginSdkExportedSubpaths(params.root).map(
+    (subpath) => `${PLUGIN_SDK_SPECIFIER_PREFIX}${subpath}`,
   )) {
     if (realSpecifiers.has(specifier)) {
       const subpath = pluginSdkSubpathOf(specifier) ?? "";

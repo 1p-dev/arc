@@ -24,7 +24,7 @@ import type { GatewayRequestHandlers } from "./types.js";
 
 /**
  * `inbox.read`: what Player One's agents have said to a coding harness, since the
- * harness last looked (planning/player-one-mcp/README.md, "Easy to the harness").
+ * harness last looked (planning/player-one-mcp/README.md, "Player One to the harness").
  *
  * THE CHAT IS THE INBOX. Nothing here is stored. An agent's message to a harness
  * is the delivery mirror's row in the agent's chat with it, and a reply in a

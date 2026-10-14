@@ -46,7 +46,7 @@ function configureCandidateSortKey(candidate: ConfigureCandidate): string {
     const agentId = candidate.agentId ?? "";
     return `auth-profiles:${agentId}:${candidate.path}`;
   }
-  return `openclaw:${candidate.path}`;
+  return `player-one:${candidate.path}`;
 }
 
 function resolveAuthProfileProvider(store: AuthProfileStore, pathSegments: string[]): string | undefined {

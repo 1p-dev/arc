@@ -13,7 +13,7 @@ import {
 
 const ROOT_DIR = path.parse(process.cwd()).root;
 const CONFIG_DIR = path.join(ROOT_DIR, "config");
-const ETC_PLAYER_ONE_DIR = path.join(ROOT_DIR, "etc", "openclaw");
+const ETC_PLAYER_ONE_DIR = path.join(ROOT_DIR, "etc", "player-one");
 const SHARED_DIR = path.join(ROOT_DIR, "shared");
 
 const DEFAULT_BASE_PATH = path.join(CONFIG_DIR, "1p.json");
@@ -617,10 +617,7 @@ describe("security: path traversal protection (CWE-22)", () => {
         );
         await fs.symlink(realRoot, linkRoot, process.platform === "win32" ? "junction" : undefined);
 
-        const result = resolveConfigIncludes(
-          { $include: "./includes/extra.json5" },
-          path.join(linkRoot, "1p.json"),
-        );
+        const result = resolveConfigIncludes({ $include: "./includes/extra.json5" }, path.join(linkRoot, "1p.json"));
         expect(result).toEqual({ logging: { redactSensitive: "tools" } });
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
@@ -649,9 +646,9 @@ describe("security: path traversal protection (CWE-22)", () => {
           throw err;
         }
 
-        expect(() =>
-          resolveConfigIncludes({ $include: "./extra.json5" }, path.join(configDir, "1p.json")),
-        ).toThrow(/security checks|hardlink/i);
+        expect(() => resolveConfigIncludes({ $include: "./extra.json5" }, path.join(configDir, "1p.json"))).toThrow(
+          /security checks|hardlink/i,
+        );
       } finally {
         await fs.rm(tempRoot, { recursive: true, force: true });
       }

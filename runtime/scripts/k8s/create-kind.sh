@@ -15,7 +15,7 @@
 set -euo pipefail
 
 # Defaults
-CLUSTER_NAME="openclaw"
+CLUSTER_NAME="player-one"
 CONTAINER_CMD=""
 DELETE=false
 
@@ -37,7 +37,7 @@ Usage: $(basename "$0") [OPTIONS]
 
 
 Options:
-  --name NAME          Cluster name (default: Player One)
+  --name NAME          Cluster name (default: player-one)
   --delete             Delete the cluster instead of creating it
   -h, --help           Show this help message
 

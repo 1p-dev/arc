@@ -5,15 +5,9 @@ import { afterEach, describe, expect, it } from "vitest";
 import { resolveCredentialLayout } from "./credential-paths.js";
 
 /**
- * Which directory the config home is under a given HOME is the canon ladder's
- * answer, not this module's: an existing `.1p` wins and is never moved,
- * and a home with nothing in it is born on `.1p` (03652c89d, "feat(canon):
- * [BEHAVIOUR] fresh installs are born on the Player One names").
- *
- * Before that flip every home answered `.1p`, so these fixtures could
- * name homes that do not exist -- `/home/node`, `/srv/player-one`, `/explicit/root`
- * -- and still read as the historical tree. The answer now depends on what is
- * on disk, so every case builds a real home and says which install shape it is.
+ * Which directory the config home is under a given HOME is the canon's
+ * answer, not this module's: `<home>/.1p`. Every case builds a real home and
+ * says which install shape it is.
  * The state dir stays an unrelated absolute path where the case is about the
  * split: nothing resolves it against the filesystem.
  */
@@ -154,13 +148,8 @@ describe("resolveCredentialLayout", () => {
     });
   });
 
-  /**
-   * The other end of the ladder, and the control that no name is hard-coded
-   * here: every case above seeds `.1p` and gets it back, this one seeds
-   * nothing and gets `.1p`. A resolver that stopped consulting the
-   * filesystem fails one side of the pair whichever name it froze on.
-   */
-  it("puts the legacy credentials root on the Player One name under a fresh home", () => {
+  /** A home with nothing in it gets `.1p` too. */
+  it("puts the legacy credentials root under .1p in a fresh home", () => {
     const home = freshHome();
     const layout = resolveCredentialLayout({ env: { HOME: home } });
 

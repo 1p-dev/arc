@@ -6,7 +6,7 @@ metadata:
   player-one:
     emoji: "🔧"
 tier: deferred
-tags: [fold, easy, runtime, workspace, attach, detach, tools]
+tags: [fold, player-one, runtime, workspace, attach, detach, tools]
 disable-model-invocation: true
 ---
 

@@ -16,7 +16,7 @@ vi.mock("../../runtime/src/knowledge/fold-sources/default-service.js", () => ({
 
 const CAPTURED_REF = {
   source: "vault",
-  provider: "easy",
+  provider: "player-one",
   id: "captured-fold-item",
 } as const;
 

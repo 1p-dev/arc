@@ -16,7 +16,7 @@ import { PAGE_SPLIT, readPanelsSplit, savePanelsSplit } from "./panels-split";
 import type { PanelsState } from "./types";
 import type { PanelOpenInput } from "./usePanels";
 
-const COLLAPSED_PREFIX = "easy:page-tabs-collapsed:";
+const COLLAPSED_PREFIX = "player-one:page-tabs-collapsed:";
 
 function readCollapsed(scope: string | null): boolean {
   if (!scope) return false;

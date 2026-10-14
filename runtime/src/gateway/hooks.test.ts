@@ -69,7 +69,7 @@ describe("gateway hooks helpers", () => {
     const cfg = {
       hooks: {
         enabled: true,
-        token: { source: "vault", provider: "easy", id: "hook-token-item" },
+        token: { source: "vault", provider: "player-one", id: "hook-token-item" },
       },
     } as PlayerOneConfig;
     expect(() => resolveHooksConfig(cfg)).toThrow(/hooks\.token: unresolved SecretRef/);
@@ -94,34 +94,6 @@ describe("gateway hooks helpers", () => {
     const req3 = { headers: {} } as unknown as IncomingMessage;
     const result3 = extractHookToken(req3);
     expect(result3).toBeUndefined();
-  });
-
-  test("extractHookToken takes the Player One spelling of the token header", () => {
-    const playerOneOnly = {
-      headers: { "x-player-one-token": "player-one-header" },
-    } as unknown as IncomingMessage;
-    expect(extractHookToken(playerOneOnly)).toBe("player-one-header");
-
-    // Both sent: the Player One value wins. A shipped skill still documents the
-    // legacy name, so both keep working.
-    const both = {
-      headers: { "x-player-one-token": "player-one-header", "x-player-one-token": "legacy-header" },
-    } as unknown as IncomingMessage;
-    expect(extractHookToken(both)).toBe("player-one-header");
-  });
-
-  test("extractHookToken takes the Player One spelling of the token header", () => {
-    const playerOneOnly = {
-      headers: { "x-player-one-token": "player-one-header" },
-    } as unknown as IncomingMessage;
-    expect(extractHookToken(playerOneOnly)).toBe("player-one-header");
-
-    // Both sent: the Player One value wins. A shipped skill still documents the
-    // legacy name, so both keep working.
-    const both = {
-      headers: { "x-player-one-token": "player-one-header", "x-player-one-token": "legacy-header" },
-    } as unknown as IncomingMessage;
-    expect(extractHookToken(both)).toBe("player-one-header");
   });
 
   test("normalizeWakePayload trims + validates", () => {

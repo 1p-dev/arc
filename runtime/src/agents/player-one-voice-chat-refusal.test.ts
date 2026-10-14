@@ -35,7 +35,7 @@ function storeAfterSync(): AuthProfileStore {
       [PLAYER_ONE_VOICE_PROFILE_ID]: {
         type: "api_key",
         provider: PLAYER_ONE_VOICE_PROVIDER_ID,
-        keyRef: { source: "vault", provider: "easy", id: "managed-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "managed-item" },
         metadata: {
           vaultCutover: "player-one-vault-v1",
           vaultCutoverMode: "secure",

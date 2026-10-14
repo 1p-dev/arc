@@ -5,8 +5,6 @@
  * this module scans for orphaned sessions (those with `abortedLastRun: true`
  * that are still tracked as active in the subagent registry) and sends a
  * synthetic resume message to restart their work.
- *
- * @see https://github.com/openclaw/openclaw/issues/47711
  */
 
 import crypto from "node:crypto";

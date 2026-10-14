@@ -101,7 +101,7 @@ export async function updateWizardCommand(opts: UpdateWizardOptions = {}): Promi
         const empty = await isEmptyDir(gitDir);
         if (!empty) {
           defaultRuntime.error(
-            `PLAYER_ONE_GIT_DIR points at a non-git directory: ${gitDir}. Set PLAYER_ONE_GIT_DIR to an empty folder or an openclaw checkout.`,
+            `PLAYER_ONE_GIT_DIR points at a non-git directory: ${gitDir}. Set PLAYER_ONE_GIT_DIR to an empty folder or a Player One checkout.`,
           );
           defaultRuntime.exit(1);
           return;

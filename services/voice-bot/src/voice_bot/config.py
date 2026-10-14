@@ -99,9 +99,6 @@ class AppConfig:
 
 
 def load_config() -> AppConfig:
-    # Both spellings, Player One first, from the one env helper in `wire.py`: this
-    # voice-bot is shared, so its environment can have been written by a
-    # deployment of any age.
     player_one_gateway_token = gateway_token()
 
     runtime = RuntimeConfig(

@@ -547,7 +547,7 @@ describe("resolveEffectiveEnableState for a bundled web-search plugin", () => {
   // plugins.entries.brave.enabled by hand, and search fell back to DuckDuckGo's
   // bot challenge. Its key now switches it on, read where the search tool reads
   // one; the denylist, entries.<id>.enabled=false and the allowlist still win.
-  const vaultRef = { source: "vault", provider: "easy", id: "9f1c2d3e-0000-4000-8000-000000000001" } as const;
+  const vaultRef = { source: "vault", provider: "player-one", id: "9f1c2d3e-0000-4000-8000-000000000001" } as const;
   const enabledByKey = { enabled: true, reason: "enabled by its key" };
   const disabledByDefault = { enabled: false, reason: "bundled (disabled by default)" };
 

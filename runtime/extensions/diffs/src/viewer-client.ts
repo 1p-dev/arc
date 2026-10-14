@@ -2,7 +2,7 @@ import { FileDiff, preloadHighlighter } from "@pierre/diffs";
 import type { FileContents, FileDiffMetadata, FileDiffOptions, SupportedLanguages } from "@pierre/diffs";
 import type { DiffViewerPayload, DiffLayout, DiffTheme } from "./types.js";
 import { parseViewerPayloadJson } from "./viewer-payload.js";
-import { ACCEPTED_VIEWER_ERROR_DATASET_KEYS, ACCEPTED_VIEWER_READY_DATASET_KEYS } from "./viewer-ready-flags.js";
+import { VIEWER_ERROR_DATASET_KEY, VIEWER_READY_DATASET_KEY } from "./viewer-ready-flags.js";
 
 type ViewerState = {
   theme: DiffTheme;
@@ -281,16 +281,9 @@ async function hydrateViewer(): Promise<void> {
 async function main(): Promise<void> {
   try {
     await hydrateViewer();
-    // Both keys, so the flag is readable by a build on either side of the R2
-    // rename. The bundle in assets/ is built out of band, so the reader cannot
-    // assume this file and that bundle moved together.
-    for (const key of ACCEPTED_VIEWER_READY_DATASET_KEYS) {
-      document.documentElement.dataset[key] = "true";
-    }
+    document.documentElement.dataset[VIEWER_READY_DATASET_KEY] = "true";
   } catch (error) {
-    for (const key of ACCEPTED_VIEWER_ERROR_DATASET_KEYS) {
-      document.documentElement.dataset[key] = "true";
-    }
+    document.documentElement.dataset[VIEWER_ERROR_DATASET_KEY] = "true";
     console.error("Failed to hydrate diff viewer", error);
   }
 }

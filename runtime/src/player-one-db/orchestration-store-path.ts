@@ -6,7 +6,7 @@
  * the connection, so the path lives here and the store imports it.
  *
  * Resolved through the state-dir canon, never `os.homedir()`: on a k8s tenant
- * `EASY_STATE_DIR` is `/data/state` and is not `$HOME/.openclaw`, and
+ * `PLAYER_ONE_STATE_DIR` is `/data/state` and is not `$HOME/.1p`, and
  * deriving the path from the home directory put this database in a different
  * tree from everything else the runtime persists (2026-06-14). The container
  * preflight passes an explicit state dir because it runs before any

@@ -3,7 +3,7 @@ kind: PersistentVolumeClaim
 metadata:
   name: player-one-home-pvc
   labels:
-    app: openclaw
+    app: player-one
 spec:
   accessModes:
     - ReadWriteOnce

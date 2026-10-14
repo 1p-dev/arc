@@ -48,7 +48,7 @@ describe("session transcript sequence tracker", () => {
     );
     expect(getSessionTranscriptSeqForEntry(sessionManager, midTurnMessageId)).toBe(7);
 
-    const unrelatedCustomId = sessionManager.appendCustomEntry("openclaw:prompt-error", {});
+    const unrelatedCustomId = sessionManager.appendCustomEntry("player-one:prompt-error", {});
     expect(getSessionTranscriptSeqForEntry(sessionManager, unrelatedCustomId)).toBeUndefined();
 
     const hiddenMidTurnId = sessionManager.appendCustomMessageEntry("player-one.mid_turn_message", "hidden", false, {});
@@ -118,7 +118,7 @@ describe("session transcript sequence tracker", () => {
         role: "assistant",
         content: [{ type: "text", text: "hello back" }],
         api: "openai-responses",
-        provider: "openclaw",
+        provider: "player-one",
         model: "test",
         stopReason: "stop",
         timestamp: 2,

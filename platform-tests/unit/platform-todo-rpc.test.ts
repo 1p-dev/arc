@@ -19,7 +19,6 @@ import * as nodeFs from "node:fs";
 import * as nodeOs from "node:os";
 import * as nodePath from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { PLAYER_ONE_STATE_DIR_ENV } from "../../runtime/src/canon/env-names.js";
 
 import { resolveStorePath, SessionStore } from "../../runtime/src/config/sessions.js";
 import { todoHandlers } from "../../runtime/src/gateway/server-methods/todo.js";
@@ -49,13 +48,10 @@ function literalStorePath(stateDir: string, agentId: string): string {
 
 beforeAll(() => {
   root = nodeFs.mkdtempSync(nodePath.join(nodeOs.tmpdir(), "platform-todo-rpc-"));
-  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR"]) {
     previousEnv[name] = process.env[name];
   }
-  // The Player One name carries the fixture; the legacy twin is cleared (composed
-  // from the canon pair).
   process.env.PLAYER_ONE_STATE_DIR = nodePath.join(root, "state");
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
   nodeFs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
 });
 

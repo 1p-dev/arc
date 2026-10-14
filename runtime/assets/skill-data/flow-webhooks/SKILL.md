@@ -224,7 +224,7 @@ Compiler emits triggerSubscriptions:
       eventType: "webhook.fired",
       name: "github-push",
       filter: { name: "github-push" },
-      signingSecretRef: { source: "vault", provider: "easy", id: "<item-id>" },
+      signingSecretRef: { source: "vault", provider: "player-one", id: "<item-id>" },
       signingHeader: "x-hub-signature-256",
       signingAlgorithm: "sha256" }
   ]
@@ -304,7 +304,7 @@ Three places to look when a webhook didn't fire:
 
 | Symptom | Where to look |
 |---|---|
-| Artifact never resumed | `sqlite3 "${EASY_STATE_DIR:-$HOME/.openclaw}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
+| Artifact never resumed | `sqlite3 "${PLAYER_ONE_STATE_DIR:-$HOME/.1p}/jobs/orchestration.db" "SELECT name, runId, expiresAt, revokedAt, revokedReason, fireCount, lastFiredAt FROM webhook_registrations WHERE runId='<runId>';"` — was the row created? Is it revoked already? |
 | External service POSTed but row didn't see it | `logs_query` filtered to the delivery window, looking for `[runtime webhook]` and the `name`. The handler logs every call. `journalctl` is not available on container tenants. Also check Traefik / reverse-proxy logs to confirm the request actually reached the runtime. |
 | `register()` returned `{ok:false}` | Read `result.error` and `result.reason`. `feature_unavailable` means `PLAYER_ONE_PUBLIC_URL` isn't set; `invalid_input` means `expiryMs` was missing/invalid; `name_in_use` is essentially impossible (collision on 16 bytes of entropy) but indicates retry. |
 

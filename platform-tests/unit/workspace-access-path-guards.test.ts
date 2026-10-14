@@ -19,15 +19,6 @@ import { isPathWithinWorkspace } from "../../runtime/src/workspaces/access.js";
  * `/srv/ws-archive` share a string prefix and are unrelated directories. A
  * `startsWith` without the separator would treat the second as inside the
  * first.
- *
- * AMENDED 2026-09-02 (lane/resolver-containment) from "lexical" to
- * "spelling-aware lexical". The arithmetic below is unchanged for every root
- * outside the config home -- which is every case in the first describe, and
- * every tenant -- but a Workspace root under `~/.easy` or `~/.openclaw` now
- * matches a target written with the other name, because after the 2026-09-02
- * resolver ruling those are two spellings of ONE directory and the raw
- * predicate answered "outside every Workspace" for paths that were inside one.
- * The second describe is that half of the contract, with its controls.
  */
 
 describe("isPathWithinWorkspace", () => {
@@ -77,82 +68,5 @@ describe("isPathWithinWorkspace", () => {
     // the current working directory rather than as bare strings.
     expect(isPathWithinWorkspace("ws", "ws/notes.txt")).toBe(true);
     expect(isPathWithinWorkspace("ws", "ws-archive/notes.txt")).toBe(false);
-  });
-});
-
-describe("isPathWithinWorkspace across the two spellings of the config home", () => {
-  const HOME = "/home/probe";
-  const playerOneRoot = `${HOME}/.1p/workspaces/bay`;
-  const oldRoot = `${HOME}/.1p/workspaces/bay`;
-
-  function underHome<T>(fn: () => T): T {
-    const previousHome = process.env.HOME;
-    const previousUserProfile = process.env.USERPROFILE;
-    const previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
-    process.env.HOME = HOME;
-    process.env.USERPROFILE = HOME;
-    delete process.env.PLAYER_ONE_HOME;
-    try {
-      return fn();
-    } finally {
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
-      if (previousUserProfile === undefined) delete process.env.USERPROFILE;
-      else process.env.USERPROFILE = previousUserProfile;
-      if (previousPlayerOneHome === undefined) delete process.env.PLAYER_ONE_HOME;
-      else process.env.PLAYER_ONE_HOME = previousPlayerOneHome;
-    }
-  }
-
-  it("matches a persisted root against a target derived under the other name", () => {
-    // The mai shape: the row was written before the flip, the target is
-    // derived after it. Raw, every file tool answered "not inside any
-    // Workspace" and the agent surface failed closed.
-    underHome(() => {
-      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/notes.txt`)).toBe(true);
-      expect(isPathWithinWorkspace(playerOneRoot, `${oldRoot}/notes.txt`)).toBe(true);
-      expect(isPathWithinWorkspace(oldRoot, playerOneRoot)).toBe(true);
-    });
-  });
-
-  it("still refuses a sibling, a parent and an escape in the twin spelling (negative controls)", () => {
-    underHome(() => {
-      // The sibling-prefix rule survives the widening: a separator boundary is
-      // still required, in every spelling.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/bay-archive`)).toBe(false);
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/bayx/notes.txt`)).toBe(false);
-      // A sibling Workspace under the other name is not this Workspace.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces/other/notes.txt`)).toBe(false);
-      // The parent, and an escape out through `..`.
-      expect(isPathWithinWorkspace(oldRoot, `${HOME}/.1p/workspaces`)).toBe(false);
-      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/../../../.ssh/id_rsa`)).toBe(false);
-      // Somewhere else entirely.
-      expect(isPathWithinWorkspace(oldRoot, "/etc/passwd")).toBe(false);
-    });
-  });
-
-  it("leaves a root outside the config home single-spelled (tenants unchanged)", () => {
-    underHome(() => {
-      // A tenant's Workspace lives under its PVC, has one name, and gains no
-      // twin: a config-home path must not reach into it.
-      expect(isPathWithinWorkspace("/data/workspaces/bay", "/data/workspaces/bay/notes.txt")).toBe(
-        true,
-      );
-      expect(isPathWithinWorkspace("/data/workspaces/bay", `${oldRoot}/notes.txt`)).toBe(false);
-      expect(isPathWithinWorkspace(oldRoot, "/data/workspaces/bay/notes.txt")).toBe(false);
-    });
-  });
-
-  it("is unchanged when HOME is somewhere else (the widening is anchored at the home)", () => {
-    // Without the fixture home in place, `~/.easy` and `~/.openclaw` are just
-    // two ordinary directories and neither contains the other.
-    const previousHome = process.env.HOME;
-    process.env.HOME = "/home/someone-else";
-    try {
-      expect(isPathWithinWorkspace(oldRoot, `${playerOneRoot}/notes.txt`)).toBe(false);
-    } finally {
-      if (previousHome === undefined) delete process.env.HOME;
-      else process.env.HOME = previousHome;
-    }
   });
 });

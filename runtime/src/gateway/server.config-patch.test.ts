@@ -100,7 +100,7 @@ describe("gateway config methods", () => {
     const { createConfigIO, writeConfigFile } = await import("../config/config.js");
     const configPath = createConfigIO().configPath;
     const previousRaw = await fs.readFile(configPath, "utf-8").catch(() => null);
-    const ref = { source: "vault", provider: "easy", id: "vault-item-441" };
+    const ref = { source: "vault", provider: "player-one", id: "vault-item-441" };
     try {
       await writeConfigFile({
         channels: { slack: { enabled: false, botToken: ref } },

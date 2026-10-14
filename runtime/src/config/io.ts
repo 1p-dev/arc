@@ -324,11 +324,11 @@ export async function tightenStateDirPermissionsIfNeeded(params: {
   }
   const stateDir = resolveStateDir(params.env, params.homedir);
   const configDir = path.dirname(params.configPath);
-  // Spelling-aware: `configPath` reaches here through the caller's own
-  // resolution (an existing candidate, or `PLAYER_ONE_CONFIG_PATH`), the state dir
-  // through the canonical resolver. Raw, one directory wearing both names
-  // reads as two and the hardening silently never runs.
-  if (!isSamePath(configDir, stateDir, { env: params.env, homedir: params.homedir })) {
+  // Through the comparison API: `configPath` reaches here through the caller's
+  // own resolution (an existing candidate, or `PLAYER_ONE_CONFIG_PATH`), the
+  // state dir through the canonical resolver, and a link between the two must
+  // not stop the hardening running.
+  if (!isSamePath(configDir, stateDir)) {
     return;
   }
   try {
@@ -1555,7 +1555,9 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
     // file (same path+mtime+size) skips the whole read+parse+validate pipeline.
     // Disabled for test fakes without statSync and via PLAYER_ONE_DISABLE_CONFIG_CACHE.
     const snapshotCacheEnabled =
-      !options?.bypassCache && !deps.env.PLAYER_ONE_DISABLE_CONFIG_CACHE?.trim() && typeof deps.fs.statSync === "function";
+      !options?.bypassCache &&
+      !deps.env.PLAYER_ONE_DISABLE_CONFIG_CACHE?.trim() &&
+      typeof deps.fs.statSync === "function";
     let statForCache: { mtimeMs: number; size: number } | null = null;
     let agentsFingerprintForCache: string | null = null;
     if (snapshotCacheEnabled) {
@@ -2730,11 +2732,13 @@ export function createConfigIO(overrides: ConfigIoDeps = {}) {
             execArgv: process.execArgv.slice(0, 8),
             watchMode: deps.env.PLAYER_ONE_WATCH_MODE === "1",
             watchSession:
-              typeof deps.env.PLAYER_ONE_WATCH_SESSION === "string" && deps.env.PLAYER_ONE_WATCH_SESSION.trim().length > 0
+              typeof deps.env.PLAYER_ONE_WATCH_SESSION === "string" &&
+              deps.env.PLAYER_ONE_WATCH_SESSION.trim().length > 0
                 ? deps.env.PLAYER_ONE_WATCH_SESSION.trim()
                 : null,
             watchCommand:
-              typeof deps.env.PLAYER_ONE_WATCH_COMMAND === "string" && deps.env.PLAYER_ONE_WATCH_COMMAND.trim().length > 0
+              typeof deps.env.PLAYER_ONE_WATCH_COMMAND === "string" &&
+              deps.env.PLAYER_ONE_WATCH_COMMAND.trim().length > 0
                 ? deps.env.PLAYER_ONE_WATCH_COMMAND.trim()
                 : null,
             existsBefore: snapshot.exists,
@@ -3168,7 +3172,10 @@ export function clearConfigSnapshotCache(): void {
 }
 
 /** Carry opaque read authority only across an explicit in-process derivation. */
-export function inheritConfigSourceLineage(source: PlayerOneConfig, ...targets: PlayerOneConfig[]): ConfigSourceIdentity | null {
+export function inheritConfigSourceLineage(
+  source: PlayerOneConfig,
+  ...targets: PlayerOneConfig[]
+): ConfigSourceIdentity | null {
   const identity = resolveConfigWriteBaseline({
     canonicalPath: canonicalizeConfigPathSync(resolveConfigPath()),
     candidate: source,

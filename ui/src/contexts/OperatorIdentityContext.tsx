@@ -100,7 +100,7 @@ const OperatorTeamChatDisplayContext = createContext<OperatorTeamChatDisplay>({
   setMode: async () => false,
 });
 
-const CHANGED_EVENT = "easy:operator-card-changed";
+const CHANGED_EVENT = "player-one:operator-card-changed";
 
 /** Tell every mounted reader that the operator's card changed, so it reads it again. */
 export function notifyOperatorCardChanged(): void {

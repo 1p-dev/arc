@@ -59,7 +59,7 @@ function createLsofResult(overrides: Partial<MockLsofResult> = {}): MockLsofResu
 
 function createPlayerOneBusyResult(pid: number, overrides: Partial<MockLsofResult> = {}) {
   return createLsofResult({
-    stdout: lsofOutput([{ pid, cmd: "player-one-gateway" }]),
+    stdout: lsofOutput([{ pid, cmd: "1p-gateway" }]),
     ...overrides,
   });
 }
@@ -131,14 +131,14 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       );
     });
 
-    it("parses player-one-gateway pids and excludes the current process", () => {
+    it("parses 1p-gateway pids and excludes the current process", () => {
       const stalePid = process.pid + 1;
       mockSpawnSync.mockReturnValue({
         error: null,
         status: 0,
         stdout: lsofOutput([
-          { pid: stalePid, cmd: "player-one-gateway" },
-          { pid: process.pid, cmd: "player-one-gateway" },
+          { pid: stalePid, cmd: "1p-gateway" },
+          { pid: process.pid, cmd: "1p-gateway" },
         ]),
         stderr: "",
       });
@@ -147,7 +147,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       expect(pids).not.toContain(process.pid);
     });
 
-    it("excludes pids whose command does not include 'openclaw'", () => {
+    it("excludes pids whose command is not a 1p process", () => {
       const otherPid = process.pid + 2;
       mockSpawnSync.mockReturnValue({
         error: null,
@@ -169,7 +169,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       // (once for the IPv4 socket, once for IPv6). Without dedup, terminateStaleProcessesSync
       // sends SIGTERM twice and returns killed=[pid, pid], corrupting the count.
       const stalePid = process.pid + 600;
-      const stdout = `p${stalePid}\ncopenclaw-gateway\np${stalePid}\ncopenclaw-gateway\n`;
+      const stdout = `p${stalePid}\nc1p-gateway\np${stalePid}\nc1p-gateway\n`;
       mockSpawnSync.mockReturnValue({ error: null, status: 0, stdout, stderr: "" });
       const result = findGatewayPidsOnPortSync(18789);
       expect(result).toEqual([stalePid]); // deduped — not [pid, pid]
@@ -202,15 +202,15 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       expect(findGatewayPidsOnPortSync(18789)).toEqual([]);
     });
 
-    it("parses multiple openclaw pids from a single lsof output block", () => {
+    it("parses multiple 1p pids from a single lsof output block", () => {
       const pid1 = process.pid + 10;
       const pid2 = process.pid + 11;
       mockSpawnSync.mockReturnValue({
         error: null,
         status: 0,
         stdout: lsofOutput([
-          { pid: pid1, cmd: "player-one-gateway" },
-          { pid: pid2, cmd: "player-one-gateway" },
+          { pid: pid1, cmd: "1p-gateway" },
+          { pid: pid2, cmd: "1p-gateway" },
         ]),
         stderr: "",
       });
@@ -298,7 +298,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       expect(getCallCount()).toBe(3);
     });
 
-    it("lsof status 1 with non-empty openclaw stdout is treated as busy, not free (Linux container edge case)", () => {
+    it("lsof status 1 with non-empty 1p stdout is treated as busy, not free (Linux container edge case)", () => {
       // On Linux containers with restricted /proc (AppArmor, seccomp, user namespaces),
       // lsof can exit 1 AND still emit output for processes it could read.
       // status 1 + non-empty Player One stdout must not be treated as port-free.
@@ -337,7 +337,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
         return {
           error: null,
           status: 0,
-          stdout: lsofOutput([{ pid: stalePid, cmd: "player-one-gateway" }]),
+          stdout: lsofOutput([{ pid: stalePid, cmd: "1p-gateway" }]),
           stderr: "",
         };
       });
@@ -388,7 +388,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
           return {
             error: null,
             status: 0,
-            stdout: lsofOutput([{ pid: stalePid, cmd: "player-one-gateway" }]),
+            stdout: lsofOutput([{ pid: stalePid, cmd: "1p-gateway" }]),
             stderr: "",
           };
         }
@@ -418,7 +418,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
           return {
             error: null,
             status: 0,
-            stdout: lsofOutput([{ pid: stalePid, cmd: "player-one-gateway" }]),
+            stdout: lsofOutput([{ pid: stalePid, cmd: "1p-gateway" }]),
             stderr: "",
           };
         }
@@ -427,7 +427,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
           return {
             error: null,
             status: 0,
-            stdout: lsofOutput([{ pid: stalePid, cmd: "player-one-gateway" }]),
+            stdout: lsofOutput([{ pid: stalePid, cmd: "1p-gateway" }]),
             stderr: "",
           };
         }
@@ -587,13 +587,13 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
   // parsePidsFromLsofOutput — branch-coverage for mid-loop && short-circuits
   // -------------------------------------------------------------------------
   describe("parsePidsFromLsofOutput — branch coverage (lines 67-69)", () => {
-    it("skips a mid-loop entry when the command does not include 'openclaw'", () => {
-      // Exercises the false branch of currentCmd.toLowerCase().includes("openclaw")
+    it("skips a mid-loop entry when the command is not a 1p process", () => {
+      // Exercises the false branch of isPlayerOneCommandName(currentCmd)
       // inside the mid-loop flush: a non-player-one cmd between two entries must not
       // be pushed, but the following Player One entry still must be.
       const stalePid = process.pid + 700;
       // Mixed output: non-player-one entry first, then Player One entry
-      const stdout = `p${process.pid + 699}\ncnginx\np${stalePid}\ncopenclaw-gateway\n`;
+      const stdout = `p${process.pid + 699}\ncnginx\np${stalePid}\nc1p-gateway\n`;
       mockSpawnSync.mockReturnValue({ error: null, status: 0, stdout, stderr: "" });
       const result = findGatewayPidsOnPortSync(18789);
       expect(result).toContain(stalePid);
@@ -605,7 +605,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       // (no 'c' line between them) — the first PID must be skipped, the second handled.
       const stalePid = process.pid + 701;
       // Two consecutive p-lines: first has no c-line before the next p-line
-      const stdout = `p${process.pid + 702}\np${stalePid}\ncopenclaw-gateway\n`;
+      const stdout = `p${process.pid + 702}\np${stalePid}\nc1p-gateway\n`;
       mockSpawnSync.mockReturnValue({ error: null, status: 0, stdout, stderr: "" });
       const result = findGatewayPidsOnPortSync(18789);
       expect(result).toContain(stalePid);
@@ -617,7 +617,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       // currentPid and must not end up in the returned pids array.
       const stalePid = process.pid + 703;
       // p0 is invalid (not > 0); the following valid Player One entry must still be found.
-      const stdout = `p0\ncopenclaw-gateway\np${stalePid}\ncopenclaw-gateway\n`;
+      const stdout = `p0\nc1p-gateway\np${stalePid}\nc1p-gateway\n`;
       mockSpawnSync.mockReturnValue({ error: null, status: 0, stdout, stderr: "" });
       const result = findGatewayPidsOnPortSync(18789);
       expect(result).toContain(stalePid);
@@ -630,7 +630,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
       // must not throw or corrupt the pid list. Unknown lines are just skipped.
       const stalePid = process.pid + 704;
       // Intersperse an 'f' line (file descriptor marker) — not a 'p' or 'c' line
-      const stdout = `p${stalePid}\nf8\ncopenclaw-gateway\n`;
+      const stdout = `p${stalePid}\nf8\nc1p-gateway\n`;
       mockSpawnSync.mockReturnValue({ error: null, status: 0, stdout, stderr: "" });
       const result = findGatewayPidsOnPortSync(18789);
       // The 'f' line must not corrupt parsing; stalePid must still be found
@@ -643,7 +643,7 @@ describe.skipIf(isWindows)("restart-stale-pids", () => {
   // pollPortOnce branch — status 1 + non-empty stdout with zero Player One pids
   // -------------------------------------------------------------------------
   describe("pollPortOnce — status 1 + non-empty non-player-one stdout (line 145)", () => {
-    it("treats status 1 + non-player-one stdout as port-free (not an openclaw process)", () => {
+    it("treats status 1 + non-player-one stdout as port-free (not a 1p process)", () => {
       // status 1 + non-empty stdout where no Player One pids are present:
       // the port may be held by an unrelated process. From our perspective
       // (we only kill Player One pids) it is effectively free.

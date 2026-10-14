@@ -22,6 +22,8 @@ export function isVaultCutoverCredential(credential: AuthProfileCredential /* se
         ? credential.tokenRef
         : credential.oauthRef;
   return (
-    credential.metadata?.vaultCutover === VAULT_CUTOVER_MARKER && ref?.source === "vault" && ref.provider === "easy"
+    credential.metadata?.vaultCutover === VAULT_CUTOVER_MARKER &&
+    ref?.source === "vault" &&
+    ref.provider === "player-one"
   );
 }

@@ -60,9 +60,9 @@ describe("LoginLogo", () => {
     stubSettings({ hasSiteLogo: false, siteName: "Acme" });
     render(<Harness />);
 
-    const easy = await screen.findByRole("img", { name: "Player One" });
-    expect(easy).toHaveAttribute("src", "/wordmark-white.svg");
-    expect(easy).toHaveClass("h-7");
+    const wordmark = await screen.findByRole("img", { name: "Player One" });
+    expect(wordmark).toHaveAttribute("src", "/wordmark-white.svg");
+    expect(wordmark).toHaveClass("h-7");
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 

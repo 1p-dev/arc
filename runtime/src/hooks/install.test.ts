@@ -87,7 +87,7 @@ function writeHookPackManifest(params: { pkgDir: string; hooks: string[]; depend
     JSON.stringify({
       name: "@1p-dev/test-hooks",
       version: "0.0.1",
-      openclaw: { hooks: params.hooks },
+      "player-one": { hooks: params.hooks },
       ...(params.dependencies ? { dependencies: params.dependencies } : {}),
     }),
     "utf-8",

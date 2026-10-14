@@ -117,7 +117,7 @@ describe("saving a user-prompt credential into the vault", () => {
     );
 
     expect(saved.name).toBe("service-api-key");
-    expect(saved.ref).toEqual({ source: "vault", provider: "easy", id: saved.item.id });
+    expect(saved.ref).toEqual({ source: "vault", provider: "player-one", id: saved.item.id });
     expect(saved.rotated).toBe(false);
     expect(saved.grantedToAgent).toBe(false);
     expect(saved.item.metadata.kind).toBe("secret-text");

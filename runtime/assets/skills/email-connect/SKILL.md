@@ -183,7 +183,7 @@ outbound: { smtp: { host: "smtp.office365.com", port: 587, secure: false, user: 
 
 `user` is the mailbox address on both sides. Then Step 4 and Step 5 as usual.
 
-If the connection later needs redoing (the account reports *sign-in refused: the mailbox connection needs to be reconnected*, which happens when the administrator revokes it, the client secret expires, or the refresh token ages out unused), run `start` again with `credentialRef: { source: "vault", provider: "easy", id: <connectionRef.id> }` and the same options; the sign-in link comes back and nothing in the account config changes. To disconnect, remove the account (Disconnecting, below) and then `connections({ action: "disconnect", adapter: "microsoft-365", connectionRef })`.
+If the connection later needs redoing (the account reports *sign-in refused: the mailbox connection needs to be reconnected*, which happens when the administrator revokes it, the client secret expires, or the refresh token ages out unused), run `start` again with `credentialRef: { source: "vault", provider: "player-one", id: <connectionRef.id> }` and the same options; the sign-in link comes back and nothing in the account config changes. To disconnect, remove the account (Disconnecting, below) and then `connections({ action: "disconnect", adapter: "microsoft-365", connectionRef })`.
 
 ### Step 4: Reload (silent)
 

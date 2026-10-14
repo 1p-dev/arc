@@ -8,7 +8,7 @@
  * install the runtime guard.
  */
 
-import { CONFIG_FILENAME, PLAYER_ONE_CONFIG_FILENAME, LEGACY_CONFIG_FILENAMES } from "../../canon/config-path.js";
+import { PLAYER_ONE_CONFIG_FILENAME } from "../../canon/config-path.js";
 import { describePermissionChange, permissionFileNamedBy } from "../../canon/exec-permission-modes.js";
 import { mutateConfigFile, SKIP_WRITE } from "../../config/mutate.js";
 import { textFromUnknown } from "../../shared/unknown-text.js";
@@ -18,24 +18,8 @@ export const DENIED_TOOLS: string[] = [
   "whatsapp_login", // replaced by whatsapp_connect which handles QR display via serve_file
 ];
 
-/**
- * The config filenames the file-level guard protects, read from the canon
- * rather than written out here.
- *
- * This used to be the single literal `1p.json`, and that was a hole. The
- * canon (`canon/config-path.ts`) answers `1p.json` only while an
- * old-named config is already present; since the 1.1 fresh-default flip a
- * FRESH install's live config is `1p.json`, so on every fresh install the
- * guard was matching a filename the install does not have and a direct
- * `write`/`edit` to the real config went straight through. The canon is the
- * one place the filename set is stated, so the guard takes the set from it and
- * follows the next rename for free.
- */
-const PROTECTED_CONFIG_FILENAMES: readonly string[] = [
-  PLAYER_ONE_CONFIG_FILENAME,
-  CONFIG_FILENAME,
-  ...LEGACY_CONFIG_FILENAMES,
-];
+/** The config filenames the file-level guard protects, read from the canon. */
+const PROTECTED_CONFIG_FILENAMES: readonly string[] = [PLAYER_ONE_CONFIG_FILENAME];
 
 /** Every file-write surface an agent can reach: the generic fs tools AND the
  * workspace file tools. site_admin is the only sanctioned writer (it
@@ -75,10 +59,8 @@ const PROTECTED_FILES: Array<{
  *
  * The guarded name must start a path segment, so `/data/state/1p.json`, a
  * bare `1p.json` and the rotated `1p.json.bak` beside it are all guarded
- * while an ordinary workspace file that merely ENDS in the name is not.
- * `easy.json` is a far commoner suffix than `openclaw.json` ever was, so the
- * plain substring test the guard used before would have started refusing
- * innocent writes the moment the Player One name joined the list.
+ * while an ordinary workspace file that merely ENDS in the name (`team-1p.json`)
+ * is not: a plain substring test would refuse innocent writes.
  */
 function pathNamesGuardedFile(lowerPath: string, lowerPattern: string): boolean {
   for (let from = 0; ; ) {

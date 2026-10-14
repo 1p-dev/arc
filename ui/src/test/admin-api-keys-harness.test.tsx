@@ -296,7 +296,7 @@ describe("Admin > API keys > Harness access (MCP)", () => {
     ]);
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Do it myself" }));
     expect(await copied("Claude Code setup")).toBe(
-      `claude mcp add --transport http easy ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}" --scope user`,
+      `claude mcp add --transport http player-one ${window.location.origin}/mcp --header "Authorization: Bearer ${TOKEN}" --scope user`,
     );
     fireEvent.mouseDown(screen.getByRole("tab", { name: "Cursor" }));
     expect(await copied("Cursor setup")).toBe(lines[2].line);
@@ -402,7 +402,7 @@ describe("harnessConnectLines", () => {
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Any MCP client")!.line)).toEqual({
       mcpServers: {
-        easy: { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer <your key>" } },
+        "player-one": { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer <your key>" } },
       },
     });
   });
@@ -410,14 +410,14 @@ describe("harnessConnectLines", () => {
   it("points every harness at /mcp on the origin, with the key as a bearer token", () => {
     const lines = harnessConnectLines("https://player-one.example.test/", "ek_x");
     expect(lines.find((line) => line.harness === "Codex")?.line).toBe(
-      '[mcp_servers.easy]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
+      '[mcp_servers.player-one]\nurl = "https://player-one.example.test/mcp"\nhttp_headers = { Authorization = "Bearer ek_x" }',
     );
     expect(JSON.parse(lines.find((line) => line.harness === "Cursor")!.line)).toEqual({
-      mcpServers: { easy: { url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } } },
+      mcpServers: { "player-one": { url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } } },
     });
     expect(JSON.parse(lines.find((line) => line.harness === "VS Code")!.line)).toEqual({
       servers: {
-        easy: { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } },
+        "player-one": { type: "http", url: "https://player-one.example.test/mcp", headers: { Authorization: "Bearer ek_x" } },
       },
     });
   });

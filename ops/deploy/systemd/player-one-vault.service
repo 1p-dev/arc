@@ -1,6 +1,6 @@
 [Unit]
 Description=Player One Vault credential broker
-Documentation=https://github.com/agency-agent/agency-agent
+Documentation=https://github.com/1p-dev/1p
 After=local-fs.target network-online.target
 Wants=network-online.target
 

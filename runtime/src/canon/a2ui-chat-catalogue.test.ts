@@ -144,7 +144,7 @@ describe("the exports seam S1 names", () => {
 
   it("names the 23 catalogue components, the seven additions and the ones a recipe could not be composed without, the Mark, the Table and the Chart among them", () => {
     const standard = ["Text", "Icon", "Row", "Column", "List", "Card", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
-    const easy = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
+    const ours = ["Badge", "ChoiceCards", "Stepper", "Grid", "FactList", "Link", "ConfirmField", "KeyValueField", "VaultField", "FormFlow"];
     const added = ["Disclosure", "SortableList", "CardStack", "Tabs", "Image", "AudioPlayer", "Segmented"];
     // DECISIONS 61; their rules are in a2ui-chat-catalogue.ruling-61.test.ts.
     const ruling61 = ["Route", "Rating"];
@@ -154,7 +154,7 @@ describe("the exports seam S1 names", () => {
     const ruling86 = ["Table"];
     // DECISIONS 92; its rules are in a2ui-chat-catalogue.ruling-92.test.ts.
     const ruling92 = ["Chart"];
-    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...easy, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted());
+    expect([...COMPONENT_NAMES].toSorted()).toEqual([...standard, ...ours, ...added, ...ruling61, ...ruling67, ...ruling86, ...ruling92].toSorted());
     expect(COMPONENT_NAMES).toHaveLength(35);
     for (const name of COMPONENT_NAMES) {
       const spec = COMPONENTS[name];
@@ -1075,18 +1075,18 @@ describe("the vendored v0.9.1 schemas", () => {
     const kept = ["Text", "Image", "Icon", "AudioPlayer", "Row", "Column", "List", "Card", "Tabs", "Divider", "Button", "TextField", "CheckBox", "ChoicePicker", "Slider", "DateTimeInput"];
     for (const name of kept) {
       const upstream = basic.components[name].allOf.find((entry: { properties?: unknown }) => entry.properties);
-      const easy = COMPONENTS[name as keyof typeof COMPONENTS];
+      const spec = COMPONENTS[name as keyof typeof COMPONENTS];
       for (const prop of Object.keys(upstream.properties)) {
         if (prop === "component") {
           continue;
         }
-        expect(prop in player-one.props || documented.has(`${name}.${prop}`), `${name}.${prop} is in the standard and not here`).toBe(true);
+        expect(prop in spec.props || documented.has(`${name}.${prop}`), `${name}.${prop} is in the standard and not here`).toBe(true);
       }
       for (const prop of upstream.required as string[]) {
         if (prop === "component") {
           continue;
         }
-        expect(player-one.props[prop]?.required === true || documented.has(`${name}.${prop}:required`), `${name}.${prop} is required upstream`).toBe(true);
+        expect(spec.props[prop]?.required === true || documented.has(`${name}.${prop}:required`), `${name}.${prop} is required upstream`).toBe(true);
       }
     }
     expect(Object.keys(basic.components).filter((name) => !kept.includes(name)).toSorted()).toEqual(["Modal", "Video"]);

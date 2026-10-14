@@ -19,7 +19,6 @@
  */
 
 import type { IncomingMessage } from "node:http";
-import { PLAYER_ONE_GATEWAY_LISTEN_URL_ENV } from "../../canon/env-names.js";
 import { PUBLIC_GATEWAY_URL_ENV_NAMES } from "../../gateway/player-one-auth-service.js";
 import { reconstructForwardedRequestUrl } from "../../infra/net/forwarded-request-url.js";
 import { createSubsystemLogger } from "../../logging/subsystem.js";
@@ -39,7 +38,7 @@ export type A2aOriginResolution = { ok: true; url: string; origin: string } | { 
 /**
  * Where peers reach this instance, and NOT where it binds.
  *
- * The auth service's list is shared, minus the two LISTEN-URL entries: the
+ * The auth service's list is shared, minus the LISTEN-URL entry: the
  * listen URL is where the process binds, which on anything behind an ingress is
  * not an address a peer can use, and on a default install is
  * `http://0.0.0.0:18789`. That normalises cleanly, so it was accepted, and
@@ -53,7 +52,7 @@ export type A2aOriginResolution = { ok: true; url: string; origin: string } | { 
  * is a legitimate pairing, and the end-to-end tests are exactly that.
  */
 const A2A_PUBLIC_ORIGIN_ENV_NAMES = PUBLIC_GATEWAY_URL_ENV_NAMES.filter(
-  (name) => name !== PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.easy && name !== PLAYER_ONE_GATEWAY_LISTEN_URL_ENV.legacy,
+  (name: string) => name !== "PLAYER_ONE_GATEWAY_LISTEN_URL",
 );
 
 /** Addresses a process binds to and no peer can dial. */

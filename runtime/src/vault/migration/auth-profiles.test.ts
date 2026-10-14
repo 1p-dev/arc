@@ -164,7 +164,7 @@ describe("provider auth-profile vault cutover", () => {
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
-        { source: "vault", provider: "easy", id: `item-${index}` },
+        { source: "vault", provider: "player-one", id: `item-${index}` },
       ]),
     );
     const targets = buildProviderWebVaultTargets({
@@ -203,7 +203,7 @@ describe("provider auth-profile vault cutover", () => {
     const refs = new Map<string, VaultRef>(
       candidates.map((candidate, index) => [
         candidate.sourceId,
-        { source: "vault", provider: "easy", id: `tts-item-${index}` },
+        { source: "vault", provider: "player-one", id: `tts-item-${index}` },
       ]),
     );
 
@@ -250,7 +250,7 @@ describe("provider auth-profile vault cutover", () => {
     expect(discovered.unknown).toEqual([]);
     expect(discovered.candidates).toHaveLength(1);
     const candidate = discovered.candidates[0];
-    const ref: VaultRef = { source: "vault", provider: "easy", id: "discord-item" };
+    const ref: VaultRef = { source: "vault", provider: "player-one", id: "discord-item" };
     const authStore: AuthProfileStore = { version: 1, profiles: {} };
 
     const applied = applyVaultProfilesToAuthStore({
@@ -281,8 +281,8 @@ describe("provider auth-profile vault cutover", () => {
       authStore: { version: 1, profiles: {} },
     });
     const refs = new Map<string, VaultRef>([
-      ["process-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "easy", id: "telegram-process-item" }],
-      ["config-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "easy", id: "telegram-config-item" }],
+      ["process-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "player-one", id: "telegram-process-item" }],
+      ["config-env:TELEGRAM_BOT_TOKEN", { source: "vault", provider: "player-one", id: "telegram-config-item" }],
     ]);
 
     expect(discovered.candidates).toHaveLength(2);

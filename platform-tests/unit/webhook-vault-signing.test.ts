@@ -30,7 +30,7 @@ describe("vault-backed webhook signing", () => {
     await expect(
       verifyHmacIfConfigured(
         subscription({
-          signingSecretRef: { source: "vault", provider: "easy", id: "item-1" },
+          signingSecretRef: { source: "vault", provider: "player-one", id: "item-1" },
           signingHeader: "x-signature",
         }),
         body,
@@ -41,7 +41,7 @@ describe("vault-backed webhook signing", () => {
 
     expect(resolve).toHaveBeenCalledWith(
       expect.objectContaining({ flowName: "signed-flow" }),
-      { source: "vault", provider: "easy", id: "item-1" },
+      { source: "vault", provider: "player-one", id: "item-1" },
     );
     expect(secret.every((byte) => byte === 0)).toBe(true);
   });

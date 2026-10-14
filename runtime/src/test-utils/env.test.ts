@@ -1,13 +1,11 @@
 import path from "node:path";
 import { describe, expect, it } from "vitest";
-import { readPlayerOneEnv, requirePlayerOneEnvAlias } from "../canon/env-names.js";
 import {
   captureEnv,
   captureFullEnv,
   createPathResolutionEnv,
   withEnv,
   withEnvAsync,
-  playerOneEnvNamesToClear,
   withPathResolutionEnv,
 } from "./env.js";
 
@@ -169,108 +167,6 @@ describe("env test utils", () => {
       expect(process.env.PLAYER_ONE_HOME).toBe("/srv/player-one-home");
     } finally {
       restoreEnvKey("PLAYER_ONE_HOME", previousPlayerOneHome);
-    }
-  });
-});
-
-/**
- * A canon pair is ONE fact under two spellings, and `readPlayerOneEnv` falls back
- * to the Player One name, so a fixture that clears one spelling has cleared
- * nothing. That is what put four `player-one-rename-171-jump` cases red on
- * 2026-09-03: the suite cleared `PLAYER_ONE_TEST_FAST` while the setup sets
- * `PLAYER_ONE_TEST_FAST` -- the spelling `canon/config-path.ts` actually reads --
- * so the fast-path short-circuit stayed on and the resolver answered the
- * retired names for the whole file.
- */
-describe("env test utils: canon-paired names", () => {
-  const testFast = requirePlayerOneEnvAlias("PLAYER_ONE_TEST_FAST");
-  const stateDir = requirePlayerOneEnvAlias("PLAYER_ONE_STATE_DIR");
-
-  it("clearing the legacy spelling clears the Player One twin the read sites use", () => {
-    const prevPlayerOne = process.env[testFast.easy];
-    const prevLegacy = process.env[testFast.legacy];
-    process.env[testFast.easy] = "1";
-    process.env[testFast.legacy] = "1";
-
-    try {
-      const seen = withEnv({ [testFast.legacy]: undefined }, () => ({
-        easy: process.env[testFast.easy],
-        legacy: process.env[testFast.legacy],
-      }));
-
-      expect(seen).toEqual({ easy: undefined, legacy: undefined });
-      // Restored on the way out, both of them.
-      expect(process.env[testFast.easy]).toBe("1");
-      expect(process.env[testFast.legacy]).toBe("1");
-    } finally {
-      restoreEnvKey(testFast.easy, prevPlayerOne);
-      restoreEnvKey(testFast.legacy, prevLegacy);
-    }
-  });
-
-  it("clearing the Player One spelling clears the legacy twin a canon read falls back to", () => {
-    const prevPlayerOne = process.env[stateDir.easy];
-    const prevLegacy = process.env[stateDir.legacy];
-    process.env[stateDir.easy] = "/player-one-state";
-    process.env[stateDir.legacy] = "/legacy-state";
-
-    try {
-      const seen = withEnv({ [stateDir.easy]: undefined }, () => readPlayerOneEnv(process.env, stateDir));
-
-      expect(seen).toBeUndefined();
-      expect(process.env[stateDir.easy]).toBe("/player-one-state");
-      expect(process.env[stateDir.legacy]).toBe("/legacy-state");
-    } finally {
-      restoreEnvKey(stateDir.easy, prevPlayerOne);
-      restoreEnvKey(stateDir.legacy, prevLegacy);
-    }
-  });
-
-  it("honours a record that names both spellings, so a legacy-only fixture stays possible", () => {
-    const prevPlayerOne = process.env[stateDir.easy];
-    const prevLegacy = process.env[stateDir.legacy];
-
-    try {
-      const seen = withEnv({ [stateDir.easy]: undefined, [stateDir.legacy]: "/legacy-only" }, () => ({
-        read: readPlayerOneEnv(process.env, stateDir),
-        legacy: process.env[stateDir.legacy],
-      }));
-
-      expect(seen).toEqual({ read: "/legacy-only", legacy: "/legacy-only" });
-    } finally {
-      restoreEnvKey(stateDir.easy, prevPlayerOne);
-      restoreEnvKey(stateDir.legacy, prevLegacy);
-    }
-  });
-
-  it("sets only the name it was given: an unpaired key invents no twin", () => {
-    const key = "PLAYER_ONE_ENV_TEST_UNPAIRED";
-    expect(playerOneEnvNamesToClear(key)).toEqual([key]);
-
-    const seen = withEnv({ [key]: "value" }, () => process.env[key]);
-    expect(seen).toBe("value");
-  });
-
-  it("expands a paired name to both spellings for a scrub", () => {
-    expect(playerOneEnvNamesToClear(stateDir.easy)).toEqual([stateDir.easy, stateDir.legacy]);
-    expect(playerOneEnvNamesToClear(stateDir.legacy)).toEqual([stateDir.easy, stateDir.legacy]);
-  });
-
-  it("createPathResolutionEnv takes the legacy path overrides out of the way too", () => {
-    const home = requirePlayerOneEnvAlias("PLAYER_ONE_HOME");
-    const prevLegacyHome = process.env[home.legacy];
-    const prevLegacyState = process.env[stateDir.legacy];
-    process.env[home.legacy] = "/srv/legacy-home";
-    process.env[stateDir.legacy] = "/srv/legacy-state";
-
-    try {
-      const env = createPathResolutionEnv(path.join(path.sep, "tmp", "player-one-home"));
-
-      expect(env[home.legacy]).toBeUndefined();
-      expect(env[stateDir.legacy]).toBeUndefined();
-    } finally {
-      restoreEnvKey(home.legacy, prevLegacyHome);
-      restoreEnvKey(stateDir.legacy, prevLegacyState);
     }
   });
 });

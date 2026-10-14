@@ -9,6 +9,42 @@ import { runSqliteWrite } from "./write-slot.js";
 let database: DatabaseSync | null = null;
 let databasePathOverride: string | null = null;
 
+export const PLAYER_ONE_DB_FILENAME = "1p.db";
+
+/**
+ * The database's name before the rename to Player One. The one old name the
+ * runtime still knows: before the first open, an `easy.db` beside a missing
+ * `1p.db` is renamed to `1p.db` (with its WAL and shared-memory files), so a
+ * host the one-time conversion missed boots on its own data rather than on an
+ * empty database. It is never opened or read under this name.
+ */
+export const LEGACY_DB_FILENAME = "easy.db";
+
+const SQLITE_SIDECAR_SUFFIXES = ["-wal", "-shm"] as const;
+
+/**
+ * Rename a legacy `easy.db` beside `file` to `file`, only when `file` is the
+ * canonical `1p.db`, the legacy file exists and `file` does not. The sidecars
+ * move first and the database last, so an interrupted rename is finished by
+ * the next boot rather than leaving a database without its write-ahead log.
+ */
+export function adoptLegacyDbFile(file: string): boolean {
+  if (path.basename(file) !== PLAYER_ONE_DB_FILENAME) {
+    return false;
+  }
+  const legacy = path.join(path.dirname(file), LEGACY_DB_FILENAME);
+  if (fs.existsSync(file) || !fs.existsSync(legacy)) {
+    return false;
+  }
+  for (const suffix of SQLITE_SIDECAR_SUFFIXES) {
+    if (fs.existsSync(`${legacy}${suffix}`) && !fs.existsSync(`${file}${suffix}`)) {
+      fs.renameSync(`${legacy}${suffix}`, `${file}${suffix}`);
+    }
+  }
+  fs.renameSync(legacy, file);
+  return true;
+}
+
 export function resolvePlayerOneDbPath(): string {
   if (databasePathOverride) {
     return databasePathOverride;
@@ -16,7 +52,7 @@ export function resolvePlayerOneDbPath(): string {
   if (process.env.VITEST || process.env.PLAYER_ONE_TEST_FAST === "1") {
     return ":memory:";
   }
-  return path.join(resolveStateDir(), "1p.db");
+  return path.join(resolveStateDir(), PLAYER_ONE_DB_FILENAME);
 }
 
 export function getPlayerOneDb(): DatabaseSync {
@@ -26,6 +62,7 @@ export function getPlayerOneDb(): DatabaseSync {
   const file = resolvePlayerOneDbPath();
   if (file !== ":memory:") {
     fs.mkdirSync(path.dirname(file), { recursive: true });
+    adoptLegacyDbFile(file);
   }
   const sqlite = requireNodeSqlite();
   database = new sqlite.DatabaseSync(file);

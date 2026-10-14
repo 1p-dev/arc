@@ -31,7 +31,7 @@ import type {
 
 const SOURCE_TYPE = "dynamic-tool-secret";
 const INTEGRATION_ID = "dynamic-tools";
-const SLOT_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
+const SLOT_ALIAS_PREFIX = "player-one:dynamic-tool-secret:";
 
 interface LegacySecretEntry {
   value: string;
@@ -132,7 +132,7 @@ function parseVaultRef(value: unknown): VaultRef {
   if (
     keys.some((key) => key !== "source" && key !== "provider" && key !== "id") ||
     candidate.source !== "vault" ||
-    candidate.provider !== "easy" ||
+    candidate.provider !== "player-one" ||
     !id ||
     id.length > 200 ||
     // oxlint-disable-next-line no-control-regex -- a NUL or newline in a secret id is what this rejects.
@@ -140,7 +140,7 @@ function parseVaultRef(value: unknown): VaultRef {
   ) {
     throw new Error("ref must be a native Player One VaultRef object");
   }
-  return { source: "vault", provider: "easy", id };
+  return { source: "vault", provider: "player-one", id };
 }
 
 function metadataWithSlot(item: VaultStoredItem, name: string, description: string | undefined): VaultItemMetadata {

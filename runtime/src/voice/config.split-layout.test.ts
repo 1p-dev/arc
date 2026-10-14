@@ -147,7 +147,7 @@ describe("the workspace is the authority's, never workspaces/<agentId>", () => {
 describe("the unsplit layout is unchanged", () => {
   it("answers exactly as before when the config sits under the state dir", () => {
     // This is mai, and it is why the fix is invisible there: with no
-    // EASY_CONFIG_PATH the canon resolves to <stateDir>/openclaw.json,
+    // PLAYER_ONE_CONFIG_PATH the canon resolves to <stateDir>/1p.json,
     // which is the path the old code built by hand.
     setEnv("PLAYER_ONE_CONFIG_PATH", undefined);
     const ws = path.join(stateDir, "ws-plain");

@@ -43,51 +43,29 @@ import {
   runOneTimeFilesystemRecovery,
   writeJsonFileAtomic,
 } from "player-one/plugin-sdk/player-one-filesystem-migrations";
-import { PLAYER_ONE_CONFIG_FILENAME, resolveConfigFilenameIn } from "player-one/plugin-sdk/state-paths";
+import { PLAYER_ONE_CONFIG_FILENAME } from "player-one/plugin-sdk/state-paths";
 
 const HOME = process.env.HOME || "/home/node";
 const CONFIG_DIR = path.join(HOME, ".1p");
 const STATE_DIR = process.env.PLAYER_ONE_STATE_DIR || "/data/state";
 
 /**
- * WHICH CONFIG FILE THIS INSTALL USES.
- *
- * The rule belongs to the canon (runtime/src/canon/config-path.ts) and is
- * reached here through the `state-paths` seam, so there is exactly one copy of
- * it: an explicit PLAYER_ONE_CONFIG_PATH always wins; an install that already has an
- * older-named config keeps that name; an install with no config at all is born
- * on the Player One name.
- *
- * This runs BEFORE the runtime, and that is why it matters. The seed lands
- * first, the runtime's own resolver then finds it and agrees with it -- so a
- * hardcoded name here decides the name for the life of the install. Until
- * 2026-09-03 this was `path.join(STATE_DIR, "<legacy>")`, and a fresh k8s
- * tenant was therefore born on the legacy name whatever the resolver would have
- * chosen.
- *
- * TWO roots are asked, not one. A container can hold an existing install's
- * config in the state dir the runtime reads OR in the legacy $HOME/.1p
- * tree that mergeStateTreesOnce() still reconciles from (the marker-less split
- * shape, the 1.1 census's F3). An older name in EITHER means "existing
- * install", and an existing install keeps its name -- renaming a live tenant's
- * config on the boot after an upgrade is exactly what the plan's 1.1 ruling
- * forbids.
+ * WHICH CONFIG FILE THIS INSTALL USES: an explicit PLAYER_ONE_CONFIG_PATH, else
+ * the canon's config filename (runtime/src/canon/config-path.ts, reached
+ * through the `state-paths` seam) inside the state dir. This runs BEFORE the
+ * runtime: the seed lands first and the runtime's own resolver then finds it.
  */
 export function resolveContainerConfigFile(options = {}) {
   const env = options.env ?? process.env;
   const stateDir = options.stateDir ?? STATE_DIR;
-  const configDir = options.configDir ?? CONFIG_DIR;
   if (env.PLAYER_ONE_CONFIG_PATH) return env.PLAYER_ONE_CONFIG_PATH;
-  const older = [stateDir, configDir]
-    .map((dir) => resolveConfigFilenameIn(dir, env))
-    .find((name) => name !== PLAYER_ONE_CONFIG_FILENAME);
-  return path.join(stateDir, older ?? PLAYER_ONE_CONFIG_FILENAME);
+  return path.join(stateDir, PLAYER_ONE_CONFIG_FILENAME);
 }
 
 const CONFIG_FILE = resolveContainerConfigFile();
 // Legacy home-tree config path. Kept only so the one-time reconciliation can
 // preserve or promote it when needed, then leave a symlink for straggler readers.
-const HOME_CONFIG_FILE = path.join(CONFIG_DIR, "1p.json");
+const HOME_CONFIG_FILE = path.join(CONFIG_DIR, PLAYER_ONE_CONFIG_FILENAME);
 const SEED_CONFIG = "/app/deploy/1p.json";
 const TEMPLATES_DIR = "/app/deploy/templates";
 const WORKSPACE_DIR = path.join(HOME, ".1p/workspaces/main");
@@ -393,7 +371,7 @@ const BUNDLED_PLUGIN_ROOTS = [
   path.join(BUNDLED_PLUGIN_ROOT, "dist", "extensions", "player-one-models"),
 ];
 // The single directory Player One auto-discovers as "global" origin. It mirrors
-// openclaw resolveConfigDir(): $EASY_STATE_DIR/extensions when the state dir
+// the runtime's resolveConfigDir(): $PLAYER_ONE_STATE_DIR/extensions when the state dir
 // is set (containers -> /data/state/extensions), else $HOME/.1p/extensions.
 // Tracking that resolution exactly means we only ever quarantine a copy in the
 // dir the runtime would actually load from, never an unrelated tree.
@@ -413,7 +391,7 @@ function pinBundledPluginsForThisHost() {
 // ── One-time state-tree merge ──────────────────────────────────────
 //
 // Historically docker-setup wrote the runtime config to
-// $HOME/.openclaw/openclaw.json while the runtime (with EASY_STATE_DIR set)
+// $HOME/.1p/1p.json while the runtime (with PLAYER_ONE_STATE_DIR set)
 // reads $STATE_DIR/1p.json -- two divergent config files that drifted.
 // This one-time, gated, non-destructive reconciliation keeps an existing
 // state-dir config wholly authoritative, backs up both originals, and leaves a
@@ -590,7 +568,7 @@ export function mergeStateTreesOnce(options = {}) {
 // ── One-time historical-path recovery sweep ──────────────────────
 //
 // Several older callers wrote a small number of durable files under
-// $HOME/.openclaw even when EASY_STATE_DIR pointed elsewhere. Recover only
+// $HOME/.1p even when PLAYER_ONE_STATE_DIR pointed elsewhere. Recover only
 // paths whose old writer and new reader are both known. In particular, do not
 // copy transient active-run state, authoritative runtime databases, agent
 // sessions, or the intentional HOME credential/workspace/skills trees: doing so
@@ -731,7 +709,7 @@ function recoverHistoricalPathsOnce() {
 // One-time recovery of the plugin's orchestration.db (jobs, session_index,
 // the chat-history byte-offset index, pinned sessions, nudge state) from the
 // legacy $HOME/.1p/jobs tree into the state dir the plugin now resolves
-// via statePath(). Hosts where $HOME/.openclaw != EASY_STATE_DIR (every k8s
+// via statePath(). Hosts where $HOME/.1p != PLAYER_ONE_STATE_DIR (every k8s
 // tenant) otherwise kept this DB in a different tree from everything else the
 // runtime persists. A SQLite backup snapshot folds any committed WAL contents
 // into one verified database file, publishes it without clobbering a target,

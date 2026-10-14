@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import { loadNodeHostConfig } from "../../node-host/config.js";
 import { runNodeHost } from "../../node-host/runner.js";
-import { formatDocsLink } from "../../terminal/links.js";
 import { theme } from "../../terminal/theme.js";
 import { parsePort } from "../daemon-cli/shared.js";
 import { formatHelpExamples } from "../help-format.js";
@@ -30,7 +29,7 @@ export function registerNodeCli(program: Command) {
           ["1p node status", "Check node host service status."],
           ["1p node install", "Install the node host service."],
           ["1p node restart", "Restart the installed node host service."],
-        ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/node", "docs.openclaw.ai/cli/node")}\n`,
+        ])}\n`,
     );
 
   node

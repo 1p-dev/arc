@@ -203,7 +203,7 @@ describe("Microsoft 365 connection adapter", () => {
     const store = vault(Buffer.from("  app-client-secret\n"));
     const { adapter, store: intents } = adapterWith({ vault: store, fetch: vi.fn() });
     const started = await adapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+      credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
       options: { clientId: "app-client-id", tenant: TENANT },
       caller: CALLER,
     });
@@ -237,7 +237,7 @@ describe("Microsoft 365 connection adapter", () => {
     const { adapter } = adapterWith({ vault: store, fetch: vi.fn() });
     await expect(
       adapter.start({
-        credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
         options: {},
         caller: CALLER,
       }),
@@ -251,7 +251,7 @@ describe("Microsoft 365 connection adapter", () => {
     const { adapter: strict } = adapterWith({ vault: untrusted, fetch: vi.fn() });
     await expect(
       strict.start({
-        credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+        credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
         options: { clientId: "app-client-id" },
         caller: CALLER,
       }),
@@ -281,7 +281,7 @@ describe("Microsoft 365 connection adapter", () => {
     });
     const { adapter, deliver } = adapterWith({ vault: store, fetch });
     await adapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+      credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
       options: { clientId: "app-client-id", tenant: TENANT },
       caller: CALLER,
     });
@@ -323,7 +323,7 @@ describe("Microsoft 365 connection adapter", () => {
           data: expect.objectContaining({
             status: "connected",
             accountEmail: "ian@example.com",
-            connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "m365-client-1" },
+            connectionRef: { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "m365-client-1" },
           }),
         }),
       }),
@@ -331,11 +331,11 @@ describe("Microsoft 365 connection adapter", () => {
     await expect(adapter.status({ connectionId: STATE, caller: CALLER })).resolves.toEqual({
       status: "complete",
       connectionId: STATE,
-      connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "m365-client-1" },
+      connectionRef: { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "m365-client-1" },
       accountEmail: "ian@example.com",
     });
     await expect(
-      adapter.status({ credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" }, caller: CALLER }),
+      adapter.status({ credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" }, caller: CALLER }),
     ).resolves.toMatchObject({ status: "connected", accountEmail: "ian@example.com" });
   });
 
@@ -352,7 +352,7 @@ describe("Microsoft 365 connection adapter", () => {
     );
     const { adapter, deliver, logger } = adapterWith({ vault: store, fetch });
     await adapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+      credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
       options: { clientId: "app-client-id", tenant: TENANT },
       caller: CALLER,
     });
@@ -380,7 +380,7 @@ describe("Microsoft 365 connection adapter", () => {
     const fetch = vi.fn();
     const { adapter } = adapterWith({ vault: store, fetch });
     await adapter.start({
-      credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+      credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
       options: { clientId: "app-client-id" },
       caller: CALLER,
     });
@@ -431,7 +431,7 @@ describe("Microsoft 365 connection adapter", () => {
     });
     const connectionRef = {
       source: "connection" as const,
-      provider: "easy" as const,
+      provider: "player-one" as const,
       adapter: "microsoft-365",
       id: "m365-client-1",
     };
@@ -493,10 +493,10 @@ describe("Microsoft 365 connection adapter", () => {
     );
     const { adapter } = adapterWith({ vault: store, fetch: vi.fn() });
     await expect(
-      adapter.disconnect({ credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" }, caller: CALLER }),
+      adapter.disconnect({ credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" }, caller: CALLER }),
     ).resolves.toEqual({
       status: "disconnected",
-      credentialRef: { source: "vault", provider: "easy", id: "m365-client-1" },
+      credentialRef: { source: "vault", provider: "player-one", id: "m365-client-1" },
       remoteRevocation: "unsupported",
     });
     expect(store.item.metadata).toMatchObject({ kind: "credential-bundle", tags: ["microsoft-365"] });

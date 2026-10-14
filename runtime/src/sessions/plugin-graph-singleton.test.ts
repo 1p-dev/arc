@@ -6,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { createJiti } from "jiti";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { createContextUsageTool, invalidateContextUsageCache } from "../agents/tools/sessions/context-usage.js";
-import { PLAYER_ONE_CONFIG_PATH_ENV, PLAYER_ONE_STATE_DIR_ENV } from "../canon/env-names.js";
 import { getChatCatalogDb } from "../chat-catalog/store.js";
 import { resolveStorePath, SessionStore } from "../config/sessions.js";
 import { closeSessionsDb, setSessionsDbPathForTests } from "../config/sessions/sessions-db.js";
@@ -90,20 +89,14 @@ function installPluginGraphHooks(): Record<string, Hook> {
 
 beforeAll(async () => {
   root = fs.mkdtempSync(path.join(os.tmpdir(), "sessions-two-graphs-"));
-  // Both spellings saved (legacy composed from the canon pair): the Player One
-  // names carry the fixture, the legacy twins are cleared.
   for (const name of [
-    PLAYER_ONE_STATE_DIR_ENV.easy,
-    PLAYER_ONE_STATE_DIR_ENV.legacy,
-    PLAYER_ONE_CONFIG_PATH_ENV.easy,
-    PLAYER_ONE_CONFIG_PATH_ENV.legacy,
+    "PLAYER_ONE_STATE_DIR",
+    "PLAYER_ONE_CONFIG_PATH",
   ]) {
     previousEnv[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = path.join(root, "state");
-  delete process.env[PLAYER_ONE_STATE_DIR_ENV.legacy];
   process.env.PLAYER_ONE_CONFIG_PATH = path.join(root, "1p.json");
-  delete process.env[PLAYER_ONE_CONFIG_PATH_ENV.legacy];
   fs.mkdirSync(process.env.PLAYER_ONE_STATE_DIR, { recursive: true });
   fs.writeFileSync(process.env.PLAYER_ONE_CONFIG_PATH, "{}\n");
 

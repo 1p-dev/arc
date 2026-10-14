@@ -3,7 +3,6 @@ import { loadConfig } from "../config/config.js";
 import { defaultRuntime } from "../runtime.js";
 import { runSecurityAudit } from "../security/audit.js";
 import { fixSecurityFootguns } from "../security/fix.js";
-import { formatDocsLink } from "../terminal/links.js";
 import { isRich, theme } from "../terminal/theme.js";
 import { shortenHomeInString, shortenHomePath } from "../utils.js";
 import { formatCliCommand } from "./command-format.js";
@@ -45,7 +44,7 @@ export function registerSecurityCli(program: Command) {
           ["1p security audit --deep --password <password>", "Use explicit password for deep probe."],
           ["1p security audit --fix", "Apply safe remediations and file-permission fixes."],
           ["1p security audit --json", "Output machine-readable JSON."],
-        ])}\n\n${theme.muted("Docs:")} ${formatDocsLink("/cli/security", "docs.openclaw.ai/cli/security")}\n`,
+        ])}\n`,
     );
 
   security

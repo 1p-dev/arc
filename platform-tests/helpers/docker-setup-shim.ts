@@ -8,7 +8,7 @@ const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."
  * Every plugin-SDK seam the container pre-flight imports.
  *
  * `ops/deploy/docker-setup.mjs` runs before the runtime and resolves these
- * the way the image does: the script sits at `/app/deploy`, inside the `easy`
+ * the way the image does: the script sits at `/app/deploy`, inside the `player-one`
  * package, so Node answers the bare specifier by SELF-REFERENCE through
  * `/app/package.json`'s `exports` map, which points at the built dist. A source
  * checkout has neither that layout nor the dist, so a test that spawns the
@@ -27,12 +27,12 @@ const PREFLIGHT_SEAMS = ["player-one-filesystem-migrations", "state-paths"] as c
  */
 export function createDockerSetupShim(root: string): string {
   const scriptDir = path.join(root, "shim");
-  const shimPkg = path.join(scriptDir, "node_modules", "easy");
+  const shimPkg = path.join(scriptDir, "node_modules", "player-one");
   fs.mkdirSync(path.join(shimPkg, "plugin-sdk"), { recursive: true });
   fs.writeFileSync(
     path.join(shimPkg, "package.json"),
     JSON.stringify({
-      name: "easy",
+      name: "player-one",
       type: "module",
       exports: Object.fromEntries(
         PREFLIGHT_SEAMS.map((seam) => [`./plugin-sdk/${seam}`, `./plugin-sdk/${seam}.mjs`]),

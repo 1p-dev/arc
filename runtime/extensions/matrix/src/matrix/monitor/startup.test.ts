@@ -192,10 +192,10 @@ describe("runMatrixStartupMaintenance", () => {
     await runMatrixStartupMaintenance(params);
 
     expect(params.logger.warn).toHaveBeenCalledWith(
-      "matrix: stale Player One devices detected for @bot:example.org: DEV123. Run 'openclaw matrix devices prune-stale --account ops' to keep encrypted-room trust healthy.",
+      "matrix: stale Player One devices detected for @bot:example.org: DEV123. Run '1p matrix devices prune-stale --account ops' to keep encrypted-room trust healthy.",
     );
     expect(params.logger.info).toHaveBeenCalledWith(
-      "matrix: device not verified — run 'openclaw matrix verify device <key>' to enable E2EE",
+      "matrix: device not verified — run '1p matrix verify device <key>' to enable E2EE",
     );
     expect(params.logger.info).toHaveBeenCalledWith(
       "matrix: startup verification request is already pending; finish it in another Matrix client",

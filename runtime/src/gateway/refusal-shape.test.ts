@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  * refusals ride the frame's `error` object and came through. A handler that
  * refuses deliberately answers `respond(false, { error: <code>, message:
  * <sentence> })`, which rides the PAYLOAD, and both readers looked only at the
- * frame object: `gateway/client.ts` printed "unknown error" at `openclaw
- * runtime call`, and `gateway/server-plugins.ts` threw `Runtime method "x"
+ * frame object: `gateway/client.ts` printed "unknown error" at `1p runtime
+ * call`, and `gateway/server-plugins.ts` threw `Runtime method "x"
  * failed.` at a plugin subagent. The sentence was in hand and was discarded.
  *
  * The refusal shapes below are taken from the real handlers rather than

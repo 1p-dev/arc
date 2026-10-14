@@ -216,7 +216,7 @@ export async function packNpmSpecToArchive(params: { spec: string; timeoutMs: nu
     if (/E404|is not in this registry/i.test(raw)) {
       return {
         ok: false,
-        error: `Package not found on npm: ${params.spec}. See https://docs.openclaw.ai/tools/plugin for installable plugins.`,
+        error: `Package not found on npm: ${params.spec}.`,
       };
     }
     return { ok: false, error: `npm pack failed: ${raw}` };

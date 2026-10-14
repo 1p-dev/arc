@@ -4,12 +4,7 @@ import type { ProgramContext } from "./context.js";
 
 const hasEmittedCliBannerMock = vi.fn(() => false);
 const formatCliBannerLineMock = vi.fn(() => "BANNER-LINE");
-const formatDocsLinkMock = vi.fn((_path: string, full: string) => `https://${full}`);
 const resolveCommitHashMock = vi.fn<() => string | null>(() => "abc1234");
-
-vi.mock("../../terminal/links.js", () => ({
-  formatDocsLink: formatDocsLinkMock,
-}));
 
 vi.mock("../../terminal/theme.js", () => ({
   isRich: () => false,
@@ -32,7 +27,7 @@ vi.mock("../../infra/git-commit.js", () => ({
 }));
 
 vi.mock("../cli-name.js", () => ({
-  resolveCliName: () => "openclaw",
+  resolveCliName: () => "1p",
   replaceCliName: (cmd: string) => cmd,
 }));
 
@@ -117,7 +112,7 @@ describe("configureProgramHelp", () => {
     expect(help).not.toContain("status *");
   });
 
-  it("includes banner and docs/examples in root help output", () => {
+  it("includes banner and examples in root help output", () => {
     process.argv = ["node", "1p", "--help"];
     const program = makeProgramWithCommands();
     configureProgramHelp(program, testProgramContext);
@@ -125,7 +120,6 @@ describe("configureProgramHelp", () => {
     const help = captureHelpOutput(program);
     expect(help).toContain("BANNER-LINE");
     expect(help).toContain("Examples:");
-    expect(help).toContain("https://docs.openclaw.ai/cli");
   });
 
   it("prints version and exits immediately when version flags are present", () => {

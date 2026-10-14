@@ -274,7 +274,7 @@ describe("runtime web tools resolution", () => {
   it("keeps an unresolved migrated vault ref inactive behind the keyless fallback", async () => {
     const vaultRef = {
       source: "vault",
-      provider: "easy",
+      provider: "player-one",
       id: "missing-migrated-google-vault-item",
     } as const;
     const { metadata, resolvedConfig, context } = await runRuntimeWebTools({
@@ -858,7 +858,7 @@ describe("runtime web tools resolution", () => {
             firecrawl: {
               apiKey: {
                 source: "vault",
-                provider: "easy",
+                provider: "player-one",
                 id: "missing-native-vault-item",
               },
             },

@@ -239,11 +239,11 @@ function toProviderKey(source: SecretRefSource, provider: string): string {
 
 function resolveConfiguredProvider(ref: SecretRef, config: PlayerOneConfig): SecretProviderConfig | undefined {
   if (ref.source === "vault") {
-    if (ref.provider !== "easy") {
+    if (ref.provider !== "player-one") {
       throw providerResolutionError({
         source: ref.source,
         provider: ref.provider,
-        message: `Native vault references require provider "easy" (ref: ${ref.source}:${ref.provider}:${ref.id}).`,
+        message: `Native vault references require provider "player-one" (ref: ${ref.source}:${ref.provider}:${ref.id}).`,
       });
     }
     return undefined;

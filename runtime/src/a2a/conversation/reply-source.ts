@@ -220,7 +220,7 @@ function parentId(entry: unknown): string | undefined {
  * delivery mirror or a gateway-injected notice, both written from outside the
  * run (`agents/pi-embedded-subscribe.handlers.messages.ts` reads the same pair).
  */
-const PLAYER_ONE_TRANSCRIPT_ONLY_PROVIDER = "openclaw";
+const PLAYER_ONE_TRANSCRIPT_ONLY_PROVIDER = "player-one";
 
 /**
  * Did the chat's own run write this row, so that it stays on the branch the run

@@ -26,7 +26,7 @@ describe("skills entries config schema", () => {
         entries: {
           notion: {
             env: {
-              NOTION_API_KEY: { source: "vault", provider: "easy", id: "vault-item-id" },
+              NOTION_API_KEY: { source: "vault", provider: "player-one", id: "vault-item-id" },
               NOTION_REGION: "eu",
             },
           },

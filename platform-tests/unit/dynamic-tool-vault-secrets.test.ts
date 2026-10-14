@@ -146,7 +146,7 @@ describe("dynamic-tool vault secrets", () => {
     const first = await createSource("first", "First service key");
     await setSecretFromVaultRef({
       name: "service_key",
-      ref: { source: "vault", provider: "easy", id: first.id },
+      ref: { source: "vault", provider: "player-one", id: first.id },
       createdBy: "main",
       projectId: "project-a",
     });
@@ -155,7 +155,7 @@ describe("dynamic-tool vault secrets", () => {
     const second = await createSource("second", "Second service key");
     await setSecretFromVaultRef({
       name: "service_key",
-      ref: { source: "vault", provider: "easy", id: second.id },
+      ref: { source: "vault", provider: "player-one", id: second.id },
       createdBy: "main",
       projectId: "project-a",
     });
@@ -187,7 +187,7 @@ describe("dynamic-tool vault secrets", () => {
     await expect(
       setSecretFromVaultRef({
         name: "service_key",
-        ref: { source: "vault", provider: "easy", id: foreign.id },
+        ref: { source: "vault", provider: "player-one", id: foreign.id },
         createdBy: "main",
         projectId: "project-a",
       }),

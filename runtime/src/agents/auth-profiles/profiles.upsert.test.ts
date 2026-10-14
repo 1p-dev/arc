@@ -90,7 +90,7 @@ describe("upsertAuthProfileWithLock", () => {
           "openai:work": {
             type: "api_key",
             provider: "openai",
-            keyRef: { source: "vault", provider: "easy", id: "old-item" },
+            keyRef: { source: "vault", provider: "player-one", id: "old-item" },
           },
         },
         usageStats: {
@@ -116,13 +116,13 @@ describe("upsertAuthProfileWithLock", () => {
       credential: {
         type: "api_key",
         provider: "openai",
-        keyRef: { source: "vault", provider: "easy", id: "new-item" },
+        keyRef: { source: "vault", provider: "player-one", id: "new-item" },
       },
       agentDir,
     });
 
     expect(updated?.profiles["openai:work"]).toMatchObject({
-      keyRef: { source: "vault", provider: "easy", id: "new-item" },
+      keyRef: { source: "vault", provider: "player-one", id: "new-item" },
     });
     expect(updated?.usageStats?.["openai:work"]).toEqual({
       lastUsed: 55,

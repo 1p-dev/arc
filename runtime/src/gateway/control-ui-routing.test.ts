@@ -185,8 +185,8 @@ describe("isCompactPresentationRequest", () => {
       expected: false,
     },
     {
-      name: "a path that merely starts with rider",
-      pathname: "/riderless",
+      name: "a path that merely starts with sidekick",
+      pathname: "/sidekickless",
       search: "?presentation=sidebar",
       expected: false,
     },

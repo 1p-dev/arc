@@ -136,7 +136,7 @@ describe("search_index_status", () => {
       body: {
         ok: true,
         version: "1.4.0",
-        indexName: "easy",
+        indexName: "player-one",
         documents: { total: 1200 },
         runs: { total: 3, successful: 3, failed: 0 },
       },
@@ -148,7 +148,7 @@ describe("search_index_status", () => {
       configured: true,
       ok: true,
       version: "1.4.0",
-      indexName: "easy",
+      indexName: "player-one",
       documents: { total: 1200 },
     });
     // No watcher has been started in this process, and that is a null rather

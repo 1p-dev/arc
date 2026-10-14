@@ -4,28 +4,21 @@
  *
  * A header name is a string that has already left this process: a shared
  * voice-bot, a hook caller, a browser bridge and a push relay all put these on
- * a socket. So the OpenClaw-to-Easy rename is a PAIRING -- both spellings
- * accepted, the Player One one emitted -- and a pairing is only true where somebody
- * remembered to write it.
- *
- * Two defects of exactly that shape were live when this guard was written, and
- * both were invisible to the type checker:
- *   - `/v1/responses` scoped its `previous_response_id` reuse on the legacy
- *     session-key header alone, so two clients that had migrated to the Player One
- *     spelling shared one scope and either could reuse the other's response id;
- *   - the voice tunnel copied headers matching `x-player-one-` and nothing else,
- *     so every Player One twin a caller sent was silently dropped on the floor.
+ * a socket. A reader that spells one out by hand drifts from its neighbours:
+ * `/v1/responses` once scoped its `previous_response_id` reuse on a different
+ * session-key header from the one `/v1/chat/completions` read, and nothing in
+ * the type checker could see it.
  *
  * The fix was one table -- `src/canon/wire-headers.ts` -- and this guard is
  * what stops the class growing back: a NEW raw header literal fails the build
- * and the author is pointed at the table instead of pairing by hand.
+ * and the author is pointed at the table instead.
  *
  * WHAT IT FLAGS: a string, template or single-quoted literal whose text STARTS
- * with `x-easy-` or `x-openclaw-`, anywhere under `src/` or `extensions/`.
- * Starting at the quote is the whole test: it catches the header names and
- * leaves alone the prose that mentions one mid-sentence (the security audit's
- * report text) and the unrelated names that merely contain the substring (the
- * UI's `application/x-player-one-sidebar-folder` drag types, were this ever pointed
+ * with `x-player-one-`, anywhere under `src/` or `extensions/`. Starting at
+ * the quote is the whole test: it catches the header names and leaves alone
+ * the prose that mentions one mid-sentence (the security audit's report text)
+ * and the unrelated names that merely contain the substring (the UI's
+ * `application/x-player-one-sidebar-folder` drag types, were this ever pointed
  * at `ui/`).
  *
  * WHAT IT ALLOWS:
@@ -34,11 +27,11 @@
  *     literal -- one that imports the constant cannot catch a rename, which is
  *     the only thing worth catching here.
  *   - an inline `wire-header-allow: <reason>` on the line or in the comment
- *     block above it, for a site that genuinely cannot import the table. There
- *     is one today: extensions are tenant-disableable packages forbidden from
- *     importing `src/`, and no plugin-SDK seam re-exports the table, so
- *     `extensions/synology-chat/src/webhook-handler.ts` spells its pair out and
- *     is pinned against the canon by a parity test.
+ *     block above it, for a site that genuinely cannot import the table:
+ *     extensions are tenant-disableable packages forbidden from importing
+ *     `src/`, and no plugin-SDK seam re-exports the table, so
+ *     `extensions/synology-chat/src/webhook-handler.ts` spells its header out
+ *     and is pinned against the canon by a parity test.
  *
  * Adding an allowance is a decision to be argued in review, not a way past a
  * failing build.
@@ -55,7 +48,7 @@ const SOURCE_ROOTS = ["src", "extensions"];
 const CANON_FILES = new Set(["src/canon/wire-headers.ts"]);
 
 /** A literal that IS a header name starts at the quote. */
-const HEADER_NAME = /^x-(easy|openclaw)-/i;
+const HEADER_NAME = /^x-player-one-/i;
 
 /**
  * Inline escape hatch. Put this on the line, or in the comment block directly
@@ -155,9 +148,8 @@ function main() {
   console.error("");
   console.error('  import { SESSION_KEY_HEADER, readWireHeader } from "<...>/canon/wire-headers.js";');
   console.error("");
-  console.error("A reader takes BOTH spellings through `readWireHeader` (Easy wins); an emitter");
-  console.error("sends `pair.easy`; a filter over the whole family uses `isWireHeaderName`. A new");
-  console.error("header joins the table -- a pair, or `PLAYER_ONE_ONLY_WIRE_HEADERS` if it is born Player One.");
+  console.error("A reader uses `readWireHeader`; an emitter sends the constant; a filter over the");
+  console.error("whole family uses `isWireHeaderName`. A new header joins the table, `WIRE_HEADER_NAMES`.");
   console.error("");
   for (const offender of offenders) {
     console.error(`  ${offender}`);

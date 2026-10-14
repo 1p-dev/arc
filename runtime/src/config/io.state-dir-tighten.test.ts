@@ -171,19 +171,13 @@ describe("config io state dir tighten", () => {
 
         await io.writeConfigFile({ gateway: { mode: "local" } });
 
-        // The state DIRNAME ladder and the config FILENAME ladder are
-        // independent, and 03652c89d ("feat(canon): [BEHAVIOUR] fresh installs
-        // are born on the Player One names") flipped the neither-exists end of both.
-        // This fixture is the mixed case: the state dir `.1p` exists (so
-        // it wins, and is what carries the ACL mask under test), while no
-        // config file exists in it yet, so the FIRST write creates `1p.json`.
-        // The absent old name is asserted against the same write that produced
-        // the new one, so the fixture is provably writable either way.
+        // The state dir `.1p` exists (it is what carries the ACL mask under
+        // test), while no config file exists in it yet, so the FIRST write
+        // creates `1p.json`.
         const persisted = JSON.parse(await fs.readFile(path.join(realStateDir, "1p.json"), "utf-8")) as {
           gateway?: { mode?: string };
         };
         expect(persisted.gateway?.mode).toBe("local");
-        expect(fsSync.existsSync(path.join(realStateDir, "1p.json"))).toBe(false);
         expect(stateDirChmods).toEqual([]);
       } finally {
         await fs.rm(home, { recursive: true, force: true });

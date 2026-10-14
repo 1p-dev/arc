@@ -87,7 +87,7 @@ describe("config identity defaults", () => {
     await withTempHome("player-one-config-identity-", async (home) => {
       const cfg = await writeAndLoadConfig(home, {
         messages: {
-          messagePrefix: "[openclaw]",
+          messagePrefix: "[player-one]",
           responsePrefix: "🦞",
         },
         channels: {

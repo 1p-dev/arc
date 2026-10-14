@@ -288,7 +288,7 @@ describe("dev-fake-provider catalogue", () => {
     expect(applyDevFakeMutations(config, true)).toBe(false);
   });
 
-  it("keeps every window at or above openclaw's 16k hard floor", () => {
+  it("keeps every window at or above the runtime's 16k hard floor", () => {
     for (const m of DEV_FAKE_MODELS) {
       expect(m.contextWindow).toBeGreaterThanOrEqual(16_000);
     }

@@ -110,7 +110,7 @@ export async function expectGatewayRunning(ssh: GatewaySSH): Promise<void> {
 export async function expectNoOrphanedContainers(ssh: GatewaySSH): Promise<void> {
   const containers = await ssh.listDockerContainers();
   const orphaned = containers.filter(
-    (c) => c.state === "exited" && c.names.includes("openclaw"),
+    (c) => c.state === "exited" && c.names.includes("player-one"),
   );
   if (orphaned.length > 0) {
     throw new Error(

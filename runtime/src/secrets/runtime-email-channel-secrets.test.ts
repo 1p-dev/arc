@@ -125,7 +125,7 @@ describe("email channel secret runtime (#501)", () => {
           auth: {
             mode: "oauth2",
             provider: "microsoft-365",
-            connectionRef: { source: "connection", provider: "easy", adapter: "microsoft-365", id: "itm_m365" },
+            connectionRef: { source: "connection", provider: "player-one", adapter: "microsoft-365", id: "itm_m365" },
           },
           inbound: { mode: "imap", imap: { host: "outlook.office365.com", user: "ian@example.com" } },
           outbound: { from: "ian@example.com", smtp: { host: "smtp.office365.com", user: "ian@example.com" } },
@@ -147,7 +147,7 @@ describe("email channel secret runtime (#501)", () => {
   it("targets the account-scoped integration principal for a vault-backed email password", () => {
     const targets = collectConfigVaultGrantTargets(
       emailChannelConfig({
-        main: emailAccount({ source: "vault", provider: "easy", id: "itm_mailbox" }),
+        main: emailAccount({ source: "vault", provider: "player-one", id: "itm_mailbox" }),
       }),
     );
     // Both pass fields reference the same item for the same principal, and the

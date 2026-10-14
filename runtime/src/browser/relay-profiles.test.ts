@@ -38,7 +38,7 @@ describe("a relay's browser profile", () => {
       profile?.attachOnly,
       "there is no executable to launch for a person's browser, and an unreachable relay must say so",
     ).toBe(true);
-    expect(profile?.driver).toBe("openclaw");
+    expect(profile?.driver).toBe("player-one");
     // Its own row: loopback, because the endpoint is ours, and a browser we do
     // not own, because it is theirs. Everything goes through the one Playwright
     // connection, there is no page-scoped socket to hand out, and readiness is
@@ -91,7 +91,7 @@ describe("a relay's browser profile", () => {
     const without = resolveBrowserConfig(CONFIG, {});
 
     expect(resolveProfile(withRelay, "work")).toEqual(resolveProfile(without, "work"));
-    expect(resolveProfile(withRelay, "easy")).toEqual(resolveProfile(without, "easy"));
+    expect(resolveProfile(withRelay, "player-one")).toEqual(resolveProfile(without, "player-one"));
     expect(resolveProfile(withRelay, "user")).toEqual(resolveProfile(without, "user"));
   });
 

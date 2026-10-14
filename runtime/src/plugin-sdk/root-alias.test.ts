@@ -164,7 +164,7 @@ describe("plugin-sdk root alias", () => {
     expect(Object.getOwnPropertyDescriptor(lazyRootSdk, "slowHelper")).toBeDefined();
   });
 
-  it("aliases the root and every exported subpath under both package names, onto one file (R1 step 4)", () => {
+  it("aliases the root and every exported subpath under the package name", () => {
     const lazyModule = loadRootAliasWithStubs({
       distExists: true,
       monolithicExports: {
@@ -175,14 +175,7 @@ describe("plugin-sdk root alias", () => {
     expect((lazyModule.moduleExports.slowHelper as () => string)()).toBe("loaded");
     const alias = lazyModule.createJitiOptions.at(-1)?.alias as Record<string, string>;
     expect(alias["player-one/plugin-sdk"]).toBe(rootAliasPath);
-    expect(alias["player-one/plugin-sdk"]).toBe(rootAliasPath);
     expect(alias["player-one/plugin-sdk/group-access"]).toBeDefined();
-    expect(alias["player-one/plugin-sdk/group-access"]).toBe(alias["player-one/plugin-sdk/group-access"]);
-    const keys = Object.keys(alias);
-    expect(keys.indexOf("player-one/plugin-sdk")).toBeLessThan(keys.indexOf("player-one/plugin-sdk"));
-    expect(keys.filter((key) => key.startsWith("player-one/")).length).toBe(
-      keys.filter((key) => key.startsWith("player-one/")).length,
-    );
   });
 
   it("prefers native loading when compat resolves to dist", () => {

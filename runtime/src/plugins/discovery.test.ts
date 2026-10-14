@@ -42,7 +42,7 @@ function writePluginPackageManifest(params: { packageDir: string; packageName: s
     path.join(params.packageDir, "package.json"),
     JSON.stringify({
       name: params.packageName,
-      openclaw: { extensions: params.extensions },
+      "player-one": { extensions: params.extensions },
     }),
     "utf-8",
   );
@@ -306,7 +306,7 @@ describe("discoverPlayerOnePlugins", () => {
     const legacy = result.candidates.find((candidate) => candidate.idHint === "legacy-with-bad-bundle");
 
     expect(legacy).toBeDefined();
-    expect(legacy?.format).toBe("openclaw");
+    expect(legacy?.format).toBe("player-one");
     expect(hasDiagnosticSourceSuffix(result.diagnostics, ".claude-plugin/plugin.json")).toBe(true);
   });
 
@@ -323,7 +323,7 @@ describe("discoverPlayerOnePlugins", () => {
     const legacy = result.candidates.find((candidate) => candidate.idHint === "legacy-with-bad-bundle");
 
     expect(legacy).toBeDefined();
-    expect(legacy?.format).toBe("openclaw");
+    expect(legacy?.format).toBe("player-one");
     expect(hasDiagnosticSourceSuffix(result.diagnostics, ".codex-plugin/plugin.json")).toBe(true);
   });
 
@@ -438,7 +438,7 @@ describe("discoverPlayerOnePlugins", () => {
       outsideManifest,
       JSON.stringify({
         name: "@1p-dev/pack",
-        openclaw: { extensions: ["./entry.ts"] },
+        "player-one": { extensions: ["./entry.ts"] },
       }),
       "utf-8",
     );

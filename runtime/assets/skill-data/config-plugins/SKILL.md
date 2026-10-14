@@ -35,7 +35,7 @@ disable-model-invocation: true
           "allowModelOverride": false,     // can this plugin steer subagent model selection?
           "allowedModels": ["openai/gpt-5.4", "anthropic/sonnet-4.6"]
         },
-        "apiKey": { "source": "vault", "provider": "easy", "id": "vault-item-id" },
+        "apiKey": { "source": "vault", "provider": "player-one", "id": "vault-item-id" },
         "env": { "PLUGIN_DEBUG": "1" },
         "config": { /* plugin-defined payload */ }
       }
@@ -137,7 +137,7 @@ site_admin({
   section: "plugins",
   updates: {
     entries: {
-      firecrawl: { apiKey: { source: "vault", provider: "easy", id: "vault-item-id" } }
+      firecrawl: { apiKey: { source: "vault", provider: "player-one", id: "vault-item-id" } }
     }
   }
 })

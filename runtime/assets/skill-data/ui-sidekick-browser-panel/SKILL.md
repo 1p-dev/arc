@@ -3,7 +3,7 @@ name: ui-sidekick-browser-panel
 parent: sidekick-router
 description: "The Sidekick extension's own panel in a Chromium browser: the strip, the Connection view with its access and ticks, the sites Player One never sees, and the prompt before a page is used. Load when someone chatting from that panel asks what a control does, why Player One will not touch a page, or how to change what it may do."
 tier: deferred
-tags: [sidekick, rider, extension, browser, chromium, chrome, brave, edge, side-panel, panel, strip, connection, access, observe, change-things, ticks, see-the-page, act-on-the-page, open-and-close-tabs, never-capture, sites, prompt, consent, allow-once, allow-always, stop, pause, banner, debugging, sign-in, sign-out, device, name, rename, remove-connection, hand-back, chat-per-tab, close, on-another-tab, details, subdomains, reload]
+tags: [sidekick, extension, browser, chromium, chrome, brave, edge, side-panel, panel, strip, connection, access, observe, change-things, ticks, see-the-page, act-on-the-page, open-and-close-tabs, never-capture, sites, prompt, consent, allow-once, allow-always, stop, pause, banner, debugging, sign-in, sign-out, device, name, rename, remove-connection, hand-back, chat-per-tab, close, on-another-tab, details, subdomains, reload]
 metadata:
   player-one:
     emoji: "🧩"

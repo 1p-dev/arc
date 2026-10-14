@@ -34,7 +34,7 @@ function voiceModelLine(text: string, spokenAt: string, provider = "openai"): Ag
     timestamp: 2,
     stopReason: "stop",
     api: "openai-responses",
-    provider: "openclaw",
+    provider: "player-one",
     model: "gateway-injected",
     usage: { input: 0, output: 0 },
     remoteLiveVoice: { speaker: "voice-model", ...OPENAI, provider, spokenAt },

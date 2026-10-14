@@ -30,12 +30,8 @@ let home: string;
 let previousPlayerOneHome: string | undefined;
 
 beforeEach(async () => {
-  // The env flip (1.2) collapsed this suite's two env names (the canonical
-  // spelling it deleted and the legacy spelling it pointed at the tmpdir)
-  // onto PLAYER_ONE_HOME, leaving a set-then-DELETE: every case then resolved the
-  // REAL home and leaked state across cases (6 red on 5667c29ac). Post-flip
-  // intent is one canonical saver and the tmpdir set; a whole-tree census of
-  // the set-then-delete / duplicate-saver pattern found only this instance.
+  // One saver and the tmpdir set: a set-then-DELETE here would resolve the
+  // REAL home and leak state across cases.
   previousPlayerOneHome = process.env.PLAYER_ONE_HOME;
   home = await mkdtemp(path.join(os.tmpdir(), "player-one-user-prompt-credentials-"));
   process.env.PLAYER_ONE_HOME = home;

@@ -2223,7 +2223,7 @@ describe("passthrough permanent retention reaper", () => {
  * The reaper realpaths the store directory and refuses any variant whose
  * realpath differs from the path recorded in the proof. A lexically minted proof
  * would make that comparison permanently unequal on an install whose state
- * directory is reached through a compatibility symlink (`~/.openclaw -> .easy`):
+ * directory is reached through a symlink:
  * honest paths, no attacker, and passthrough reaping stopping with nothing
  * logged anywhere. It holds because `resolvePathWithinSessionsDir` realpaths the
  * sessions directory before joining the filename -- incidental, one helper away,
@@ -2247,11 +2247,11 @@ describe("passthrough reaping through a symlinked state directory", () => {
     const real = path.join(realState, "agents", "passthrough", "sessions");
     mkdirSync(real, { recursive: true });
     writeFileSync(path.join(real, ".keep"), "");
-    // Relative, exactly as the compatibility link on a re-homed install is written.
-    symlinkSync(".1p", path.join(home, ".1p"));
+    // A relative link beside the real state directory.
+    symlinkSync(".1p", path.join(home, "state-link"));
     for (const name of ["PLAYER_ONE_HOME", "HOME", "USERPROFILE"]) vi.stubEnv(name, home);
-    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, ".1p"));
-    return { real, spelled: path.join(home, ".1p", "agents", "passthrough", "sessions") };
+    vi.stubEnv("PLAYER_ONE_STATE_DIR", path.join(home, "state-link"));
+    return { real, spelled: path.join(home, "state-link", "agents", "passthrough", "sessions") };
   }
 
   const SYMLINKED_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";

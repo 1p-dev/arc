@@ -3,7 +3,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { PLAYER_ONE_STATE_DIR_ENV } from "../../../canon/env-names.js";
 import {
   getAgentToolConfig,
   loadToolConfigCache,
@@ -27,8 +26,7 @@ const previous: Record<string, string | undefined> = {};
 
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), "agent-tool-config-canon-"));
-  // Both spellings cleared on purpose (legacy composed from the canon pair).
-  for (const name of [PLAYER_ONE_STATE_DIR_ENV.easy, PLAYER_ONE_STATE_DIR_ENV.legacy]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR"]) {
     previous[name] = process.env[name];
     delete process.env[name];
   }

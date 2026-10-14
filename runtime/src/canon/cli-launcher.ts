@@ -1,10 +1,9 @@
 /**
- * Canon fact: the runtime CLI's launcher file, in both spellings.
+ * Canon fact: the runtime CLI's command name and its launcher file.
  *
  * The launcher is the small `.mjs` bootstrap that checks the Node version and
- * imports the built entry. Plan step 1.3 names it after the product --
- * `easy.mjs` -- and keeps `openclaw.mjs` beside it as a one-line shim, because
- * the file PATH is written down in places this repository does not own: the
+ * imports the built entry. It is named after the command, `1p.mjs`, and the
+ * file PATH is written down in places this repository does not own: the
  * container `CMD`, `ExecStart` in hand-written units on the hosts, the
  * per-developer deploy scripts, an operator's shell history.
  *
@@ -22,22 +21,13 @@
  *   - `../cli/update-cli/shared.ts` and `../commands/doctor-completion.ts`
  *     spawn the launcher out of a resolved package root to write the
  *     completion cache.
- *
- * One owner, so that adding a third spelling -- or dropping the Player One one at
- * the cut -- is one edit rather than five and a defect.
  */
 
-/** The launcher, named after the product. `bin.easy` and `bin.openclaw` both point here. */
+/** The command a person types, and the package's one `bin` key. */
+export const CLI_COMMAND_NAME = "1p";
+
+/** The launcher, named after the command. `bin["1p"]` points here. */
 export const PLAYER_ONE_CLI_LAUNCHER = "1p.mjs";
-
-/**
- * The launcher's OpenClaw name, kept as a shim that imports the Easy one. It
- * dies at the cut, with the rest of the Player One compatibility surface.
- */
-export const LEGACY_CLI_LAUNCHER = "1p.mjs";
-
-/** Canonical name first, the way every other name pair in the canon is ordered. */
-export const CLI_LAUNCHER_BASENAMES: readonly string[] = [PLAYER_ONE_CLI_LAUNCHER, LEGACY_CLI_LAUNCHER];
 
 export type CliWrapperEntryPair = {
   /** The launcher's basename, as it appears in `argv[1]`. */
@@ -46,15 +36,7 @@ export type CliWrapperEntryPair = {
   entryBasename: string;
 };
 
-/**
- * The launcher-to-entry pairing `isMainModule` needs. `player-one.js` is here for
- * installs that predate the `.mjs` launcher; it has no Player One twin because no
- * install has ever shipped one.
- */
+/** The launcher-to-entry pairing `isMainModule` needs. */
 export const CLI_WRAPPER_ENTRY_PAIRS: readonly CliWrapperEntryPair[] = [
-  ...CLI_LAUNCHER_BASENAMES.map((wrapperBasename) => ({
-    wrapperBasename,
-    entryBasename: "entry.js",
-  })),
-  { wrapperBasename: "player-one.js", entryBasename: "entry.js" },
+  { wrapperBasename: PLAYER_ONE_CLI_LAUNCHER, entryBasename: "entry.js" },
 ];

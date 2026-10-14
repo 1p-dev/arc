@@ -180,7 +180,7 @@ A skill's accumulated lessons live in `NOTES.md` files keyed by skill name in ex
 
 ### Snapshot caching
 
-Easy caches each agent's skill list in its session store (`~/.openclaw/agents/<name>/sessions/sessions.json` under `skillsSnapshot`). These snapshots survive gateway restarts and only refresh when `snapshotVersion` bumps (triggered by the file watcher). After removing or restructuring skills, clear snapshots manually and restart the gateway.
+Player One caches each agent's skill list in its session store (`~/.1p/agents/<name>/sessions/sessions.json` under `skillsSnapshot`). These snapshots survive gateway restarts and only refresh when `snapshotVersion` bumps (triggered by the file watcher). After removing or restructuring skills, clear snapshots manually and restart the gateway.
 
 ## Adding a new skill
 

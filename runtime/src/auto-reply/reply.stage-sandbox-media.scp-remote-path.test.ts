@@ -34,7 +34,7 @@ function createRemoteStageParams(home: string): {
   vi.mocked(sandboxMocks.ensureSandboxWorkspaceForSession).mockResolvedValue(null);
   return {
     cfg: createSandboxMediaStageConfig(home),
-    workspaceDir: join(home, "openclaw"),
+    workspaceDir: join(home, "player-one"),
     sessionKey,
     remoteCacheDir: join(home, ".1p", "media", "remote-cache", sessionKey),
   };

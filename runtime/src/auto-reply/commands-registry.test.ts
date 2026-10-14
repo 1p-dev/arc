@@ -271,21 +271,21 @@ describe("commands registry", () => {
   });
 
   it("normalizes telegram-style command mentions for the current bot", () => {
-    expect(normalizeCommandBody("/help@player-one", { botUsername: "openclaw" })).toBe("/help");
+    expect(normalizeCommandBody("/help@player_one_bot", { botUsername: "player_one_bot" })).toBe("/help");
     expect(
-      normalizeCommandBody("/help@player-one args", {
-        botUsername: "openclaw",
+      normalizeCommandBody("/help@player_one_bot args", {
+        botUsername: "player_one_bot",
       }),
     ).toBe("/help args");
     expect(
-      normalizeCommandBody("/help@player-one: args", {
-        botUsername: "openclaw",
+      normalizeCommandBody("/help@player_one_bot: args", {
+        botUsername: "player_one_bot",
       }),
     ).toBe("/help args");
   });
 
   it("keeps telegram-style command mentions for other bots", () => {
-    expect(normalizeCommandBody("/help@otherbot", { botUsername: "openclaw" })).toBe("/help@otherbot");
+    expect(normalizeCommandBody("/help@otherbot", { botUsername: "player_one_bot" })).toBe("/help@otherbot");
   });
 
   it("keeps unregistered dock underscore aliases unchanged", () => {

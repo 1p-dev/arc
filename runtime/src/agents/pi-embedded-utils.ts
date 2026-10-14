@@ -40,8 +40,6 @@ export function stripMinimaxToolCallXml(text: string): string {
  * and removed at the provider stream boundary (#683), so for a turn taken since
  * that landed this call has nothing left to do. It stays because transcripts
  * written before it still carry the tokens, and history is read through here.
- *
- * @see https://github.com/openclaw/openclaw/issues/40020
  */
 export { stripModelSpecialTokens };
 

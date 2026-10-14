@@ -9,19 +9,13 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { beforeAll, describe, expect, it } from "vitest";
-import {
-  INTERNAL_CONTEXT_MARKER,
-  INTERNAL_CONTEXT_MARKERS,
-  LEGACY_INTERNAL_CONTEXT_MARKERS,
-} from "./internal-context-marker.js";
+import { INTERNAL_CONTEXT_MARKER } from "./internal-context-marker.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const uiModule = path.resolve(here, "..", "..", "..", "ui", "src", "lib", "internal-context-marker.ts");
 
 type UiModule = {
   INTERNAL_CONTEXT_MARKER: string;
-  LEGACY_INTERNAL_CONTEXT_MARKERS: readonly string[];
-  INTERNAL_CONTEXT_MARKERS: readonly string[];
   internalContextMarkerIndex: (text: string) => number;
   startsWithInternalContextMarker: (text: string) => boolean;
 };
@@ -33,23 +27,17 @@ beforeAll(async () => {
 });
 
 describe("the internal-context marker, runtime and UI", () => {
-  it("is the same three spellings on both sides, the neutral one emitted", () => {
+  it("is the same neutral marker on both sides", () => {
     expect(INTERNAL_CONTEXT_MARKER).toBe("Runtime context (internal):");
-    expect([...LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([
-      "Player One runtime context (internal):",
-      "Player One runtime context (internal):",
-    ]);
     expect(ui.INTERNAL_CONTEXT_MARKER).toBe(INTERNAL_CONTEXT_MARKER);
-    expect([...ui.LEGACY_INTERNAL_CONTEXT_MARKERS]).toEqual([...LEGACY_INTERNAL_CONTEXT_MARKERS]);
-    expect([...ui.INTERNAL_CONTEXT_MARKERS]).toEqual([...INTERNAL_CONTEXT_MARKERS]);
   });
 
-  it("finds every spelling, and no spelling contains another", () => {
-    for (const marker of INTERNAL_CONTEXT_MARKERS) {
-      expect(ui.internalContextMarkerIndex(`Earlier words.\n\n${marker}\nbody`), marker).toBe("Earlier words.\n\n".length);
-      expect(ui.startsWithInternalContextMarker(`  ${marker}\nbody`), marker).toBe(true);
-      for (const other of INTERNAL_CONTEXT_MARKERS) if (other !== marker) expect(marker.includes(other)).toBe(false);
-    }
+  it("is found where it starts, and only as the exact marker", () => {
+    expect(ui.internalContextMarkerIndex(`Earlier words.\n\n${INTERNAL_CONTEXT_MARKER}\nbody`)).toBe(
+      "Earlier words.\n\n".length,
+    );
+    expect(ui.startsWithInternalContextMarker(`  ${INTERNAL_CONTEXT_MARKER}\nbody`)).toBe(true);
+    expect(ui.startsWithInternalContextMarker(`Earlier words. ${INTERNAL_CONTEXT_MARKER}`)).toBe(false);
     expect(ui.internalContextMarkerIndex("Please summarise the runtime context docs")).toBe(-1);
   });
 });

@@ -2,8 +2,7 @@
 // the agent reports a model id. This includes custom models.json entries.
 
 import path from "node:path";
-import { CLI_LAUNCHER_BASENAMES } from "../canon/cli-launcher.js";
-import { GATEWAY_PACKAGE_NAMES } from "../canon/env-names.js";
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
 import { curatedContextWindow } from "../catalog/curated-models.js";
 import { loadConfig } from "../config/config.js";
 import type { PlayerOneConfig } from "../config/config.js";
@@ -94,8 +93,8 @@ function isLikelyPlayerOneCliProcess(argv: string[] = process.argv): boolean {
     .trim()
     .toLowerCase();
   return (
-    GATEWAY_PACKAGE_NAMES.includes(entryBasename) ||
-    CLI_LAUNCHER_BASENAMES.includes(entryBasename) ||
+    entryBasename === CLI_COMMAND_NAME ||
+    entryBasename === PLAYER_ONE_CLI_LAUNCHER ||
     entryBasename === "entry.js" ||
     entryBasename === "entry.mjs"
   );

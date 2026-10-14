@@ -137,7 +137,7 @@ ui_show({ title: "ACME API key", finalActions: ["submit"], components: [
 
 tool_secret_set({
   name: "acme_api_key",
-  ref: { source: "vault", provider: "easy", id: "<returned item id>" }
+  ref: { source: "vault", provider: "player-one", id: "<returned item id>" }
 })
 ```
 

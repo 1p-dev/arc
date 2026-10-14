@@ -526,9 +526,6 @@ export class GatewayClient {
         }
         payload = buildDeviceAuthPayload({
           deviceId: identity.deviceId,
-          // R2: the Player One spelling is what we emit. The runtime accepts the
-          // Player One one indefinitely (protocol/client-info.ts), so a tab still
-          // running the old bundle connects and signs exactly as it did.
           clientId: "player-one-control-ui",
           // SIGNED, so it has to be the same literal the connect frame below
           // sends: the runtime rebuilds this payload from the mode it was just

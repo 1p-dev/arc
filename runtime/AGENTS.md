@@ -1,8 +1,8 @@
 # Runtime Guidelines
 
-The runtime is the Easy platform's hard fork of OpenClaw, vendored into this repository (see [README.md](README.md) for history and licence). It is our own runtime codebase: change it directly, no upstream rebases, no patch discipline. Read the repository root [AGENTS.md](../AGENTS.md) first; this file adds only runtime-specific rules.
+The runtime is Player One's own runtime codebase, vendored into this repository (see [README.md](README.md) for its origin and licence). Change it directly: no upstream rebases, no patch discipline. Read the repository root [AGENTS.md](../AGENTS.md) first; this file adds only runtime-specific rules.
 
-The npm package is `easy` (renamed from `openclaw` on 2026-08-29, R1 step 4) and the directory is `runtime/`. Import the plugin SDK as `easy/plugin-sdk/<subpath>`. The pre-rename `openclaw/plugin-sdk/*` spelling keeps resolving for one release, onto the SAME files: the image links `node_modules/openclaw` beside `node_modules/easy`, and the loader's alias map emits both keys for one target. The pair lives in `src/canon/env-names.ts` (`GATEWAY_PACKAGE_NAMES`); do not restate it, and do not add a third spelling.
+The npm package is `player-one` and the directory is `runtime/`. Import the plugin SDK as `player-one/plugin-sdk/<subpath>`. The package name lives in `src/canon/package-name.ts` (`PLAYER_ONE_PACKAGE_NAME`); do not restate it.
 
 ## Structure
 

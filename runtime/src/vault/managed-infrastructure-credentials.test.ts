@@ -103,7 +103,7 @@ describe("managed infrastructure credentials", () => {
         "groq:GROQ_API_KEY": {
           type: "api_key",
           provider: "groq",
-          keyRef: { source: "vault", provider: "easy", id: legacy.id },
+          keyRef: { source: "vault", provider: "player-one", id: legacy.id },
           metadata: {
             vaultCutover: "player-one-vault-v1",
             vaultCutoverMode: "legacy-bridge",
@@ -163,11 +163,13 @@ describe("managed infrastructure credentials", () => {
     ).toEqual([]);
     // The key is Player One Provider's: no `groq` account holds it any more.
     expect(authStore.profiles["groq:GROQ_API_KEY"]).toBeUndefined();
-    expect(Object.values(authStore.profiles).map((profile) => profile.provider)).toEqual([PLAYER_ONE_VOICE_PROVIDER_ID]);
+    expect(Object.values(authStore.profiles).map((profile) => profile.provider)).toEqual([
+      PLAYER_ONE_VOICE_PROVIDER_ID,
+    ]);
     expect(authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID]).toMatchObject({
       type: "api_key",
       provider: PLAYER_ONE_VOICE_PROVIDER_ID,
-      keyRef: { source: "vault", provider: "easy", id: legacy.id },
+      keyRef: { source: "vault", provider: "player-one", id: legacy.id },
       metadata: {
         vaultCutoverMode: "secure",
         vaultMigrationSource: MANAGED_GROQ_SOURCE_ID,
@@ -315,7 +317,7 @@ describe("managed infrastructure credentials", () => {
         "groq:vault-config-env-groq-api-key": {
           type: "api_key",
           provider: "groq",
-          keyRef: { source: "vault", provider: "easy", id: duplicate.id },
+          keyRef: { source: "vault", provider: "player-one", id: duplicate.id },
           metadata: {
             vaultMigrationSource: `config-env:${MANAGED_GROQ_ENV_NAME}`,
             legacyEnvironmentName: MANAGED_GROQ_ENV_NAME,
@@ -353,7 +355,7 @@ describe("managed infrastructure credentials", () => {
     expect(authStore.profiles["groq:vault-config-env-groq-api-key"]).toBeUndefined();
     expect(authStore.profiles[PLAYER_ONE_VOICE_PROFILE_ID]).toMatchObject({
       type: "api_key",
-      keyRef: { source: "vault", provider: "easy", id: managed.id },
+      keyRef: { source: "vault", provider: "player-one", id: managed.id },
       metadata: {
         vaultCutoverMode: "secure",
         vaultMigrationSource: MANAGED_GROQ_SOURCE_ID,

@@ -36,7 +36,7 @@ describe("proxy stream wrappers", () => {
       {
         headers: {
           "HTTP-Referer": "https://openclaw.ai",
-          "X-OpenRouter-Title": "Player One",
+          "X-OpenRouter-Title": "OpenClaw",
           "X-OpenRouter-Categories": "cli-agent",
           "X-Custom": "1",
         },

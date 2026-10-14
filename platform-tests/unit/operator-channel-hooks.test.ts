@@ -617,7 +617,7 @@ async function slackPress(value: string, opts: { channelId?: string; userId?: st
       conversationId: opts.channelId ?? "D0OPER",
       senderId: opts.userId ?? "U0OPER",
       auth: { isAuthorizedSender: true },
-      interaction: { kind: "button", actionId: "easy:reply_button", messageTs: "1727800000.000100", value },
+      interaction: { kind: "button", actionId: "player-one:reply_button", messageTs: "1727800000.000100", value },
     },
     respond: { acknowledge: vi.fn(async () => {}), reply, followUp: vi.fn(async () => {}), editMessage },
   });

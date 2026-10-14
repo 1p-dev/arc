@@ -17,16 +17,12 @@
 import fs from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { requirePlayerOneEnvAlias } from "../../src/canon/env-names.js";
 import {
   resolvePlayerOneConfigHome,
   resolvePlayerOneConfigPath,
   resolvePlayerOneStateDir,
   resolvePlayerOneWorkspacesDir,
 } from "../../src/canon/paths.js";
-
-/** Both spellings, from the canon, so a rename cannot leave one behind. */
-const FAST_TEST_ALIAS = requirePlayerOneEnvAlias("PLAYER_ONE_TEST_FAST");
 
 export type InstanceRoots = {
   homeDir: string;
@@ -111,7 +107,6 @@ export async function createInstanceRoots(params: {
 
   const env: NodeJS.ProcessEnv = { ...process.env };
   delete env.PLAYER_ONE_CONFIG_PATH;
-  delete env.PLAYER_ONE_CONFIG_PATH;
   Object.assign(env, {
     HOME: homeDir,
     PLAYER_ONE_HOME: homeDir,
@@ -147,8 +142,7 @@ export async function createInstanceRoots(params: {
     // AND takes the session store off `":memory:"`. The flag stays "0" for
     // readability, and `extraEnv` can still override any of it.
     delete env.VITEST;
-    delete env[FAST_TEST_ALIAS.easy];
-    delete env[FAST_TEST_ALIAS.legacy];
+    delete env.PLAYER_ONE_TEST_FAST;
     // Not read by the canon, but a child that still advertises a worker id is
     // one sniff away from behaving like a test again.
     delete env.VITEST_WORKER_ID;
@@ -201,7 +195,7 @@ export async function writeInstanceConfig(params: {
         },
         hooks: { enabled: true, token: params.hookToken, path: "/hooks" },
         // Without this every instance writes to the one
-        // `/tmp/easy/openclaw-<date>.log`, shared with every other test and
+        // `/tmp/player-one/player-one-<date>.log`, shared with every other test and
         // agent on the box.
         logging: { file: roots.logPath },
       },

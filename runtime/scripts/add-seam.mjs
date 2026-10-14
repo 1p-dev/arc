@@ -162,9 +162,9 @@ function aliasCoverage(name) {
     return { covered: true, redundant: false };
   }
   const text = read(paths.testsVitest);
-  const covered = /find:\s*\/\^\(\?:easy\|openclaw\)\\\/plugin-sdk\\\/\(\.\+\)\$\//.test(text);
+  const covered = /find:\s*\/\^player-one\\\/plugin-sdk\\\/\(\.\+\)\$\//.test(text);
   const explicit = new RegExp(
-    `find:\\s*/\\^\\(\\?:easy\\|openclaw\\)\\\\/plugin-sdk\\\\/${name}\\$/,\\s*\\n\\s*replacement:[^\\n]*src/plugin-sdk/${name}\\.ts`,
+    `find:\\s*/\\^player-one\\\\/plugin-sdk\\\\/${name}\\$/,\\s*\\n\\s*replacement:[^\\n]*src/plugin-sdk/${name}\\.ts`,
   );
   return { covered, redundant: explicit.test(text) };
 }

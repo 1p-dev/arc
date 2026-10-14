@@ -41,8 +41,7 @@ describe("config io paths", () => {
   });
 
   it("defaults to ~/.1p/1p.json when config is missing (fresh install)", async () => {
-    // Fresh installs are born on the Player One names (amended 1.1 ruling,
-    // 03652c89d); the existing-install case above keeps pinning that a real
+    // The existing-install case above keeps pinning that a real
     // ~/.1p/1p.json always wins.
     await withTempHome(async (home) => {
       const io = createIoForHome(home);
@@ -56,9 +55,8 @@ describe("config io paths", () => {
         env: { PLAYER_ONE_HOME: path.join(home, "svc-home") } as NodeJS.ProcessEnv,
         homedir: () => path.join(home, "ignored-home"),
       });
-      // The barren svc-home resolves the Player One names (fresh-install default,
-      // 03652c89d); the pin's subject is that PLAYER_ONE_HOME steers the location,
-      // not the ignored homedir.
+      // The pin's subject is that PLAYER_ONE_HOME steers the location, not the
+      // ignored homedir.
       expect(io.configPath).toBe(path.join(home, "svc-home", ".1p", "1p.json"));
     });
   });
@@ -182,7 +180,9 @@ describe("config io paths", () => {
 
       io.loadConfig();
 
-      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Player One"));
+      expect(logger.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Config was last written by a newer Player One"),
+      );
       expect(io.configPath).toBe(configPath);
     });
   });
@@ -213,7 +213,9 @@ describe("config io paths", () => {
 
       io.loadConfig();
 
-      expect(logger.warn).not.toHaveBeenCalledWith(expect.stringContaining("Config was last written by a newer Player One"));
+      expect(logger.warn).not.toHaveBeenCalledWith(
+        expect.stringContaining("Config was last written by a newer Player One"),
+      );
       expect(io.configPath).toBe(configPath);
     });
   });

@@ -67,7 +67,7 @@ describe("evaluateStoredCredentialEligibility", () => {
         expires: now + 60_000,
         oauthRef: {
           source: "vault",
-          provider: "easy",
+          provider: "player-one",
           id: "oauth-item",
         },
       },

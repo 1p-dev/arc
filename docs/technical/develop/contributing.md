@@ -4,7 +4,7 @@ The repository root carries the short form of this page as `CONTRIBUTING.md`, an
 
 The repository root `AGENTS.md` is the router. It holds the fundamentals and points at one skill per area under `dev-skills/`, which is where the fuller procedures live: `router-coding` for writing code, `git-discipline` for staging and committing, `repo-hygiene` for anything committed, `router-testing` and `testing-discipline` for tests, `config-safety` for configuration and state paths, and `router-build-deploy` for builds and releases. Each sub-project adds its own file on top: `runtime/AGENTS.md` for the runtime, `ui/AGENTS.md` for the web front end. Read the sub-project file before writing code in it.
 
-`runtime/CONTRIBUTING.md` arrived with the fork and describes the upstream project's process. Its review habits still read across, but its maintainer list, release workflow and code-ownership gates do not apply here. `engram/` and `planning/` hold the project's development memory and design notes: tracked, internal to development, and never linked from documentation.
+`engram/` and `planning/` hold the project's development memory and design notes: tracked, internal to development, and never linked from documentation.
 
 ## Prepare a change
 
@@ -84,11 +84,11 @@ You are done when `pnpm check` is green from `runtime/`, the test files you touc
 |---|---|
 | Line endings | LF everywhere. `.gitattributes` sets `* text=auto eol=lf`. The build, the runtime and the deploy scripts all assume LF, and CRLF breaks shebangs and shows as a whole-file diff. |
 | Prose layout | One line per paragraph. Hard-wrapped prose renders as lines cut off midway; write unwrapped and let the editor soft-wrap. |
-| Spelling | British English across the repository, with one exception: code, comments and docs inside `runtime/` use American spelling, to match the half-million lines it was forked from. |
+| Spelling | British English across the repository, with one exception: code, comments and docs inside `runtime/` use American spelling, to match the half-million lines of existing code. |
 | Toolchain | Node 22.19.0 or later (`.nvmrc` pins it, `runtime/package.json` sets the engine). pnpm is pinned by `packageManager` and activated through corepack. The UI uses npm. |
 | Formatter and linter | oxfmt and oxlint, per file. `npx oxfmt <path>` to format one file; `pnpm lint` runs oxlint with type-aware rules. |
-| Package and import names | The published package is `easy`. Extensions import `player-one/plugin-sdk/<subpath>`. An older import spelling resolves onto the same files for one release. Do not add a third spelling. |
-| Environment names | New names are `EASY_*`. A legacy `OPENCLAW_*` twin is one row in `runtime/src/canon/env-names.ts` and is never restated at a read site. |
+| Package and import names | The published package is `player-one`. Extensions import `player-one/plugin-sdk/<subpath>`. There is no other spelling. |
+| Environment names | Product names are `PLAYER_ONE_*`, read directly at the read site. There are no alias spellings. |
 | Paths | Every path to state, config, workspaces or skills resolves through `runtime/src/canon/paths.ts`, plus the skills store's `resolveProjectsRoot`. Never `os.homedir()`, never a hardcoded state directory. |
 | Shared facts | Vocabularies, policy tables and availability rules in the models, providers, accounts and auth domain have one owner under `runtime/src/canon/`. Import it rather than restating it; where importing is impossible, add a parity test beside the canon module that fails when the copy drifts. |
 | Tool names | New agent tools take clear, unprefixed names. The historical `oc_` prefix is not the default for new work, and existing tools are not renamed merely to drop it. |

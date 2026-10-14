@@ -464,9 +464,7 @@ export async function statusCommand(
     runtime.log("");
     runtime.log(theme.warn("Gateway pairing approval required."));
     if (pairingRecovery.requestId) {
-      runtime.log(
-        theme.muted(`Recovery: ${formatCliCommand(`1p devices approve ${pairingRecovery.requestId}`)}`),
-      );
+      runtime.log(theme.muted(`Recovery: ${formatCliCommand(`1p devices approve ${pairingRecovery.requestId}`)}`));
     }
     runtime.log(theme.muted(`Fallback: ${formatCliCommand("1p devices approve --latest")}`));
     runtime.log(theme.muted(`Inspect: ${formatCliCommand("1p devices list")}`));
@@ -661,9 +659,6 @@ export async function statusCommand(
     }
   }
 
-  runtime.log("");
-  runtime.log("FAQ: https://docs.openclaw.ai/faq");
-  runtime.log("Troubleshooting: https://docs.openclaw.ai/troubleshooting");
   runtime.log("");
   const updateHint = formatUpdateAvailableHint(update);
   if (updateHint) {

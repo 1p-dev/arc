@@ -54,8 +54,8 @@ metadata:
 
     // Verify the metadata is valid JSON
     const parsed = JSON.parse(result.metadata);
-    expect(parsed.openclaw.emoji).toBe("💾");
-    expect(parsed.openclaw.events).toEqual(["command:new"]);
+    expect(parsed["player-one"].emoji).toBe("💾");
+    expect(parsed["player-one"].events).toEqual(["command:new"]);
   });
 
   it("parses multi-line metadata with complex nested structure", () => {
@@ -79,10 +79,10 @@ metadata:
     expect(result.metadata).toBeDefined();
 
     const parsed = JSON.parse(result.metadata);
-    expect(parsed.openclaw.emoji).toBe("📝");
-    expect(parsed.openclaw.events).toEqual(["command"]);
-    expect(parsed.openclaw.requires.config).toEqual(["workspace.dir"]);
-    expect(parsed.openclaw.install[0].kind).toBe("bundled");
+    expect(parsed["player-one"].emoji).toBe("📝");
+    expect(parsed["player-one"].events).toEqual(["command"]);
+    expect(parsed["player-one"].requires.config).toEqual(["workspace.dir"]);
+    expect(parsed["player-one"].install[0].kind).toBe("bundled");
   });
 
   it("handles single-line metadata (inline JSON)", () => {
@@ -145,11 +145,11 @@ description: 'single-quoted'
 });
 
 describe("resolvePlayerOneMetadata", () => {
-  it("extracts openclaw metadata from parsed frontmatter", () => {
+  it("extracts player-one metadata from parsed frontmatter", () => {
     const frontmatter = {
       name: "test-hook",
       metadata: JSON.stringify({
-        openclaw: {
+        "player-one": {
           emoji: "🔥",
           events: ["command:new", "command:reset"],
           requires: {
@@ -174,7 +174,7 @@ describe("resolvePlayerOneMetadata", () => {
     expect(result).toBeUndefined();
   });
 
-  it("returns undefined when openclaw key is missing", () => {
+  it("returns undefined when the player-one key is missing", () => {
     const frontmatter = {
       metadata: JSON.stringify({ other: "data" }),
     };
@@ -193,7 +193,7 @@ describe("resolvePlayerOneMetadata", () => {
   it("handles install specs", () => {
     const frontmatter = {
       metadata: JSON.stringify({
-        openclaw: {
+        "player-one": {
           events: ["command"],
           install: [
             { id: "bundled", kind: "bundled", label: "Bundled with Player One" },
@@ -213,7 +213,7 @@ describe("resolvePlayerOneMetadata", () => {
   it("handles os restrictions", () => {
     const frontmatter = {
       metadata: JSON.stringify({
-        openclaw: {
+        "player-one": {
           events: ["command"],
           os: ["darwin", "linux"],
         },
@@ -229,7 +229,6 @@ describe("resolvePlayerOneMetadata", () => {
     const content = `---
 name: session-memory
 description: "Save session context to memory when /new or /reset command is issued"
-homepage: https://docs.openclaw.ai/automation/hooks#session-memory
 metadata:
   {
     "player-one":
@@ -249,28 +248,28 @@ metadata:
     expect(frontmatter.name).toBe("session-memory");
     expect(frontmatter.metadata).toBeDefined();
 
-    const openclaw = resolvePlayerOneMetadata(frontmatter);
-    expect(openclaw).toBeDefined();
-    expect(openclaw?.emoji).toBe("💾");
-    expect(openclaw?.events).toEqual(["command:new", "command:reset"]);
-    expect(openclaw?.requires?.config).toEqual(["workspace.dir"]);
-    expect(openclaw?.install?.[0].kind).toBe("bundled");
+    const metadata = resolvePlayerOneMetadata(frontmatter);
+    expect(metadata).toBeDefined();
+    expect(metadata?.emoji).toBe("💾");
+    expect(metadata?.events).toEqual(["command:new", "command:reset"]);
+    expect(metadata?.requires?.config).toEqual(["workspace.dir"]);
+    expect(metadata?.install?.[0].kind).toBe("bundled");
   });
 
   it("parses YAML metadata map", () => {
     const content = `---
 name: yaml-metadata
 metadata:
-  openclaw:
+  player-one:
     emoji: disk
     events:
       - command:new
 ---
 `;
     const frontmatter = parseFrontmatter(content);
-    const openclaw = resolvePlayerOneMetadata(frontmatter);
-    expect(openclaw?.emoji).toBe("disk");
-    expect(openclaw?.events).toEqual(["command:new"]);
+    const metadata = resolvePlayerOneMetadata(frontmatter);
+    expect(metadata?.emoji).toBe("disk");
+    expect(metadata?.events).toEqual(["command:new"]);
   });
 });
 

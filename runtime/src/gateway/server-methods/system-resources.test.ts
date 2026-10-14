@@ -42,7 +42,7 @@ describe("system.resources.status browser diagnostics", () => {
         cdpPort: 18801,
         cdpUrl: "http://127.0.0.1:18801",
         color: "#123456",
-        driver: "openclaw",
+        driver: "player-one",
         running: true,
         tabCount: 3,
         isDefault: true,

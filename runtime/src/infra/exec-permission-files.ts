@@ -1,5 +1,6 @@
 import os from "node:os";
 import path from "node:path";
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
 import {
   describePermissionChange,
   INTERPRETER_PROGRAMS,
@@ -201,7 +202,7 @@ function globPattern(absolute: string): RegExp {
 
 /** The permission file a path is, exactly: the file itself, not a name that merely contains it. */
 function permissionFileAt(absolute: string, scan: Scan): string | null {
-  const same = (file: string) => isSamePath(file, absolute, { env: scan.env, realpath: false });
+  const same = (file: string) => isSamePath(file, absolute, { realpath: false });
   const approvals = resolveExecApprovalsPath();
   if (same(approvals) || path.basename(absolute) === path.basename(approvals)) {
     return APPROVALS_LABEL;
@@ -216,7 +217,7 @@ function permissionFileAt(absolute: string, scan: Scan): string | null {
   if (["", "-wal", "-shm", "-journal"].some((suffix) => same(`${db}${suffix}`))) {
     return "the agents' tool groups";
   }
-  const record = relativeWithin(resolvePlayerOneAgentsDir(scan.env), absolute, { env: scan.env, realpath: false });
+  const record = relativeWithin(resolvePlayerOneAgentsDir(scan.env), absolute, { realpath: false });
   if (record && /^[^/\\]+[/\\]agent\.json$/u.test(record)) {
     return "an agent's record";
   }
@@ -423,7 +424,7 @@ const COMPRESSORS = new Set(["gzip", "gunzip", "bzip2", "bunzip2", "xz", "unxz",
 /** Shells and interpreters: the one shared list in the canon, which the recursive-delete gate reads too. */
 const SHELLS = SHELL_PROGRAMS;
 
-const PLAYER_ONE_PROGRAMS = new Set(["easy", "openclaw", "1p.mjs", "1p.mjs"]);
+const PLAYER_ONE_PROGRAMS = new Set<string>([CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER]);
 
 const INTERPRETERS = INTERPRETER_PROGRAMS;
 

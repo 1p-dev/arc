@@ -1,9 +1,24 @@
+import { CLI_COMMAND_NAME, PLAYER_ONE_CLI_LAUNCHER } from "../canon/cli-launcher.js";
+import { PLAYER_ONE_PACKAGE_NAME } from "../canon/package-name.js";
 import { formatCliCommand } from "../cli/command-format.js";
 import type { PortListener, PortListenerKind, PortUsage } from "./ports-types.js";
 
+/** The package directory, the launcher, or the process title (`1p`, `1p-gateway`). */
+function namesPlayerOne(raw: string): boolean {
+  if (raw.includes(PLAYER_ONE_PACKAGE_NAME)) {
+    return true;
+  }
+  return raw
+    .split(/[\s/\\]+/)
+    .some(
+      (token) =>
+        token === CLI_COMMAND_NAME || token.startsWith(`${CLI_COMMAND_NAME}-`) || token === PLAYER_ONE_CLI_LAUNCHER,
+    );
+}
+
 export function classifyPortListener(listener: PortListener, port: number): PortListenerKind {
   const raw = `${listener.commandLine ?? ""} ${listener.command ?? ""}`.trim().toLowerCase();
-  if (raw.includes("openclaw")) {
+  if (namesPlayerOne(raw)) {
     return "gateway";
   }
   if (raw.includes("ssh")) {

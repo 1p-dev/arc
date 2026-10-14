@@ -5,9 +5,8 @@ import { afterEach, describe, expect, it } from "vitest";
 import { isCorePackage } from "./shared.js";
 
 /**
- * The self-updater recognises a checkout as the runtime by the package name.
- * Since R1 step 4 that name is `easy`; `openclaw` is still accepted for one
- * release, and any other name is not the runtime.
+ * The self-updater recognises a checkout as the runtime by the package name,
+ * `player-one`; any other name is not the runtime.
  */
 
 const tempDirs: string[] = [];
@@ -26,13 +25,12 @@ async function checkoutNamed(name: string | null): Promise<string> {
 }
 
 describe("isCorePackage", () => {
-  it("accepts the package's own name and its pre-rename name", async () => {
-    await expect(isCorePackage(await checkoutNamed("easy"))).resolves.toBe(true);
-    await expect(isCorePackage(await checkoutNamed("openclaw"))).resolves.toBe(true);
+  it("accepts the package's own name", async () => {
+    await expect(isCorePackage(await checkoutNamed("player-one"))).resolves.toBe(true);
   });
 
   it("rejects any other name, and a directory with no manifest", async () => {
-    await expect(isCorePackage(await checkoutNamed("easyclaw"))).resolves.toBe(false);
+    await expect(isCorePackage(await checkoutNamed("player-one-legacy"))).resolves.toBe(false);
     await expect(isCorePackage(await checkoutNamed("@1p-dev/voice-call"))).resolves.toBe(false);
     await expect(isCorePackage(await checkoutNamed(null))).resolves.toBe(false);
   });

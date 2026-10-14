@@ -579,7 +579,6 @@ const WHOLE_STORE_SOURCES = [
   "config/sessions/store.runtime.js",
   "config/sessions/session-store.js",
   "player-one/plugin-sdk/config-runtime",
-  "player-one/plugin-sdk/config-runtime",
 ];
 
 export const WHOLE_STORE_IMPORT_ALLOWLIST = [

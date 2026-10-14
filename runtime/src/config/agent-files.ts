@@ -24,7 +24,6 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { agentProfilePath, clearAgentProfileCache } from "../agents/agent-registry.js";
-import { findPlayerOneEnvAlias, readPlayerOneEnv } from "../canon/env-names.js";
 import { resolvePlayerOneAgentsDir } from "../canon/paths.js";
 import { isValidAgentId, normalizeAgentId } from "../routing/session-key.js";
 import type { PlayerOneConfig } from "./config.js";
@@ -59,19 +58,8 @@ export type AgentFilesMode = "off" | "dual" | "only";
  * hermetic -- composition reads the real state dir, which tests must opt
  * into by setting PLAYER_ONE_AGENT_FILES explicitly.
  */
-const AGENT_FILES_ENV = (() => {
-  const found = findPlayerOneEnvAlias("PLAYER_ONE_AGENT_FILES");
-  if (!found) {
-    throw new Error("canon: PLAYER_ONE_AGENT_FILES is not a registered env pair");
-  }
-  return found;
-})();
-
 export function agentFilesMode(env: NodeJS.ProcessEnv = process.env): AgentFilesMode {
-  // Read through the canon pair so the legacy spelling answers even before the
-  // boot mapping has run (a caller-supplied env, a test fixture, a tool that
-  // runs ahead of the gateway); the pair is one owner in canon/env-names.ts.
-  const raw = (readPlayerOneEnv(env, AGENT_FILES_ENV) ?? "").trim().toLowerCase();
+  const raw = (env.PLAYER_ONE_AGENT_FILES ?? "").trim().toLowerCase();
   if (raw === "only" || raw === "files-only") {
     return "only";
   }

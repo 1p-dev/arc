@@ -139,7 +139,7 @@ describe("Flowdown trigger activation contract coverage", () => {
       {
         eventType: "webhook.fired",
         filter: { name: "generic-events" },
-        signingSecretRef: { source: "vault", provider: "easy", id: "signing-key" },
+        signingSecretRef: { source: "vault", provider: "player-one", id: "signing-key" },
       },
       "webhook",
     );

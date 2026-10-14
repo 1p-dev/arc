@@ -75,12 +75,11 @@ afterAll(() => {
 });
 
 beforeEach(() => {
-  for (const name of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_GATEWAY_TOKEN", "CLAWDBOT_GATEWAY_TOKEN"]) {
+  for (const name of ["PLAYER_ONE_STATE_DIR", "PLAYER_ONE_GATEWAY_TOKEN"]) {
     previous[name] = process.env[name];
   }
   process.env.PLAYER_ONE_STATE_DIR = stateDir;
   process.env.PLAYER_ONE_GATEWAY_TOKEN = RUNTIME_TOKEN; // secret-scan-ok: test fixture
-  delete process.env.CLAWDBOT_GATEWAY_TOKEN;
 });
 
 afterEach(() => {

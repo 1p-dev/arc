@@ -73,7 +73,7 @@ describe("dynamic-tool secret scoping", () => {
     const item = await vaultItem(value, `item-for-${name}`);
     await setSecretFromVaultRef({
       name,
-      ref: { source: "vault", provider: "easy", id: item.id },
+      ref: { source: "vault", provider: "player-one", id: item.id },
       createdBy: "main",
       description: `${name} slot`,
       projectId: "project-a",
@@ -115,7 +115,7 @@ describe("dynamic-tool secret scoping", () => {
         await expect(
           setSecretFromVaultRef({
             name,
-            ref: { source: "vault", provider: "easy", id: "whatever" },
+            ref: { source: "vault", provider: "player-one", id: "whatever" },
             createdBy: "main",
           }),
         ).rejects.toThrow(/invalid secret name/);
