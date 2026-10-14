@@ -347,10 +347,18 @@ describe("guard B: the producers are found by reading the tree", () => {
     // `kind_use_only` reaches the agent in `reason`, not `error`, which is the
     // half `db1f144b6` could not read. The service is where those are written.
     const source = readFileSync(fileURLToPath(new URL("../../vault/service.ts", import.meta.url)), "utf8");
-    const reasons = [...source.matchAll(/#deny\([^)]*"([a-z_]+)"\s*\)/g)].map((match) => match[1] ?? "");
+    // Written literally at a `#deny`, or chosen by `readDenialReason` (e6a0e770f: a use-only kind, or a secret the
+    // person typed into a secret field), whose return union names every read denial.
+    const literal = [...source.matchAll(/#deny\([^)]*"([a-z_]+)"\s*\)/g)].map((match) => match[1] ?? "");
+    const readUnion = source.match(/function readDenialReason\([^)]*\):([^{]+)\{/)?.[1] ?? "";
+    const read = [...readUnion.matchAll(/"([a-z_]+)"/g)].map((match) => match[1] ?? "");
+    const reasons = [...literal, ...read];
 
     expect(reasons).toContain("kind_use_only");
-    expect(isPlatformRefusalCode("kind_use_only")).toBe(true);
+    expect(reasons).toContain("captured_write_only");
+    for (const reason of read) {
+      expect(isPlatformRefusalCode(reason), `${reason} is a read denial and so a refusal`).toBe(true);
+    }
   });
 
   it("classifies every code the Vault's two result builders accept", () => {

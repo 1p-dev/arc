@@ -151,6 +151,9 @@ export const PLATFORM_REFUSAL_CODES: ReadonlySet<string> = new Set([
   "missing_argument",
   "owner_only",
   "kind_use_only",
+  // The Vault's other read denial (e6a0e770f): a secret the person typed into a secret field (a user_prompt
+  // capture) is never readable by the model, by design, as a use-only kind is not.
+  "captured_write_only",
   "access_denied",
   "not_found",
   "unavailable_for_agent",
