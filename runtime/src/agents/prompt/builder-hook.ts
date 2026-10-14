@@ -86,7 +86,11 @@ function shippedUpdatesDirOnce(): string {
   return shippedUpdatesDirMemo;
 }
 
-/** The chat's project for the Cards section's saved recipes, or undefined when it cannot be read (none are listed). */
+/**
+ * The chat's project for the Cards section's saved recipes. `getSessionProjectId` throws only when the main db cannot
+ * be opened, and that must not cost the turn its prompt, so then none are listed (as `instruction-files.ts` guards the
+ * same call).
+ */
 function cardsProjectOf(sessionKey: string): string | undefined {
   try {
     return getSessionProjectId(sessionKey);

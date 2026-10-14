@@ -14,7 +14,7 @@ import { runEasyMigrations } from "../../migrations/index.js";
 import { type CardBuildDeps, createCardBuilder } from "../build.js";
 import { easyCatalogueSchema } from "../catalogue-schema.js";
 import { recipeShowArgs } from "./recipes.test-helpers.js";
-import { type RecipeBuildCheck, recipeFromCard, resetSavedRecipes, type SaveRecipeOutcome, saveRecipe } from "./saved.js";
+import { type RecipeBuildCheck, recipeFromCard, type SaveRecipeOutcome, saveRecipe } from "./saved.js";
 
 /** The build deps as the boot wires them. */
 export const TEST_BUILD: CardBuildDeps = {
@@ -35,8 +35,8 @@ let claim: ReturnType<typeof claimGatewayProcessOwnership> | null = null;
 
 /** A fresh `:memory:` main db with the cards' and the saved recipes' tables, made by `runEasyMigrations`. */
 export function openSavedRecipesDb(): void {
+  // A new connection empties the saved recipes' map (`saved.ts`), so nothing of the last test's db is served.
   setEasyDbPathForTests(":memory:");
-  resetSavedRecipes();
   claim = claimGatewayProcessOwnership();
   const summary = runEasyMigrations({ migrations: [uiInstancesMigration, uiRecipesMigration], log: { info() {}, warn() {} } });
   const outcomes = summary.results.map((result) => `${result.id} ${result.outcome}`);
@@ -49,7 +49,6 @@ export function openSavedRecipesDb(): void {
 export function closeSavedRecipesDb(): void {
   claim?.release();
   claim = null;
-  resetSavedRecipes();
   closeEasyDb();
   setEasyDbPathForTests(null);
 }

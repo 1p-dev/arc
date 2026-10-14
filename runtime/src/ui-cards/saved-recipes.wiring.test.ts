@@ -14,6 +14,7 @@ import { renderUiCardsSection } from "../agents/prompt/ui-cards-section.js";
 import {
   createUiTools,
   readRecipeCard,
+  UI_SAVE_AGAIN,
   UI_SAVE_FILLED,
   UI_SAVE_NOT_OWNER,
   UI_SAVE_SANDBOXED,
@@ -79,10 +80,14 @@ const composed = (save?: Record<string, unknown>, extra: Record<string, unknown>
 const sectionBytes = (projectId: string) => Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8");
 const savedLine = (name: string, bytes: number) =>
   `Saved as this project's recipe "${name}". The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`;
-const refusedLine = (reason: string, bytes: number | null) =>
-  bytes === null
-    ? `Not saved: ${reason}.`
-    : `Not saved: ${reason}. The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`;
+const refusedLine = (reason: string, bytes: number | null, again = false) =>
+  [
+    `Not saved: ${reason}.`,
+    bytes === null ? null : `The Cards section is ${new Intl.NumberFormat("en-GB").format(bytes)} bytes; keep it under 6,000 and save only what this project will reuse.`,
+    again ? UI_SAVE_AGAIN : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 const rowCount = () => (getEasyDb().prepare(`SELECT count(*) AS n FROM ${UI_RECIPES_TABLE}`).get() as { n: number }).n;
 
 describe("a composed card shown with save", () => {
@@ -147,7 +152,19 @@ describe("a composed card shown with save", () => {
   });
 });
 
-describe("the bundled set is asked first", () => {
+describe("a name another recipe holds is never a saved recipe's", () => {
+  it("refuses a retired name as retired while the project holds a saved one of it, which is reachable as saved-<name>", async () => {
+    // A row saved before a release retired the name.
+    const own = { ...getRecipe("figures")!, name: "deck", hint: "our own deck", when: "our own deck" };
+    getEasyDb()
+      .prepare(`INSERT INTO ${UI_RECIPES_TABLE} (project_id, name, recipe_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`)
+      .run(projectA, "deck", JSON.stringify(own), "t", "t");
+    const bare = await show(ctxOf(SESSION_A), { recipe: "deck" });
+    expect(bare.out.errors).toEqual([expect.objectContaining({ path: "/recipe", message: 'the recipe "deck" is retired' })]);
+    expect((await show(ctxOf(SESSION_A), { recipe: "deck", data: getRecipe("figures")!.data })).out.error).toBe("ui_invalid");
+    expect((await show(ctxOf(SESSION_A), { recipe: "saved-deck" })).text.split("\n")[0]).toBe("Recipe saved-deck, when: our own deck");
+  });
+
   it("gives the bundled recipe for its name while the project holds a saved one of that name, which is reachable as saved-<name>", async () => {
     // A row a project saved before a release shipped a recipe of that name.
     const own = { ...getRecipe("figures")!, name: "picture-tiles", hint: "our own tiles", when: "our own tiles" };
@@ -200,12 +217,17 @@ describe("a save that is refused never stops the card", () => {
     expect((await show(ctxOf(SESSION_A, { senderIsOwner: true }), composed({ name: "team-figures", hint: "numbers" }))).out.save).toMatch(/^Saved as/);
   });
 
-  it("says why when the checks refuse it, the card shown", async () => {
-    const shown = await show(ctxOf(SESSION_A), composed({ name: "picture-tiles", hint: "numbers" }));
+  it("says why a taken name is refused and to save it with the next such card, the card shown", async () => {
+    const shown = await show(ctxOf(SESSION_A), composed({ name: "Picture Tiles", hint: "numbers" }));
     expect(shown.out.status).toBe("shown");
-    expect(shown.out.save).toBe(refusedLine("\"picture-tiles\" is a bundled recipe's name; choose another", sectionBytes(projectA)));
-    expect((await show(ctxOf(SESSION_A), composed({ name: "team-figures" }))).out.save).toMatch(/^Not saved: save takes \{ name, hint \}/);
+    expect(shown.out.save).toBe(refusedLine("\"picture-tiles\" is a bundled recipe's name; choose another", sectionBytes(projectA), true));
     expect(rowCount()).toBe(0);
+  });
+
+  it("makes a name and a hint it can use rather than refuse them: the title stands in for what is missing", async () => {
+    const shown = await show(ctxOf(SESSION_A), composed({ name: "Team Figures!" }));
+    expect(shown.out.save).toBe(savedLine("team-figures", sectionBytes(projectA)));
+    expect(savedRecipe(projectA, "team-figures")?.hint).toBe(getRecipe("figures")!.title);
   });
 });
 

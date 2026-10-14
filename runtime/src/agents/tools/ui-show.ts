@@ -131,25 +131,29 @@ export const UI_SAVE_SANDBOXED = "a sandboxed agent saves no recipes";
 export const UI_SAVE_NOT_OWNER = "only a turn from the owner saves a recipe";
 export const UI_SAVE_FILLED = "a recipe filled with data is a recipe already; save a card you composed";
 export const UI_SAVE_NO_PROJECT = "this chat has no project to keep it in";
-export const UI_SAVE_ARGUMENTS = "save takes { name, hint }: a lower-case slug, and a few words naming the kinds it shows";
+/** How a refusal the agent can mend ends: a save goes with a card, so the next card like this one carries it. */
+export const UI_SAVE_AGAIN = "To keep it, add save to the next card like this one that you show.";
 /** The ceiling a save result asks the agent to keep the Cards section under, in bytes. */
 export const UI_CARDS_SECTION_ADVISED_BYTES = 6000;
 
 /**
  * What a save beside a card says in the result's `save`: saved, or why not, then the Cards section's size for this
- * project and the advice to keep it small. `sectionBytes` is null where the agent has no such section (a sandboxed
- * run, a chat with no project).
+ * project and the advice to keep it small (left out where the agent has no such section: a sandboxed run, a chat
+ * with no project), and for a refusal the agent can mend, how to save it next time.
  */
-export function saveResultLine(outcome: { saved: string; replaced: boolean } | { refused: string }, sectionBytes: number | null): string {
-  const head =
+export function saveResultLine(outcome: { saved: string; replaced: boolean } | { refused: string; again?: boolean }, sectionBytes: number | null): string {
+  const number = (value: number) => new Intl.NumberFormat("en-GB").format(value);
+  return [
     "saved" in outcome
       ? `Saved as this project's recipe "${outcome.saved}"${outcome.replaced ? ", replacing the one of that name" : ""}.`
-      : `Not saved: ${outcome.refused}.`;
-  if (sectionBytes === null) {
-    return head;
-  }
-  const number = (value: number) => new Intl.NumberFormat("en-GB").format(value);
-  return `${head} The Cards section is ${number(sectionBytes)} bytes; keep it under ${number(UI_CARDS_SECTION_ADVISED_BYTES)} and save only what this project will reuse.`;
+      : `Not saved: ${outcome.refused}.`,
+    sectionBytes === null
+      ? null
+      : `The Cards section is ${number(sectionBytes)} bytes; keep it under ${number(UI_CARDS_SECTION_ADVISED_BYTES)} and save only what this project will reuse.`,
+    "again" in outcome && outcome.again ? UI_SAVE_AGAIN : null,
+  ]
+    .filter((part) => part !== null)
+    .join(" ");
 }
 
 /**
@@ -271,7 +275,7 @@ export const UiShowInput = {
       type: "object",
       properties: { name: { type: "string" }, hint: { type: "string" } },
       description:
-        "Keep this card as a recipe of this chat's project, for a card you composed that it will reuse: name, a new lower-case slug (yours again replaces it); hint, the kinds it shows in a few words.",
+        "Keep this card as a recipe of this chat's project, for a card you composed that it will reuse: name (yours again replaces it) and hint, the kinds it shows in a few words.",
     },
   },
 } as const;
@@ -333,43 +337,22 @@ export function readRecipeCard(text: string): Record<string, unknown> | null {
 }
 
 /**
- * The chat's project as `ui_show` reads it for saved recipes (DECISIONS 100), resolved from the session when first
- * asked; null for a sandboxed agent, which never sees one, and for a chat with no project.
+ * The recipe by that name when this agent may start from it: a bundled one (an old name taken as the recipe's new
+ * one), else one of the chat's project's saved recipes (`projectId`, null for a sandboxed agent), `saved` marking it.
+ * No name answers both ways: `savedRecipe` never answers a bundled, old or retired name.
  */
-type ProjectOf = () => string | null;
-
-/** A saved recipe's lookups fail open: a store that cannot be read leaves the bundled recipes as they are. */
-function readSaved<T>(projectId: string | null, read: (projectId: string) => T, none: T): T {
-  if (!projectId) {
-    return none;
-  }
-  try {
-    return read(projectId);
-  } catch (error) {
-    console.warn(`[ui-cards] the saved recipes could not be read: ${error instanceof Error ? error.message : String(error)}`);
-    return none;
-  }
-}
-
-/**
- * The recipe by that name when this agent may start from it: the bundled set first (an old name taken as the
- * recipe's new one), then the project's saved recipes, `saved` marking one of those.
- */
-function recipeFor(name: string, ctx: UiToolContext, projectOf: ProjectOf): { recipe: Recipe; saved: boolean } | undefined {
+function recipeFor(name: string, ctx: UiToolContext, projectId: string | null): { recipe: Recipe; saved: boolean } | undefined {
   const current = currentRecipeName(name);
   const bundled = recipesFor(ctx).includes(current) ? getRecipe(current) : undefined;
-  if (bundled) {
-    return { recipe: bundled, saved: false };
-  }
-  const saved = readSaved(projectOf(), (projectId) => savedRecipe(projectId, name), undefined);
-  return saved ? { recipe: saved, saved: true } : undefined;
+  const saved = bundled || !projectId ? undefined : savedRecipe(projectId, name);
+  return bundled ? { recipe: bundled, saved: false } : saved ? { recipe: saved, saved: true } : undefined;
 }
 
 /** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */
-function answerRecipe(name: string, ctx: UiToolContext, projectOf: ProjectOf): UiToolResult {
-  const recipe = recipeFor(name, ctx, projectOf)?.recipe;
+function answerRecipe(name: string, ctx: UiToolContext, projectId: string | null): UiToolResult {
+  const recipe = recipeFor(name, ctx, projectId)?.recipe;
   if (!recipe) {
-    return noSuchRecipe(name, ctx, null, projectOf);
+    return noSuchRecipe(name, ctx, null, projectId);
   }
   const result = recipeResult(recipe);
   const renamed = renamedRecipe(name);
@@ -384,9 +367,9 @@ function answerRecipe(name: string, ctx: UiToolContext, projectOf: ProjectOf): U
  * before the hint: a fill's word that the components beside it were ignored. The list names the project's saved
  * recipes too.
  */
-function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null, projectOf: ProjectOf): UiToolResult {
+function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null, projectId: string | null): UiToolResult {
   // The project's saved recipes after the bundled ones, as the Recipes line lists them.
-  const allowed = [...recipesFor(ctx), ...readSaved(projectOf(), savedRecipeNames, [] as string[])];
+  const allowed = [...recipesFor(ctx), ...(projectId ? savedRecipeNames(projectId) : [])];
   const retired = ctx.sandboxed ? undefined : retiredRecipe(name);
   const led = (hint: string) => (lead ? `${lead} ${hint}` : hint);
   if (retired && allowed.includes(retired.instead)) {
@@ -464,54 +447,35 @@ export function createUiTools(deps: UiToolsDeps): {
     }
   };
 
-  /** The chat's project, from its session and never from the arguments; none for a sandboxed agent (DECISIONS 100). */
-  const projectOfSession = (ctx: UiToolContext): string | null => {
-    if (ctx.sandboxed || !ctx.sessionKey || !deps.resolveProjectId) {
-      return null;
-    }
-    try {
-      return deps.resolveProjectId(ctx.sessionKey) || null;
-    } catch {
-      return null;
-    }
-  };
+  /** The chat's project, from its session and never from the arguments (DECISIONS 100). */
+  const projectOfSession = (ctx: UiToolContext): string | null =>
+    ctx.sessionKey && deps.resolveProjectId ? deps.resolveProjectId(ctx.sessionKey) || null : null;
 
   /**
    * `save` beside a card this call showed (DECISIONS 100): the card kept as a recipe of the chat's project, or why
    * not, as the result's `save` line. The card is shown whatever this says.
    */
-  const saveShownCard = (save: unknown, ctx: UiToolContext, card: CardRecord, plainFill: boolean, projectOf: ProjectOf): string => {
+  const saveShownCard = (save: unknown, ctx: UiToolContext, card: CardRecord, plainFill: boolean, projectId: string | null): string => {
     if (ctx.sandboxed) {
       return saveResultLine({ refused: UI_SAVE_SANDBOXED }, null);
     }
-    const projectId = projectOf();
     const sectionBytes = () => (projectId ? Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8") : null);
-    const refused = (reason: string) => saveResultLine({ refused: reason }, sectionBytes());
-    if (ctx.senderIsOwner === false) {
-      return refused(UI_SAVE_NOT_OWNER);
+    const refusal = ctx.senderIsOwner === false ? UI_SAVE_NOT_OWNER : plainFill ? UI_SAVE_FILLED : null;
+    if (refusal || !projectId) {
+      return saveResultLine({ refused: refusal ?? UI_SAVE_NO_PROJECT }, sectionBytes());
     }
-    if (plainFill) {
-      return refused(UI_SAVE_FILLED);
-    }
-    if (!projectId) {
-      return refused(UI_SAVE_NO_PROJECT);
-    }
-    const asked = save && typeof save === "object" && !Array.isArray(save) ? (save as Record<string, unknown>) : null;
-    if (!asked || typeof asked.name !== "string" || typeof asked.hint !== "string") {
-      return refused(UI_SAVE_ARGUMENTS);
-    }
-    const recipe = recipeFromCard(card, { name: asked.name.trim(), hint: asked.hint.trim() });
+    const recipe = recipeFromCard(card, save && typeof save === "object" ? (save as Record<string, unknown>) : {});
     try {
       const outcome = saveRecipe({
         projectId,
         recipe,
-        // The checks build as this call built: the same builder, the same chat.
+        // The fill check builds as this call built: the same builder, the same chat.
         build: (args) => builder.build(args, { sessionKey: card.sessionKey, agentId: ctx.agentId }, { uiId: card.uiId, at: card.createdAt }),
         now: deps.now,
       });
-      return outcome.ok ? saveResultLine({ saved: recipe.name, replaced: outcome.replaced }, sectionBytes()) : refused(outcome.reason);
+      return saveResultLine(outcome.ok ? { saved: recipe.name, replaced: outcome.replaced } : { refused: outcome.reason, again: true }, sectionBytes());
     } catch (error) {
-      return refused(`it could not be stored: ${error instanceof Error ? error.message : String(error)}`);
+      return saveResultLine({ refused: `it could not be stored: ${error instanceof Error ? error.message : String(error)}`, again: true }, sectionBytes());
     }
   };
 
@@ -540,18 +504,17 @@ export function createUiTools(deps: UiToolsDeps): {
           (note): note is string => note !== null,
         );
       const fillHint = (hint: string) => [...fillNotes(), hint].join(" ");
-      // The chat's project, looked up once and only when a saved recipe or a save needs it.
-      let project: string | null | undefined;
-      const projectOf: ProjectOf = () => (project === undefined ? (project = projectOfSession(ctx)) : project);
+      // The chat's project, for its saved recipes; a sandboxed agent never sees one.
+      const projectId = ctx.sandboxed ? null : projectOfSession(ctx);
       // A fill of a saved recipe keeps its sample beside the card, for the rebuild.
       let savedSample: Record<string, unknown> | undefined;
       if (typeof params.recipe === "string" && isRecipeFill(params)) {
         // A recipe with data is the recipe used as it is, whatever else is sent (DECISIONS 71): the rebuild reads the
         // call by the same test, so the card it rebuilds is the card shown.
         ignoredComponents = params.components !== undefined;
-        const found = recipeFor(params.recipe, ctx, projectOf);
+        const found = recipeFor(params.recipe, ctx, projectId);
         if (!found) {
-          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null, projectOf);
+          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null, projectId);
         }
         const outcome = fillRecipe(found.recipe, params);
         savedSample = found.saved ? found.recipe.data : undefined;
@@ -566,7 +529,7 @@ export function createUiTools(deps: UiToolsDeps): {
       } else if (typeof params.recipe === "string" && params.components === undefined) {
         // A recipe asked for without data is the agent reaching for a card to
         // start from: it is returned, and nothing is shown or stored.
-        return answerRecipe(params.recipe, ctx, projectOf);
+        return answerRecipe(params.recipe, ctx, projectId);
       } else {
         // The recipe it started from is the agent's own business: the card is its components.
         card = { ...params };
@@ -637,7 +600,7 @@ export function createUiTools(deps: UiToolsDeps): {
       }
       const notes = [...fillNotes(), ...(tabNote ? [tabNote] : [])];
       // Saved once the card is stored, so a refused save never stops it.
-      const saved = params.save === undefined ? null : saveShownCard(params.save, ctx, shownCard, filled !== null, projectOf);
+      const saved = params.save === undefined ? null : saveShownCard(params.save, ctx, shownCard, filled !== null, projectId);
       const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",

@@ -3,34 +3,28 @@ import { getEasyDb } from "../../easy-db/database.js";
 import type { LocatedError } from "../types.js";
 import { VAULT_DATA_KEY } from "../validate.js";
 import { fillRecipe, sampleKeysLine } from "./fill.js";
-import { type Recipe, type RecipeComponent, recipeNames, recipeProblems } from "./index.js";
+import { RECIPE_HINT_MAX_CHARS, RECIPE_LINE_MAX_CHARS, type Recipe, type RecipeComponent, recipeNames, recipeProblems } from "./index.js";
 import { renamedRecipe, retiredRecipe } from "./renames.js";
 
 /**
- * The recipes agents save for their own project (planning/ui-cards DECISIONS 100).
+ * The recipes agents save for their own project (planning/ui-cards DECISIONS 100): a bundled recipe file's shape
+ * (`index.ts`, never a skill), one row per project and name in `ui_recipes`. `ui_show` makes one from a card it shows
+ * with `save: { name, hint }` (`recipeFromCard`) and saves it (`saveRecipe`): checked as a bundled recipe is
+ * (`recipeProblems`, then a fill with its own data that builds), refused under a name a bundled, skill, old or retired
+ * recipe holds, replacing one of its own name. No versions, history, sharing or delete in this stage.
  *
- * A saved recipe is a bundled recipe file's shape (`index.ts`: name, hint, when, vary, title, summary, components,
- * data, finalActions, and never a skill), one row per project and name in `ui_recipes`. `ui_show` makes one from a
- * card it shows with `save: { name, hint }` (`recipeFromCard`), checks it as a bundled recipe is checked
- * (`recipeProblems`, the canon build, a fill with its own data that builds) and refuses a name a bundled recipe, a
- * skill's recipe, an old name or a retired one holds. Saving over a name replaces it. No versions, history, sharing
- * or delete in this stage.
+ * SCOPE. Every read and write binds the project, which the caller takes from the chat, never from a tool's
+ * arguments. The rows go with their project (`ON DELETE CASCADE`).
  *
- * SCOPE. Every read and write binds the project, which the caller resolves from the chat (never from a tool's
- * arguments); there is no read by name alone. The rows go with their project (`ON DELETE CASCADE`).
+ * THE MAP. Each project's set is held in memory, loaded with one SELECT on first use and dropped when a save in that
+ * project commits. A row that does not parse or check is skipped, and a set that cannot be read is empty, each with a
+ * warning, so no reader has to catch. A new connection (a test, a restore) empties the map.
  *
- * THE MAP. The Cards section lists a project's saved recipes on every turn and `ui_show` looks them up, so each
- * project's set is held in memory: loaded with one SELECT on first use, dropped after a save in that project commits,
- * and loaded again on the next use. A row that does not parse or check is skipped with a warning. A new connection
- * (a test, a restore) empties the map.
+ * SHADOWING. A bundled recipe wins its name. When a later release ships (or renames, or retires) a name a project
+ * saved, that recipe is listed as `saved-<name>` and fetched by it, so it never just disappears; its bare name never
+ * answers with the saved row. No save takes the `saved-` prefix.
  *
- * SHADOWING. A bundled recipe wins its name. A later release may ship a recipe under a name a project already saved
- * (or make it an old or retired name); that saved recipe is then listed as `saved-<name>` and fetched by it, so it
- * never just disappears, while the bare name is the bundled recipe's because `ui_show` asks the bundled set first. No
- * save takes the `saved-` prefix, so that name is free.
- *
- * The DDL has one owner, this module: migration `2026-10-14-ui-recipes` and the first use on a connection both run
- * it, and `IF NOT EXISTS` makes the second a no-op.
+ * The DDL has one owner, this module: migration `2026-10-14-ui-recipes` and the first use on a connection run it.
  */
 
 export const UI_RECIPES_TABLE = "ui_recipes";
@@ -49,13 +43,11 @@ export const UI_RECIPES_DDL = `
   );
 `;
 
-/** The most recipes one project saves: the hard stop (DECISIONS 100). */
+/** The most recipes one project saves, and the most bytes of one (DECISIONS 100). */
 export const SAVED_RECIPES_MAX = 50;
-
-/** The most bytes of one saved recipe, as its JSON. */
 export const SAVED_RECIPE_MAX_BYTES = 64 * 1024;
 
-/** What a saved recipe is listed and fetched as when a bundled recipe has taken its name. */
+/** What a saved recipe is listed and fetched as once a bundled recipe has taken its name. */
 export const SHADOWED_PREFIX = "saved-";
 
 export function ensureUiRecipesTable(db: DatabaseSync): void {
@@ -65,14 +57,14 @@ export function ensureUiRecipesTable(db: DatabaseSync): void {
 /** Does the table exist with every column, and its rows go with their project? Answered from the schema. */
 export function uiRecipesTableMatches(db: DatabaseSync): boolean {
   const columns = new Set((db.prepare(`PRAGMA table_info(${UI_RECIPES_TABLE})`).all() as Array<{ name: string }>).map((row) => row.name));
-  if (!UI_RECIPES_COLUMNS.every((column) => columns.has(column))) {
-    return false;
-  }
   const keys = db.prepare(`PRAGMA foreign_key_list(${UI_RECIPES_TABLE})`).all() as Array<{ table: string; from: string; to: string; on_delete: string }>;
-  return keys.some((key) => key.table === "projects" && key.from === "project_id" && key.to === "id" && key.on_delete.toUpperCase() === "CASCADE");
+  return (
+    UI_RECIPES_COLUMNS.every((column) => columns.has(column)) &&
+    keys.some((key) => key.table === "projects" && key.from === "project_id" && key.to === "id" && key.on_delete.toUpperCase() === "CASCADE")
+  );
 }
 
-// ── The connection and the map ─────────────────────────────────────────────
+// ── The map ────────────────────────────────────────────────────────────────
 
 /** Each project's saved recipes, by the name they were saved under. */
 const byProject = new Map<string, ReadonlyMap<string, Recipe>>();
@@ -91,70 +83,65 @@ function database(): DatabaseSync {
 
 /** Why a saved recipe cannot have this name now, or null: a bundled or skill recipe's, an old name, a retired one. */
 function nameTaken(name: string): string | null {
-  if (recipeNames().includes(name)) {
-    return `"${name}" is a bundled recipe's name`;
-  }
   const renamed = renamedRecipe(name);
-  if (renamed) {
-    return `"${name}" is the old name of the bundled "${renamed}"`;
-  }
-  return retiredRecipe(name) ? `"${name}" is a retired recipe's name` : null;
+  return recipeNames().includes(name)
+    ? `"${name}" is a bundled recipe's name`
+    : renamed
+      ? `"${name}" is the old name of the bundled "${renamed}"`
+      : retiredRecipe(name)
+        ? `"${name}" is a retired recipe's name`
+        : null;
 }
 
-function load(db: DatabaseSync, projectId: string): ReadonlyMap<string, Recipe> {
-  const rows = db.prepare(`SELECT name, recipe_json FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{
-    name: string;
-    recipe_json: string;
-  }>;
-  const set = new Map<string, Recipe>();
-  for (const row of rows) {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(row.recipe_json);
-    } catch {
-      console.warn(`[ui-cards] saved recipe "${row.name}" of project ${projectId} is not readable JSON; skipped`);
-      continue;
-    }
-    const problems = recipeProblems(parsed, row.name);
-    if (problems.length > 0) {
-      console.warn(`[ui-cards] saved recipe "${row.name}" of project ${projectId} is skipped: ${problems.join("; ")}`);
-      continue;
-    }
-    set.set(row.name, parsed as Recipe);
-  }
-  return set;
-}
+/** The name a saved recipe is listed and fetched under: its own, or `saved-<name>` once another recipe has taken it. */
+const listedName = (name: string): string => (nameTaken(name) ? `${SHADOWED_PREFIX}${name}` : name);
 
-/** The name a saved recipe is listed and fetched under: its own, or `saved-<name>` once a bundled recipe has taken it. */
-function listedName(name: string): string {
-  return nameTaken(name) ? `${SHADOWED_PREFIX}${name}` : name;
-}
-
-/** The project's saved recipes, from memory, loaded on first use. Throws when the db cannot be read. */
+/** The project's set: from memory, loaded on first use. The one place a read fails open, uncached so the next use retries. */
 function savedSet(projectId: string): ReadonlyMap<string, Recipe> {
-  const db = database();
-  let set = byProject.get(projectId);
-  if (!set) {
-    set = load(db, projectId);
+  try {
+    const db = database();
+    const held = byProject.get(projectId);
+    if (held) {
+      return held;
+    }
+    const set = new Map<string, Recipe>();
+    const rows = db.prepare(`SELECT name, recipe_json FROM ${UI_RECIPES_TABLE} WHERE project_id = ? ORDER BY name`).all(projectId) as Array<{
+      name: string;
+      recipe_json: string;
+    }>;
+    for (const row of rows) {
+      let problems: string[];
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(row.recipe_json);
+        problems = recipeProblems(parsed, row.name);
+      } catch {
+        problems = ["not readable JSON"];
+      }
+      if (problems.length > 0) {
+        console.warn(`[ui-cards] saved recipe "${row.name}" of project ${projectId} is skipped: ${problems.join("; ")}`);
+      } else {
+        set.set(row.name, parsed as Recipe);
+      }
+    }
     byProject.set(projectId, set);
+    return set;
+  } catch (error) {
+    console.warn(`[ui-cards] the saved recipes could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return new Map();
   }
-  return set;
 }
 
 /**
- * A project's saved recipe by name, named as it is listed, a copy the caller may change, or undefined. A shadowed
- * one is found by its `saved-<name>`; its bare name is the bundled recipe's, which the caller asks first.
+ * A project's saved recipe by the name it is listed under, a copy the caller may change, or undefined. A name a
+ * bundled, old or retired recipe holds never answers with a saved row; a shadowed one answers to `saved-<name>`.
  */
 export function savedRecipe(projectId: string, name: string): Recipe | undefined {
   const asked = name.trim();
-  const unprefixed = asked.startsWith(SHADOWED_PREFIX) ? asked.slice(SHADOWED_PREFIX.length) : null;
-  const recipe = savedSet(projectId).get(unprefixed !== null && nameTaken(unprefixed) ? unprefixed : asked);
+  const shadowed = asked.startsWith(SHADOWED_PREFIX);
+  const own = shadowed ? asked.slice(SHADOWED_PREFIX.length) : asked;
+  const recipe = shadowed === Boolean(nameTaken(own)) ? savedSet(projectId).get(own) : undefined;
   return recipe ? { ...structuredClone(recipe), name: listedName(recipe.name) } : undefined;
-}
-
-/** The names a project's saved recipes are listed under, in the order of the names they were saved under. */
-export function savedRecipeNames(projectId: string): string[] {
-  return [...savedSet(projectId).keys()].map(listedName);
 }
 
 /** The name and hint of each of a project's saved recipes: what the Cards section lists after the bundled ones. */
@@ -162,36 +149,38 @@ export function savedRecipeHints(projectId: string): Array<{ name: string; hint:
   return [...savedSet(projectId).values()].map((recipe) => ({ name: listedName(recipe.name), hint: recipe.hint }));
 }
 
-/** Empty the map (tests). */
-export function resetSavedRecipes(): void {
-  byProject.clear();
-  connection = null;
+/** The names a project's saved recipes are listed under. */
+export function savedRecipeNames(projectId: string): string[] {
+  return savedRecipeHints(projectId).map((hint) => hint.name);
 }
 
-// ── Making and checking a saved recipe ─────────────────────────────────────
+// ── Making and saving one ──────────────────────────────────────────────────
 
 /** The card `ui_show` shows, as its build stored it: the part a recipe keeps. */
-export type ShownCard = {
-  title: string;
-  summary?: string;
-  spec: { components: unknown[] };
-  data: Record<string, unknown>;
-  finalActions: readonly string[];
-};
+export type ShownCard = { title: string; summary?: string; spec: { components: unknown[] }; data: Record<string, unknown>; finalActions: readonly string[] };
+
+const given = (value: unknown, fallback: string) => (typeof value === "string" && value.trim() ? value : fallback);
 
 /**
- * A shown card as a recipe under `name`: its title, summary, components, data without `__vault` and final actions;
- * `when` from the hint, and `vary` the sample's keys as a bundled recipe's fill line names them.
+ * A shown card as a recipe: its title, summary, components, data without `__vault` and final actions. A refused save
+ * costs the agent another card, so what it gives is made to fit rather than refused: the name (else the title) as a
+ * slug, the hint (else the title) on one line cut at a word, and `vary`, the sample's keys as a bundled recipe's fill
+ * line names them, cut with an ellipsis. `when` is the hint.
  */
-export function recipeFromCard(card: ShownCard, save: { name: string; hint: string }): Recipe {
+export function recipeFromCard(card: ShownCard, save: { name?: unknown; hint?: unknown }): Recipe {
   const data = { ...card.data };
   delete data[VAULT_DATA_KEY];
+  const name = given(save.name, card.title).normalize("NFKD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-");
+  const line = given(save.hint, card.title).replace(/\s+/g, " ").trim();
+  const space = line.slice(0, RECIPE_HINT_MAX_CHARS + 1).lastIndexOf(" ");
+  const hint = line.length <= RECIPE_HINT_MAX_CHARS ? line : line.slice(0, space > 0 ? space : RECIPE_HINT_MAX_CHARS).trim();
   const keys = sampleKeysLine(data);
+  const room = RECIPE_LINE_MAX_CHARS - "Fill: data shaped like the sample ().".length;
   return {
-    name: save.name,
-    hint: save.hint,
-    when: save.hint,
-    vary: keys ? `Fill: data shaped like the sample (${keys}).` : "Fill: data shaped like the sample.",
+    name: name.replace(/^[^a-z]+/, "").slice(0, 40).replace(/-+$/, ""),
+    hint,
+    when: hint,
+    vary: keys ? `Fill: data shaped like the sample (${keys.length > room ? `${keys.slice(0, room - 1)}…` : keys}).` : "Fill: data shaped like the sample.",
     title: card.title,
     ...(card.summary ? { summary: card.summary } : {}),
     components: card.spec.components as RecipeComponent[],
@@ -203,43 +192,20 @@ export function recipeFromCard(card: ShownCard, save: { name: string; hint: stri
 /** `ui_show`'s own build over a card's arguments: whether it builds, and why not. */
 export type RecipeBuildCheck = (args: Record<string, unknown>) => { ok: true } | { ok: false; errors: LocatedError[] };
 
-const firstError = (errors: readonly LocatedError[]) => (errors[0] ? `${errors[0].path} ${errors[0].message}` : "it does not build");
-
-/** Why `recipe` cannot be saved, or null: the checks a bundled recipe passes, and a name no other recipe holds. */
+/**
+ * Why `recipe` cannot be saved, or null: a name another recipe holds, the size, and the checks a bundled recipe
+ * passes. The card was just built and stored, so its fill with its own data, built, is the build check.
+ */
 function savedRecipeProblem(recipe: Recipe, json: string, build: RecipeBuildCheck): string | null {
-  const name = typeof recipe.name === "string" ? recipe.name : "";
-  if (name.startsWith(SHADOWED_PREFIX)) {
-    return `a name starting "${SHADOWED_PREFIX}" is kept for a saved recipe a bundled one has taken the name of`;
-  }
-  const taken = nameTaken(name);
-  if (taken) {
-    return `${taken}; choose another`;
-  }
-  const problems = recipeProblems(recipe, name);
-  if (problems.length > 0) {
-    return problems.join("; ");
-  }
+  const taken = recipe.name.startsWith(SHADOWED_PREFIX) ? `"${recipe.name}" starts with "${SHADOWED_PREFIX}", kept for shadowed recipes` : nameTaken(recipe.name);
+  const problems = taken ? [`${taken}; choose another`] : recipeProblems(recipe, recipe.name);
   const bytes = Buffer.byteLength(json, "utf8");
-  if (bytes > SAVED_RECIPE_MAX_BYTES) {
-    return `the recipe is ${bytes} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}`;
+  if (problems.length > 0 || bytes > SAVED_RECIPE_MAX_BYTES) {
+    return problems.length > 0 ? problems.join("; ") : `the recipe is ${bytes} bytes; the limit is ${SAVED_RECIPE_MAX_BYTES}`;
   }
-  const card = {
-    title: recipe.title,
-    ...(recipe.summary ? { summary: recipe.summary } : {}),
-    components: recipe.components,
-    ...(recipe.data ? { data: recipe.data } : {}),
-    ...(recipe.finalActions ? { finalActions: recipe.finalActions } : {}),
-  };
-  const built = build(card);
-  if (!built.ok) {
-    return `it does not build: ${firstError(built.errors)}`;
-  }
-  const filled = fillRecipe(recipe, { recipe: name, data: recipe.data });
-  const refilled = filled.ok ? build(filled.show) : filled;
-  if (!refilled.ok) {
-    return `it cannot be filled with its own data: ${firstError(refilled.errors)}`;
-  }
-  return null;
+  const filled = fillRecipe(recipe, { recipe: recipe.name, data: recipe.data });
+  const built = filled.ok ? build(filled.show) : filled;
+  return built.ok ? null : `it cannot be filled with its own data: ${built.errors[0] ? `${built.errors[0].path} ${built.errors[0].message}` : "it does not build"}`;
 }
 
 export type SaveRecipeOutcome = { ok: true; replaced: boolean } | { ok: false; reason: string };

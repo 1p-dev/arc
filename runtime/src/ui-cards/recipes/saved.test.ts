@@ -9,8 +9,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { getEasyDb } from "../../easy-db/database.js";
 import { createProject, deleteProject } from "../../projects/store.js";
 import { sampleKeysLine } from "./fill.js";
-import { getRecipe, recipeProblems } from "./index.js";
+import { getRecipe, RECIPE_HINT_MAX_CHARS, RECIPE_LINE_MAX_CHARS, recipeProblems } from "./index.js";
 import {
+  ensureUiRecipesTable,
   recipeFromCard,
   SAVED_RECIPE_MAX_BYTES,
   SAVED_RECIPES_MAX,
@@ -66,6 +67,27 @@ describe("a saved recipe", () => {
     expect(recipeProblems(recipe, "team-figures")).toEqual([]);
     // A card that waits keeps its final actions.
     expect(recipeFromCard(cardFrom("pick-one"), { name: "a-time", hint: "a time" }).finalActions).toEqual(getRecipe("pick-one")?.finalActions);
+  });
+
+  it("makes what the agent gives fit rather than refuse it: the name a slug, the hint cut at a word, each else the title", () => {
+    const card = cardFrom("figures");
+    const made = recipeFromCard(card, { name: "  Café Team: Figures (weekly)! ", hint: "the bakery's numbers by week,\nwith the change against the week before and a note" });
+    expect(made.name).toBe("cafe-team-figures-weekly");
+    expect(made.hint).toBe("the bakery's numbers by week, with the change");
+    expect(made.hint.length).toBeLessThanOrEqual(RECIPE_HINT_MAX_CHARS);
+    expect(made.when).toBe(made.hint);
+    expect(recipeFromCard(card, { name: "2026 Q3 figures, all of them, every team and every single week", hint: "numbers" }).name).toBe("q3-figures-all-of-them-every-team-and-ev");
+    expect(recipeFromCard(card, {})).toMatchObject({ name: "this-week-at-the-bakery", hint: card.title });
+    expect(recipeProblems(made, made.name)).toEqual([]);
+  });
+
+  it("cuts a long vary line with an ellipsis, so a big card's recipe still checks", () => {
+    const card = cardFrom("figures");
+    const wide = Object.fromEntries(Array.from({ length: 40 }, (_, index) => [`a-long-sample-key-${index}`, "value"]));
+    const made = recipeFromCard({ ...card, data: { ...card.data, ...wide } }, { name: "wide", hint: "a wide card" });
+    expect(made.vary.length).toBe(RECIPE_LINE_MAX_CHARS);
+    expect(made.vary.endsWith("…).")).toBe(true);
+    expect(recipeProblems(made, "wide")).toEqual([]);
   });
 
   it("leaves __vault out of its data and keeps a vault field's persist", () => {
@@ -156,19 +178,19 @@ describe("names a save may not take", () => {
     expect(rowsOf(projectA)).toEqual([]);
   });
 
-  it("keeps the saved- prefix for the shadowed, and takes only a lower-case slug", () => {
-    expect(refusal("saved-figures")).toContain('a name starting "saved-" is kept');
-    expect(refusal("Team Figures")).toContain("/name: must be a lower-case slug");
-    expect(rowsOf(projectA)).toEqual([]);
+  it("keeps the saved- prefix for the shadowed, and takes any other name as its slug", () => {
+    expect(refusal("saved-figures")).toBe('"saved-figures" starts with "saved-", kept for shadowed recipes; choose another');
+    expect(refusal("Team Figures")).toBeNull();
+    expect(rowsOf(projectA)).toEqual(["team-figures"]);
   });
 });
 
 describe("the checks a bundled recipe passes", () => {
-  it("refuses a recipe the canon build refuses", () => {
+  it("refuses a recipe the canon build refuses, through its fill", () => {
     const broken = composed("broken");
     broken.components = [...broken.components, { id: "odd", component: "Marquee" }];
     const outcome = saveRecipe({ projectId: projectA, recipe: broken, build: testBuildCheck, now: () => 0 });
-    expect(!outcome.ok && outcome.reason).toMatch(/^it does not build: /);
+    expect(!outcome.ok && outcome.reason).toMatch(/^it cannot be filled with its own data: .*Marquee/);
     expect(rowsOf(projectA)).toEqual([]);
   });
 
@@ -200,6 +222,19 @@ describe("the map in memory", () => {
     expect(savedRecipeNames(projectA)).toEqual(["team-extra", "team-figures", "team-progress"]);
   });
 
+  it("is empty, with a warning, when it cannot be read, and reads again on the next use", () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    // B's read takes the connection, which puts the table in place once; then it goes.
+    expect(savedRecipeNames(projectB)).toEqual([]);
+    getEasyDb().exec(`DROP TABLE ${UI_RECIPES_TABLE}`);
+    expect(savedRecipeHints(projectA)).toEqual([]);
+    expect(savedRecipe(projectA, "team-figures")).toBeUndefined();
+    expect(warn.mock.calls.map((call) => String(call[0])).join("\n")).toContain("the saved recipes could not be read");
+    ensureUiRecipesTable(getEasyDb());
+    writeRow(projectA, "team-figures", composed("team-figures"));
+    expect(savedRecipeNames(projectA)).toEqual(["team-figures"]);
+  });
+
   it("skips a row that does not parse or check, with a warning, and serves the rest", () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     writeRow(projectA, "not-a-recipe", { name: "not-a-recipe" });
@@ -210,7 +245,7 @@ describe("the map in memory", () => {
 });
 
 describe("a name a bundled recipe takes later", () => {
-  it("lists the saved one as saved-<name> and finds it by that name; the bare name is not the saved one's", () => {
+  it("lists the saved one as saved-<name> and finds it by that name; the bare name, retired or bundled, never finds it", () => {
     // A row a project saved before a release shipped (or renamed, or retired) a recipe of that name.
     writeRow(projectA, "picture-tiles", { ...composed("picture-tiles"), hint: "our own tiles" });
     writeRow(projectA, "stays", { ...composed("stays"), hint: "our own stays" });
@@ -226,5 +261,9 @@ describe("a name a bundled recipe takes later", () => {
     expect(shadowed?.hint).toBe("our own tiles");
     expect(shadowed?.components).toEqual(cardFrom("figures").spec.components);
     expect(savedRecipe(projectA, "saved-team-figures")).toBeUndefined();
+    for (const bare of ["picture-tiles", "stays", "deck", "Deck"]) {
+      expect(savedRecipe(projectA, bare), bare).toBeUndefined();
+    }
+    expect(savedRecipe(projectA, "saved-deck")?.hint).toBe("our own deck");
   });
 });
