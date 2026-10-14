@@ -9,8 +9,8 @@ import {
 } from "@/components/setup/LoginLogo";
 
 // The sign-in screen shows the tenant's display logo when one is set, with the
-// Easy wordmark stepped down below the panel description; otherwise it shows
-// the Easy wordmark in the top slot. Both arrive pre-auth, from the
+// small 1P app icon below the panel description; otherwise it shows the
+// Player One wordmark in the top slot. Both arrive pre-auth, from the
 // unauthenticated /__branding__/settings.json echo.
 
 function Harness() {
@@ -39,7 +39,7 @@ afterEach(() => {
 });
 
 describe("LoginLogo", () => {
-  it("shows the tenant logo on top and a small Easy wordmark when a logo is set", async () => {
+  it("shows the tenant logo on top and the small app icon, not the wordmark, when a logo is set", async () => {
     stubSettings({ hasSiteLogo: true, siteName: "Acme", updatedAt: 42 });
     render(<Harness />);
 
@@ -47,32 +47,34 @@ describe("LoginLogo", () => {
     expect(tenant).toHaveAttribute("src", "/__branding__/logo.png?v=42");
     expect(tenant).toHaveClass("h-7");
 
-    const easy = screen.getByRole("img", { name: "easy" });
-    expect(easy).toHaveAttribute("src", "/easy-wordmark-white.png");
-    expect(easy).toHaveClass("h-4");
+    // At 16px the wordmark's 1P.DEV line cannot be read, so this slot is the icon, drawn inline.
+    const mark = screen.getByRole("img", { name: "Player One" });
+    expect(mark.tagName.toLowerCase()).toBe("svg");
+    expect(mark).toHaveAttribute("viewBox", "0 0 512 512");
+    expect(mark).toHaveClass("h-4");
     expect(fetch).toHaveBeenCalledWith("/__branding__/settings.json", { cache: "no-store" });
   });
 
-  it("shows only the white Easy wordmark when no logo is set", async () => {
+  it("shows only the white Player One wordmark when no logo is set", async () => {
     // logo.png serves generated initials when absent, so the flag is the truth.
     stubSettings({ hasSiteLogo: false, siteName: "Acme" });
     render(<Harness />);
 
-    const easy = await screen.findByRole("img", { name: "easy" });
-    expect(easy).toHaveAttribute("src", "/easy-wordmark-white.png");
+    const easy = await screen.findByRole("img", { name: "Player One" });
+    expect(easy).toHaveAttribute("src", "/wordmark-white.svg");
     expect(easy).toHaveClass("h-7");
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 
-  it("falls back to the Easy wordmark when the branding echo is unreachable", async () => {
+  it("falls back to the Player One wordmark when the branding echo is unreachable", async () => {
     stubSettings(null, false);
     render(<Harness />);
 
-    expect(await screen.findByRole("img", { name: "easy" })).toHaveClass("h-7");
+    expect(await screen.findByRole("img", { name: "Player One" })).toHaveClass("h-7");
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 
-  it("falls back to the Easy wordmark when the tenant logo fails to load", async () => {
+  it("falls back to the Player One wordmark when the tenant logo fails to load", async () => {
     stubSettings({ hasSiteLogo: true, siteName: "Acme", updatedAt: 1 });
     render(<Harness />);
 
@@ -80,7 +82,7 @@ describe("LoginLogo", () => {
     fireEvent.error(tenant);
 
     await waitFor(() => expect(screen.queryByRole("img", { name: "Acme" })).toBeNull());
-    expect(screen.getByRole("img", { name: "easy" })).toHaveClass("h-7");
+    expect(screen.getByRole("img", { name: "Player One" })).toHaveClass("h-7");
     expect(screen.getAllByRole("img")).toHaveLength(1);
   });
 

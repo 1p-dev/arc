@@ -1,24 +1,26 @@
 import { useEffect, useState } from "react";
+import { EasySwoosh } from "@/components/EasySwoosh";
 
 /*
  * LoginLogo — the sign-in screen's brand marks.
  *
- * With no tenant logo the sign-in screen shows the Easy wordmark in its WHITE
- * colourway: it renders on the dark slate brand surface (EASY_SURFACE), and the
- * default wordmark's letterforms are #1F272E, the exact value of that surface.
+ * With no tenant logo the sign-in screen shows the Player One wordmark in its
+ * WHITE colourway: it renders on the brand navy surface (EASY_SURFACE), and the
+ * navy wordmark's letterforms are #121A2D, the exact value of that surface.
  *
  * When the tenant has uploaded a display logo, that logo takes the top slot,
- * as is, and the Easy wordmark moves, smaller, below the panel description
- * (EasyLoginMark). Nothing guarantees a display logo reads on dark chrome (on
- * 2026-08-14 a slate wordmark vanished into the slate panel and tenant branding
- * was taken off this screen); on 2026-09-22 the operator brought it back
- * without a backing plate, accepting that trade.
+ * as is, and the 1P app icon sits small below the panel description
+ * (EasyLoginMark): at 16px the wordmark cannot be read. Nothing guarantees a
+ * display logo reads on dark chrome (on 2026-08-14 a slate wordmark vanished
+ * into the slate panel and tenant branding was taken off this screen); on
+ * 2026-09-22 the operator brought it back without a backing plate, accepting
+ * that trade.
  *
  * The login screen is pre-auth, so the brand comes from the unauthenticated
  * same-origin /__branding__/settings.json echo rather than SiteSettingsContext
  * (site.settings.get needs a connected socket). Existence is read from the
  * `hasSiteLogo` flag, never probed: /__branding__/logo.png serves generated
- * initials when no logo exists. Any failure falls back to the Easy wordmark.
+ * initials when no logo exists. Any failure falls back to the Player One wordmark.
  */
 
 export interface TenantLogo {
@@ -84,7 +86,7 @@ export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: Log
   // arrives.
   if (tenantLogo === undefined) return <div className={`self-start ${className}`} aria-hidden />;
 
-  if (tenantLogo === null) return <EasyLoginMark className={className} />;
+  if (tenantLogo === null) return <EasyLoginWordmark className={className} />;
 
   return (
     <img
@@ -97,18 +99,26 @@ export function LoginLogo({ className = "", tenantLogo, onTenantLogoError }: Log
   );
 }
 
-/** The Easy wordmark in the white colourway, for the dark sign-in surface. */
-export function EasyLoginMark({ className = "" }: { className?: string }) {
+/** The Player One wordmark in the white colourway, for the navy sign-in surface. */
+export function EasyLoginWordmark({ className = "" }: { className?: string }) {
   return (
     <img
-      src="/easy-wordmark-white.png"
-      alt="easy"
+      src="/wordmark-white.svg"
+      alt="Player One"
       // block + self-start stop the flex parent stretching the image; w-auto
       // + max-w-full preserve the wordmark's intrinsic ratio.
       className={`block self-start w-auto max-w-full select-none ${className}`}
       draggable={false}
     />
   );
+}
+
+/**
+ * The small mark under a tenant's own logo: the 1P app icon. The two-line
+ * wordmark and its 1P.DEV line cannot be read at this size (h-4, 16px).
+ */
+export function EasyLoginMark({ className = "" }: { className?: string }) {
+  return <EasySwoosh label="Player One" className={`block self-start aspect-square w-auto shrink-0 select-none ${className}`} />;
 }
 
 export default LoginLogo;

@@ -1,3 +1,8 @@
+import { PRODUCT_FAVICON_SVG, PRODUCT_ICON_SVG } from "@/lib/easy-mark";
+
+/** Site names that mean the operator never named the site (runtime/src/branding/defaults.ts). */
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Easy", "Player One"]);
+
 /* The light theme's primary and its foreground (--primary and
  * --primary-foreground in index.css, planning/ui-shell ruling 7). Written as
  * hexes because the icon is a standalone SVG and PNG, outside the page's CSS. */
@@ -162,8 +167,11 @@ export async function updateAppIcons(
   hasDisplayLogo = hasIcon,
 ): Promise<void> {
   const letter = (siteName || "A").charAt(0).toUpperCase();
-  const svg = generateIconSvg(letter);
-  const svgUrl = svgToDataUrl(svg);
+  // The product's own icon while the site keeps the default name, as the runtime's fallback does:
+  // without its TM for the favicon, which is drawn at tab size, and with it at apple-touch size.
+  const isDefault = DEFAULT_SITE_NAMES.has((siteName ?? "").trim());
+  const svg = isDefault ? PRODUCT_ICON_SVG : generateIconSvg(letter);
+  const svgUrl = svgToDataUrl(isDefault ? PRODUCT_FAVICON_SVG : svg);
   const assetUrl = (name: string) =>
     `${assetBaseUrl?.replace(/\/$/, "")}/${name}?v=${encodeURIComponent(assetVersion)}`;
   // Use the server-generated hosted assets when an app icon exists; otherwise

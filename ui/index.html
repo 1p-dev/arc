@@ -58,8 +58,8 @@
 
     <!--
       Inline boot splash. Pure HTML/CSS embedded here so it paints on the very
-      first frame, before the (large) app bundle downloads: just a big three-bar
-      equalizer in the swoosh colours, centred on a white page. Hidden until the
+      first frame, before the (large) app bundle downloads: just the logo's three
+      bars, big, in the brand red, centred on a white page. Hidden until the
       app has been loading 800ms, then zooms away when React mounts into #root.
       See the #app-loader markup + script at the bottom of <body>.
     -->
@@ -90,7 +90,7 @@
         pointer-events: none;
         transition: opacity 0.15s ease;
       }
-      /* On exit the equalizer (the content) quickly zooms away and fades in
+      /* On exit the bars (the content) quickly zoom away and fade in
          ≤150ms, revealing the app behind. */
       #app-loader.app-loader--hidden .app-loader__content {
         transform: scale(0.82);
@@ -100,25 +100,26 @@
         transition: transform 0.15s ease, opacity 0.15s ease;
         will-change: transform, opacity;
       }
-      /* Just the three bars, bigger, centred on the page. */
+      /* Just the logo's three bars, stacked, bigger, centred on the page. */
       #app-loader .app-loader__bars {
         display: flex;
-        align-items: flex-end;
-        gap: clamp(0.5rem, 1.6vw, 0.9rem);
+        flex-direction: column;
+        justify-content: center;
+        gap: clamp(0.5rem, 1.5vw, 0.85rem);
         height: clamp(3.5rem, 11vw, 6rem);
-        transform: skewX(-12deg); /* swoosh lean */
+        width: clamp(5rem, 15vw, 8.5rem);
       }
       #app-loader .app-loader__bar {
-        width: clamp(0.6rem, 2vw, 1.1rem);
-        height: 100%;
-        border-radius: 0.3rem;
-        transform-origin: bottom;
+        width: 100%;
+        height: clamp(0.7rem, 2.2vw, 1.2rem);
+        border-radius: 0.15rem;
+        transform-origin: left;
         animation: app-loader-wave 1.1s ease-in-out infinite;
       }
-      /* The three swoosh colours, left to right. */
-      #app-loader .app-loader__bar:nth-child(1) { background: #d9a14a; animation-delay: 0s; }
-      #app-loader .app-loader__bar:nth-child(2) { background: #c42a87; animation-delay: 0.14s; }
-      #app-loader .app-loader__bar:nth-child(3) { background: #7b3f8e; animation-delay: 0.28s; }
+      /* The brand red and its two steps, top to bottom (index.css --easy-swoosh-*). */
+      #app-loader .app-loader__bar:nth-child(1) { background: #f2301b; animation-delay: 0s; }
+      #app-loader .app-loader__bar:nth-child(2) { background: #ff6a4d; animation-delay: 0.14s; }
+      #app-loader .app-loader__bar:nth-child(3) { background: #c4210f; animation-delay: 0.28s; }
 
       /* Reveal ramp, armed by the 800ms animation-delay on #app-loader. */
       @keyframes app-loader-arm {
@@ -126,13 +127,13 @@
       }
 
       @keyframes app-loader-wave {
-        0%, 100% { transform: scaleY(0.45); opacity: 0.4; }
-        50%      { transform: scaleY(1);    opacity: 1; }
+        0%, 100% { transform: scaleX(0.4); opacity: 0.45; }
+        50%      { transform: scaleX(1);   opacity: 1; }
       }
       @media (prefers-reduced-motion: reduce) {
         #app-loader .app-loader__bar {
           animation: none;
-          transform: scaleY(0.85);
+          transform: scaleX(0.85);
           opacity: 0.85;
         }
       }

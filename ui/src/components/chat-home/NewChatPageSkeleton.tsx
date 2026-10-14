@@ -70,8 +70,8 @@ export function NewChatPageSkeleton() {
           {/* The hero h1 alone, reserved in the heading's own units rather than
               rounded to whole pixels: 1.85rem x 1.06 and 2.55rem x 1.02, which
               is 31.376px and 41.616px, not the 31 and 42 they were read as. The
-              brand swooshes beside the greeting are shorter than its line box,
-              so the text still sets the row. The quick-switch agent strip that
+              brand mark beside the greeting (0.62em tall) is shorter than its
+              line box, so the text still sets the row. The quick-switch agent strip that
               led this stack, and the tagline that added a gap and a line under
               the h1, are parked (./parked). */}
           <div

@@ -10,12 +10,12 @@ export interface EasyLoaderProps {
 }
 
 /**
- * EasyLoader — the brand loading animation: three skewed bars in the swoosh
- * colours (amber / magenta / purple) doing an equalizer wave. A drop-in
+ * EasyLoader — the brand loading animation: the logo's three bars, stacked,
+ * in the brand red, each stretching from the left in a wave. A drop-in
  * replacement for spinners anywhere the app shows a loading state.
  *
  * The visual lives in index.css (`.easy-loader`); size is driven by the `--eh`
- * custom property. Mirrors the inline boot-splash equalizer in index.html.
+ * custom property. Mirrors the inline boot splash in index.html.
  */
 export function EasyLoader({ size = "1.5rem", className = "", label = "Loading" }: EasyLoaderProps) {
   const style = { "--eh": typeof size === "number" ? `${size}px` : size } as CSSProperties;

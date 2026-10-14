@@ -1,12 +1,12 @@
 /**
- * The Easy mark: the corner bracket and the three swooshes that trail the
- * wordmark, in the brand palette.
+ * The brand mark: the Player One app icon, a navy rounded square with a white
+ * "1P" and three bars.
  *
- * THE one copy of this artwork. It is a data URI rather than a file under
- * public/ because the UI is served BY the gateway, so a fetched asset cannot
- * load in exactly the situations some of these surfaces exist to explain --
- * the reconnecting modal showed a broken-image icon every time it appeared.
- * Inlined here it needs no request and cannot fail.
+ * THE one copy of this artwork in the UI. It is a data URI rather than a file
+ * under public/ because the UI is served BY the gateway, so a fetched asset
+ * cannot load in exactly the situations some of these surfaces exist to
+ * explain -- the reconnecting modal showed a broken-image icon every time it
+ * appeared. Inlined here it needs no request and cannot fail.
  *
  * A data URI rather than an inline <svg> component because half the callers
  * need a URL string, not an element: the agent and project avatars feed it to
@@ -15,18 +15,38 @@
  * URL-encoded rather than base64 so the source stays readable and diffs
  * legibly when the mark is redrawn.
  *
- * The geometry is the master artwork (`dashboard/src/assets/easy-mark.svg` in
- * the Easy Admin repo), which draws to a 186.61 x 162.39 box. The viewBox pads
- * that to a square whose inscribed circle still contains every corner of the
- * artwork, so the mark sits whole in a square rail slot and in a round avatar
- * alike; the earlier hand-drawn approximation had the same clearance.
+ * Every use of the mark renders it under 32px, so it is drawn without the TM,
+ * which at that size is a smudge that crowds the "1P". The TM stays at 32px and
+ * up: ui/public/icon.svg and the app icons keep it.
+ *
+ * The icon draws to 512 x 512. The viewBox pads it to 652 so the inscribed
+ * circle still contains the rounded corners, so the mark sits whole in a
+ * square rail slot and in a round avatar alike. The same artwork is the
+ * runtime's default app icon, and ui/public/icon.svg with the TM added.
+ *
+ * In dark mode the navy square vanishes into the page. An <img> cannot see the
+ * page's theme, so the padded copy carries class="brand-mark" and index.css
+ * rings any image of it in --brand-mark-ring there.
  */
-const EASY_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="-31 -43 248 248">
-  <path fill="#dca458" d="m117.24,33.89s-56.98,106.58-60.07,111.59c-6.71,10.86-16.55,16.52-29.29,16.81-9.21.2-27.88.03-27.88.03v-.14c11.67-.87,20.75-6.49,27.07-16.71,3.02-4.89,57.49-106.75,60.12-111.66l30.06.07Z"/>
-  <path fill="#b72586" d="m151.93,33.89s-56.98,106.58-60.07,111.59c-6.71,10.86-16.55,16.52-29.29,16.81-9.21.2-27.88.03-27.88.03v-.14c11.67-.87,20.75-6.49,27.07-16.71,3.02-4.89,57.49-106.75,60.12-111.66l30.06.07Z"/>
-  <path fill="#623277" d="m186.61,33.89s-56.98,106.58-60.07,111.59c-6.71,10.86-16.55,16.52-29.29,16.81-9.21.2-27.88.03-27.88.03v-.14c11.67-.87,20.75-6.49,27.07-16.71,3.02-4.89,57.49-106.75,60.12-111.66l30.06.07Z"/>
-  <path fill="#dca458" d="m6.8,91.84H1v-47.85C1,19.74,20.74,0,45,0h47.86v5.79h-47.86C23.94,5.79,6.8,22.93,6.8,44v47.85Z"/>
-</svg>`;
+/** The icon's artwork inside its 512 x 512 box, without the TM. */
+const ICON_ARTWORK = `<rect width="512" height="512" rx="88" fill="#121A2D"/><g fill="#F4F3EE"><path d="M50 82H190V318H104V168L50 146Z"/><path fill-rule="evenodd" d="M212 82H358A72 72 0 0 1 430 154V178A72 72 0 0 1 358 250H298V318H212ZM298 138V194H346A10 10 0 0 0 356 184V148A10 10 0 0 0 346 138Z"/><rect x="50" y="338" width="380" height="22"/><rect x="50" y="374" width="380" height="22"/><rect x="50" y="410" width="380" height="22"/></g>`;
+
+/** The TM, top right of the "P", drawn at 32px and up. */
+const TM_ARTWORK = `<g fill="#F4F3EE"><path d="M436 82H462V89H453V110H445V89H436Z"/><path d="M466 82H475L481 97L487 82H496V110H489V93L484 106H478L473 93V110H466Z"/></g>`;
+
+/**
+ * The app icon edge to edge, with its TM: the apple-touch icon a site gets
+ * when it has set none and keeps the default name. Pinned against the
+ * runtime's copy (runtime/src/branding/defaults.ts) and ui/public/icon.svg by
+ * platform-tests/unit/product-icon-parity.test.ts.
+ */
+export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}${TM_ARTWORK}</svg>`;
+
+/** The same icon without the TM, for the favicon, which a browser draws at 16 to 32px. */
+export const PRODUCT_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}</svg>`;
+
+/** The same icon padded to sit whole inside a round avatar, tagged for the dark-mode ring. */
+export const EASY_MARK_SVG = `<svg xmlns="http://www.w3.org/2000/svg" class="brand-mark" viewBox="-70 -70 652 652">${ICON_ARTWORK}</svg>`;
 
 /** Drop-in for any `src` that used to point at `/easy-mark.svg`. */
 export const EASY_MARK_DATA_URI = `data:image/svg+xml,${encodeURIComponent(EASY_MARK_SVG)}`;

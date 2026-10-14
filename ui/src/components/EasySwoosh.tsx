@@ -1,53 +1,42 @@
 import { useEffect, useState } from "react";
 
 /*
- * EasySwoosh — the three brand swooshes that trail the "y" of the Easy
- * wordmark, inline so each line can be animated on its own.
- *
- * The same artwork is also served as a standalone file at
- * `public/easy-swoosh.svg` for anything outside React. The three lines are one
- * path repeated at two offsets, so the geometry lives here once; if it is ever
- * redrawn, redraw the file with it.
- *
- * Colours are literal rather than the `--easy-swoosh-*` custom properties: the
- * standalone file cannot read those, and the two must not drift apart.
+ * EasySwoosh -- the brand mark where the old swoosh used to sit: the Player One
+ * app icon (a navy rounded square, a white "1P" and three bars), inline so the
+ * three bars can draw in on the new-chat hero. The component keeps its old name
+ * until the rename's identifier phase; the artwork is the same as
+ * ui/public/icon.svg and the mark in lib/easy-mark.ts.
  */
 
-/** One line, repeated at x = 0, 47 and 94. */
-const SWOOSH_PATH = "M150 0H111L31 150C24 163 16 171 0 173H39C54 172 64 165 76 146L150 0Z";
-
-const LINES = [
-  { fill: "#DCA357", x: 0 },
-  { fill: "#B72485", x: 47 },
-  { fill: "#613177", x: 94 },
-] as const;
+/** The three bars' top edges, in the icon's 512 x 512 box. */
+const BARS = [338, 374, 410] as const;
 
 /** Overlapping enough that the trio reads as one gesture, not three wipes. */
 const STAGGER_MS = 65;
 
 /**
- * No hold: the greeting sweeps in left to right, and the swooshes sit at its
- * left, so they lead in reading order and the words follow through them.
+ * No hold: the greeting sweeps in left to right, and the mark sits at its
+ * left, so it leads in reading order and the words follow through it.
  */
 const ENTRANCE_DELAY_MS = 0;
 
 export interface EasySwooshProps {
   className?: string;
+  /** Name the mark for assistive tech when it stands alone (the sign-in panel); decorative otherwise. */
+  label?: string;
   /**
-   * Grow the lines in, one after another, each rising from the baseline under a
-   * clip that wipes upward -- the shape is never scaled, so the hook at the
-   * foot keeps its curve the whole way up. Left to the caller rather than run
-   * on mount: on the hero this has to wait for the serif to load, or it would
-   * play out behind an h1 that is still transparent and be over before it
-   * appears.
+   * Draw the three bars in, one after another, each wiping in from the left
+   * under a clip. Left to the caller rather than run on mount: on the hero this
+   * has to wait for the serif to load, or it would play out behind an h1 that is
+   * still transparent and be over before it appears.
    */
   animate?: boolean;
 }
 
-export function EasySwoosh({ className = "", animate = false }: EasySwooshProps) {
+export function EasySwoosh({ className = "", label, animate = false }: EasySwooshProps) {
   // Latched: the hero drops its intro flag 600ms in, which is barely after
   // these have started moving. Reading the prop directly would pull the class
-  // mid-draw and snap all three lines to full height.
+  // mid-draw and snap all three bars to full width.
   const [started, setStarted] = useState(false);
   useEffect(() => {
     if (animate) setStarted(true);
@@ -55,29 +44,38 @@ export function EasySwoosh({ className = "", animate = false }: EasySwooshProps)
 
   return (
     <svg
-      viewBox="0 0 244 174"
+      viewBox="0 0 512 512"
       className={className}
-      fill="none"
-      aria-hidden="true"
+      overflow="visible"
       focusable="false"
+      {...(label ? { role: "img", "aria-label": label } : { "aria-hidden": true })}
     >
-      {LINES.map((line) => (
-        <g
-          key={line.fill}
-          className={started ? "easy-swoosh__line" : undefined}
-          style={
-            started
-              ? { animationDelay: `${ENTRANCE_DELAY_MS + LINES.indexOf(line) * STAGGER_MS}ms` }
-              : undefined
-          }
-        >
-          <path
-            fill={line.fill}
-            d={SWOOSH_PATH}
-            transform={line.x === 0 ? undefined : `translate(${line.x} 0)`}
+      {/* In dark mode a 1px ring keeps the navy square from vanishing into the page; the stroke does not
+          scale with the icon and draws half outside it, so the square keeps its size. */}
+      <rect
+        width="512"
+        height="512"
+        rx="88"
+        fill="#121A2D"
+        strokeWidth={1}
+        vectorEffect="non-scaling-stroke"
+        className="stroke-transparent dark:stroke-[hsl(var(--brand-mark-ring))]"
+      />
+      <g fill="#F4F3EE">
+        <path d="M50 82H190V318H104V168L50 146Z" />
+        <path fillRule="evenodd" d="M212 82H358A72 72 0 0 1 430 154V178A72 72 0 0 1 358 250H298V318H212ZM298 138V194H346A10 10 0 0 0 356 184V148A10 10 0 0 0 346 138Z" />
+        {BARS.map((y, i) => (
+          <rect
+            key={y}
+            x="50"
+            y={y}
+            width="380"
+            height="22"
+            className={started ? "easy-swoosh__line" : undefined}
+            style={started ? { animationDelay: `${ENTRANCE_DELAY_MS + i * STAGGER_MS}ms` } : undefined}
           />
-        </g>
-      ))}
+        ))}
+      </g>
     </svg>
   );
 }

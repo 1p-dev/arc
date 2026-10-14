@@ -10,7 +10,7 @@ The purpose is narrow. When someone sees the name Player One, they should know w
 
 - The name **Player One**, and its short form **1p**
 - The **Player One** logo and wordmark
-- Associated product names, such as Player One Rider
+- Associated product names, such as Player One Vault and Player One Admin
 
 ## You may, without asking us
 

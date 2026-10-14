@@ -122,7 +122,7 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
     }
 
     if (pathName === "favicon.svg" || pathName === "icon.svg") {
-      send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
+      send(res, 200, fallbackIconSvg(meta.siteName, pathName === "favicon.svg" ? "favicon" : "app"), cacheHeaders(meta.version, "image/svg+xml"));
       return true;
     }
 
@@ -134,7 +134,7 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
       }
       // No materialised .ico (no site icon, or generated where sharp was absent) —
       // fall back to the generated SVG so the request still gets a valid image.
-      send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
+      send(res, 200, fallbackIconSvg(meta.siteName, "favicon"), cacheHeaders(meta.version, "image/svg+xml"));
       return true;
     }
 
@@ -145,8 +145,14 @@ export function createBrandingHttpHandler(stateDir: string, readMeta: BrandMetaR
         return true;
       }
       // No materialised display/derivative asset — serve the generated initial
-      // so the browser still gets a valid image instead of a 404.
-      send(res, 200, fallbackIconSvg(meta.siteName), cacheHeaders(meta.version, "image/svg+xml"));
+      // so the browser still gets a valid image instead of a 404. favicon.png
+      // is drawn at tab size, so it is the favicon form.
+      send(
+        res,
+        200,
+        fallbackIconSvg(meta.siteName, pathName === "favicon.png" ? "favicon" : "app"),
+        cacheHeaders(meta.version, "image/svg+xml"),
+      );
       return true;
     }
 

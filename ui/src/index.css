@@ -97,11 +97,13 @@
     --background: 60 25% 98%;                  /* #FCFCFA page             */
     --foreground: 60 3% 6%;                    /* #111110 text             */
 
-    /* Easy three-stroke swoosh. The pre-bundle copy in index.html must keep
-     * these exact colours inline because it cannot use the app stylesheet. */
-    --easy-swoosh-amber: #d9a14a;
-    --easy-swoosh-magenta: #c42a87;
-    --easy-swoosh-purple: #7b3f8e;
+    /* The brand's three bars: the wordmark's red stripes, a lighter and a deeper
+     * step of the same red. The names are the old swoosh's until the rename's
+     * identifier phase. The pre-bundle copy in index.html must keep these exact
+     * colours inline because it cannot use the app stylesheet. */
+    --easy-swoosh-amber: #f2301b;
+    --easy-swoosh-magenta: #ff6a4d;
+    --easy-swoosh-purple: #c4210f;
 
     --card: 0 0% 100%;                         /* #FFFFFF surface          */
     --card-foreground: 60 3% 6%;               /* #111110                  */
@@ -280,6 +282,9 @@
     --border: 40 3% 17%;                       /* #2E2D2B                  */
     --input: 40 3% 23%;                        /* #3C3B39 hairline         */
     --ring: 45 4% 55%;                         /* #918F88                  */
+    /* The brand mark's 1px ring in dark mode: a lighter navy, so the navy
+       square reads on the dark page (the border token is too close to it). */
+    --brand-mark-ring: 222 31% 33%;            /* #3A4A6E                  */
     /* 4.7:1 on the page, 4.0:1 on a card, 5.3:1 on the sidebar. */
     --focus-ring: 45 4% 55%;                   /* #918F88                  */
     --sidebar-background: 60 4% 10%;           /* #1B1B19 sidebar          */
@@ -2137,38 +2142,39 @@
   .dot-grid-drift { animation: none; }
 }
 
-/* Easy brand loader — three skewed bars in the swoosh colours doing an
-   equalizer wave. Reusable drop-in for spinners; size via the --eh custom
-   property (overall height). See components/EasyLoader.tsx. Mirrors the boot
-   splash equalizer in index.html. */
+/* Brand loader — the logo's three bars, stacked, in the brand red, each
+   stretching from the left in a wave. Reusable drop-in for spinners; size via
+   the --eh custom property (overall height). See components/EasyLoader.tsx.
+   Mirrors the boot splash in index.html. */
 .easy-loader {
   --eh: 1.5rem;   /* overall height */
-  --ew: 0.19;     /* bar width as a fraction of height */
+  --ew: 0.2;      /* bar thickness as a fraction of height */
   display: inline-flex;
-  align-items: flex-end;
-  gap: calc(var(--eh) * 0.16);
+  flex-direction: column;
+  justify-content: center;
+  gap: calc(var(--eh) * 0.14);
   height: var(--eh);
-  transform: skewX(-12deg);
+  width: calc(var(--eh) * 1.4);
   flex: none;
 }
 /* Chunkier bars (e.g. the chat thinking indicator). */
-.easy-loader--thick { --ew: 0.28; }
+.easy-loader--thick { --ew: 0.26; }
 .easy-loader__bar {
-  width: calc(var(--eh) * var(--ew));
-  height: 100%;
-  border-radius: calc(var(--eh) * 0.1);
-  transform-origin: bottom;
+  width: 100%;
+  height: calc(var(--eh) * var(--ew));
+  border-radius: calc(var(--eh) * 0.03);
+  transform-origin: left;
   animation: easy-loader-wave 1.1s ease-in-out infinite;
 }
 .easy-loader__bar:nth-child(1) { background: var(--easy-swoosh-amber); animation-delay: 0s; }
 .easy-loader__bar:nth-child(2) { background: var(--easy-swoosh-magenta); animation-delay: 0.14s; }
 .easy-loader__bar:nth-child(3) { background: var(--easy-swoosh-purple); animation-delay: 0.28s; }
 @keyframes easy-loader-wave {
-  0%, 100% { transform: scaleY(0.45); opacity: 0.4; }
-  50%      { transform: scaleY(1);    opacity: 1; }
+  0%, 100% { transform: scaleX(0.4); opacity: 0.45; }
+  50%      { transform: scaleX(1);   opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .easy-loader__bar { animation: none; transform: scaleY(0.8); opacity: 0.85; }
+  .easy-loader__bar { animation: none; transform: scaleX(0.85); opacity: 0.85; }
 }
 /* The page backdrop: two brand-tinted radial washes, top-right and
    bottom-left. Lives here rather than in PageShell's inline style because the
@@ -2215,13 +2221,12 @@
   .hero-sweep { animation: none; -webkit-mask-image: none; mask-image: none; }
 }
 
-/* The three brand swooshes drawing themselves in on the new-chat hero. Each
-   line rises from the baseline under a clip that wipes upward, so it grows at
-   its true shape rather than being scaled into it -- scaling would flatten the
-   hook at the foot and spring it back. The stagger is shorter than the
-   duration, so the three overlap and read as one gesture. */
+/* The brand mark's three bars drawing themselves in on the new-chat hero.
+   Each bar wipes in from the left under a clip, so it grows at its true shape
+   rather than being scaled into it. The stagger is shorter than the duration,
+   so the three overlap and read as one gesture. */
 @keyframes easy-swoosh-grow {
-  from { clip-path: inset(100% 0 0 0); }
+  from { clip-path: inset(0 100% 0 0); }
   to   { clip-path: inset(0 0 0 0); }
 }
 .easy-swoosh__line {
@@ -2229,6 +2234,17 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .easy-swoosh__line { animation: none; }
+}
+
+/* In dark mode the mark's navy square vanishes into the page, so it gets a 1px
+   ring in --brand-mark-ring. The inline mark (EasySwoosh) strokes its own
+   square; an <img> of the padded data URI (lib/easy-mark.ts, tagged
+   brand-mark) cannot see the theme, so it is ringed from outside: four 1px
+   shadows with no blur trace the square's edge, since everything around it is
+   transparent. */
+.dark img[src^="data:image/svg+xml"][src*="brand-mark"] {
+  filter: drop-shadow(1px 0 0 hsl(var(--brand-mark-ring))) drop-shadow(-1px 0 0 hsl(var(--brand-mark-ring)))
+    drop-shadow(0 1px 0 hsl(var(--brand-mark-ring))) drop-shadow(0 -1px 0 hsl(var(--brand-mark-ring)));
 }
 
 /* Solid black when hovering directly over the composer as a drop target */
