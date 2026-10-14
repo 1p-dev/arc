@@ -268,7 +268,8 @@ describe("a long teammate card", () => {
     // A link inside the card is its own press.
     fireEvent.click(screen.getByRole("link", { name: "launch notes" }));
     expect(box).toHaveAttribute("data-show-more", "folded");
-    // So is the copy button.
+    // So is the copy button. jsdom has no clipboard, so give the press one.
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: vi.fn() } });
     fireEvent.click(screen.getByRole("button", { name: "Copy message" }));
     expect(box).toHaveAttribute("data-show-more", "folded");
 

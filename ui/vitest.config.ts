@@ -13,6 +13,8 @@ export default defineConfig({
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),
+      // As in vite.config.ts: the flow editor imports the runtime's parser.
+      "@flowdown": path.resolve(__dirname, "../runtime/src/flowdown/lib"),
       "@canon": path.resolve(__dirname, "../runtime/src/canon"),
     },
   },
