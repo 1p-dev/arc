@@ -488,6 +488,11 @@ const SQLITE_WRITE_MODULES: Record<string, WriteModuleEntry> = {
     route: "sync",
     note: "the card store (ui_instances): one row write per ui_show, ui_update, press, reopen or rebuild, on the gateway's 1p.db connection; operator- and agent-paced, not a hot loop.",
   },
+  "ui-cards/recipes/saved.ts": {
+    store: "easy.db",
+    route: "sync",
+    note: "the recipes agents save per project (ui_recipes): one row upsert per ui_show that carries save, in one BEGIN IMMEDIATE with its cap count, on the gateway's easy.db connection; the table's CREATE IF NOT EXISTS once per connection. Agent-paced, at most fifty rows a project.",
+  },
   "migrations/2026-09-30-memory-space-workspace-gap-resume.ts": {
     store: "1p.db",
     route: "sync",

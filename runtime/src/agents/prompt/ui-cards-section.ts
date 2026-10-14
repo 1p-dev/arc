@@ -25,9 +25,17 @@
  * every turn of a session and the prompt cache holds (operator ruling
  * 2026-09-11, DECISIONS 13). The names are the set's, in the order
  * `RECIPE_SHAPE_GROUPS` gives them.
+ *
+ * SAVED RECIPES (DECISIONS 100). The recipes the chat's project saved follow
+ * the bundled ones, from a map in memory (`ui-cards/recipes/saved.ts`). They
+ * change only when an agent of that project saves one, so the bytes hold from
+ * one save to the next; a project with none carries the bundled bytes alone.
+ * The section may pass its 4,000-byte ceiling for a project that saves: each
+ * save result gives the agent its size and asks for under 6,000.
  */
 
 import { RECIPE_SHAPE_GROUPS, recipeHints, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
+import { savedRecipeHints } from "../../ui-cards/recipes/saved.js";
 
 /** The tool whose holders see this section. */
 export const UI_SHOW_TOOL = "ui_show";
@@ -180,18 +188,12 @@ export function holdsUiShow(tools: ToolTiers): boolean {
 }
 
 /**
- * The cards section for one turn: the nano layer and the recipe names, or the
- * empty string for an agent that does not hold `ui_show`.
+ * The cards section as an agent of this project holds it: the nano layer and the recipe names, the project's saved
+ * recipes after the bundled ones (DECISIONS 100), as the last group `renderRecipeList` gives names it does not group. A
+ * sandboxed agent gets the recipes that ask and never a saved one; a project with none keeps the bundled bytes.
+ * `ui_show` reads its size for the save result.
  */
-export async function buildUiCardsSection(params: {
-  agentId: string;
-  sessionKey: string;
-  sandboxed: boolean;
-  tools: ToolTiers;
-}): Promise<string> {
-  if (!holdsUiShow(params.tools)) {
-    return "";
-  }
+export function renderUiCardsSection(params: { sandboxed: boolean; projectId?: string }): string {
   let recipes: Array<{ name: string; hint: string }> = [];
   try {
     recipes = recipeHints();
@@ -199,7 +201,35 @@ export async function buildUiCardsSection(params: {
     // Fail open: a broken recipe file costs this turn its list, never the turn.
     console.warn(`[ui-cards] the recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
   }
-  const list = renderRecipeList(params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : recipes);
+  let saved: Array<{ name: string; hint: string }> = [];
+  if (!params.sandboxed && params.projectId) {
+    try {
+      saved = savedRecipeHints(params.projectId);
+    } catch (error) {
+      // Fail open as well: the bundled list stands without them.
+      console.warn(`[ui-cards] the saved recipes could not be read: ${(error as Error)?.message ?? String(error)}`);
+    }
+  }
+  const list = renderRecipeList(params.sandboxed ? recipes.filter((recipe) => SANDBOX_RECIPES.includes(recipe.name)) : [...recipes, ...saved]);
   const nano = params.sandboxed ? UI_CARDS_NANO_SANDBOXED : UI_CARDS_NANO;
   return list ? `${nano}\n${list}` : nano;
+}
+
+/**
+ * The cards section for one turn: the nano layer and the recipe names, or the
+ * empty string for an agent that does not hold `ui_show`. `projectId` is the
+ * chat's project, which the prompt build resolves once; without it no saved
+ * recipe is listed.
+ */
+export async function buildUiCardsSection(params: {
+  agentId: string;
+  sessionKey: string;
+  sandboxed: boolean;
+  tools: ToolTiers;
+  projectId?: string;
+}): Promise<string> {
+  if (!holdsUiShow(params.tools)) {
+    return "";
+  }
+  return renderUiCardsSection({ sandboxed: params.sandboxed, projectId: params.projectId });
 }

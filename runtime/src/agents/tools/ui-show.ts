@@ -5,9 +5,11 @@ import { newUiId } from "../../ui-cards/ids.js";
 import { FILL_DETAILS_KEY, FILL_LIST_WAY_OUT, type FillOutcome, fillRecipe, isRecipeFill } from "../../ui-cards/recipes/fill.js";
 import { getRecipe, nearestRecipeName as nearestName, type Recipe, recipeNames, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { currentRecipeName, RECIPE_RENAMES, renamedRecipe, retiredRecipe } from "../../ui-cards/recipes/renames.js";
+import { recipeFromCard, saveRecipe, savedRecipe, savedRecipeNames } from "../../ui-cards/recipes/saved.js";
 import type { UiInstancesStore } from "../../ui-cards/store.js";
-import type { LocatedError } from "../../ui-cards/types.js";
+import type { CardRecord, LocatedError } from "../../ui-cards/types.js";
 import { MAX_LOCATED_ERRORS } from "../../ui-cards/validate.js";
+import { renderUiCardsSection } from "../prompt/ui-cards-section.js";
 import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInput } from "./ui-update.js";
 
 /**
@@ -65,6 +67,19 @@ import { buildUiUpdateTool, UI_UPDATE_DESCRIPTION, UI_UPDATE_LABEL, UiUpdateInpu
  * mid-run), closed or dismissed, the next may wait. The turn is the run
  * (`ctx.runId`, the same across its attempts); a call with no run is not held.
  *
+ * A project's saved recipes (DECISIONS 100, `ui-cards/recipes/saved.ts`):
+ * `save: { name, hint }` beside a card keeps it, once shown, as a recipe of
+ * the chat's project, and `ui_show { recipe }` looks in the bundled set first
+ * (skills' recipes included), then in that project's saved ones. The project
+ * is the chat's, never one named in the arguments. A refused save never stops
+ * the card: the result says why (`save`), and every save result gives the
+ * Cards section's size with the advice to keep it small (`saveResultLine`). A
+ * sandboxed agent neither saves nor sees a saved recipe; a turn whose sender
+ * is not the owner (a channel stranger, a peer on another instance) cannot
+ * save; a plain fill is a recipe already. A fill of a saved recipe keeps its
+ * sample beside the card (`sample` in the fill's details), so the rebuild
+ * draws the card shown after the recipe is replaced.
+ *
  * What the registrar binds is `createUiShowTool` and `createUiUpdateTool`:
  * the tools exist before the boot install (the registrar probes every factory
  * for its name, and `tools_search` lists what it finds) and resolve the
@@ -111,6 +126,32 @@ export const UI_SHOW_ONE_WAITING_HINT =
 /** How many turns' waiting cards are remembered; an older turn's is forgotten, which only lets it wait again. */
 const TRACKED_TURNS = 512;
 
+/** Why a save beside a card was refused (DECISIONS 100); the card is shown all the same. */
+export const UI_SAVE_SANDBOXED = "a sandboxed agent saves no recipes";
+export const UI_SAVE_NOT_OWNER = "only a turn from the owner saves a recipe";
+export const UI_SAVE_FILLED = "a recipe filled with data is a recipe already; save a card you composed";
+export const UI_SAVE_NO_PROJECT = "this chat has no project to keep it in";
+export const UI_SAVE_ARGUMENTS = "save takes { name, hint }: a lower-case slug, and a few words naming the kinds it shows";
+/** The ceiling a save result asks the agent to keep the Cards section under, in bytes. */
+export const UI_CARDS_SECTION_ADVISED_BYTES = 6000;
+
+/**
+ * What a save beside a card says in the result's `save`: saved, or why not, then the Cards section's size for this
+ * project and the advice to keep it small. `sectionBytes` is null where the agent has no such section (a sandboxed
+ * run, a chat with no project).
+ */
+export function saveResultLine(outcome: { saved: string; replaced: boolean } | { refused: string }, sectionBytes: number | null): string {
+  const head =
+    "saved" in outcome
+      ? `Saved as this project's recipe "${outcome.saved}"${outcome.replaced ? ", replacing the one of that name" : ""}.`
+      : `Not saved: ${outcome.refused}.`;
+  if (sectionBytes === null) {
+    return head;
+  }
+  const number = (value: number) => new Intl.NumberFormat("en-GB").format(value);
+  return `${head} The Cards section is ${number(sectionBytes)} bytes; keep it under ${number(UI_CARDS_SECTION_ADVISED_BYTES)} and save only what this project will reuse.`;
+}
+
 /**
  * The instruction a recipe comes with, the nano's in one line (lane
  * cards-teach-4): on mai at 478cef247 every hotel ask fetched `stays`, then
@@ -128,7 +169,7 @@ const UI_SHOW_WAIT_SENTENCES =
   "A display card returns at once and you carry on.";
 export const UI_SHOW_DESCRIPTION =
   "Show the person a card in the chat: what you found (places, stays, products, a comparison), choices, a form, a plan, progress. " +
-  "Start from an a2ui recipe when one is close: called with only recipe, it returns that finished card (title, summary, components, data) and shows nothing; called with recipe and data shaped like its sample, it shows the recipe as it is (the quickest, and it draws as designed); to change the layout, send its components adapted. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item. " +
+  "Start from an a2ui recipe when one is close: called with only recipe, it returns that finished card (title, summary, components, data) and shows nothing; called with recipe and data shaped like its sample, it shows the recipe as it is (the quickest, and it draws as designed); to change the layout, send its components adapted. When none is close, load the ui-cards skill and compose the card from components, every field you have and several pictures per item; add save to keep it as a recipe this project will reuse. " +
   "A display card about one thing with a page (a hotel, a product, a place, a fare, an article) sets href on its Card to that page, so the whole card opens it; keep its Link as well. " +
   UI_SHOW_WAIT_SENTENCES;
 /** A sandboxed agent asks with the asking recipes and cannot load the skill. */
@@ -149,6 +190,8 @@ export type UiToolContext = CardChannelTurnContext & {
   runId?: string;
   /** A sandboxed agent's run: the asking recipes only, and no skill to point it at. */
   sandboxed?: boolean;
+  /** The run's owner verdict: false for a turn whose sender is not the owner, which saves no recipe. */
+  senderIsOwner?: boolean;
 };
 
 export type UiToolsDeps = CardBuildDeps & {
@@ -224,6 +267,12 @@ export const UiShowInput = {
       description:
         "With placement tab: the tabId a previous ui_show returned, to show this card in that tab instead of opening another (the next question of a quiz).",
     },
+    save: {
+      type: "object",
+      properties: { name: { type: "string" }, hint: { type: "string" } },
+      description:
+        "Keep this card as a recipe of this chat's project, for a card you composed that it will reuse: name, a new lower-case slug (yours again replaces it); hint, the kinds it shows in a few words.",
+    },
   },
 } as const;
 
@@ -283,17 +332,44 @@ export function readRecipeCard(text: string): Record<string, unknown> | null {
   }
 }
 
-/** The recipe by that name when this agent may start from it, an old name taken as the recipe's new one. */
-function recipeFor(name: string, ctx: UiToolContext): Recipe | undefined {
+/**
+ * The chat's project as `ui_show` reads it for saved recipes (DECISIONS 100), resolved from the session when first
+ * asked; null for a sandboxed agent, which never sees one, and for a chat with no project.
+ */
+type ProjectOf = () => string | null;
+
+/** A saved recipe's lookups fail open: a store that cannot be read leaves the bundled recipes as they are. */
+function readSaved<T>(projectId: string | null, read: (projectId: string) => T, none: T): T {
+  if (!projectId) {
+    return none;
+  }
+  try {
+    return read(projectId);
+  } catch (error) {
+    console.warn(`[ui-cards] the saved recipes could not be read: ${error instanceof Error ? error.message : String(error)}`);
+    return none;
+  }
+}
+
+/**
+ * The recipe by that name when this agent may start from it: the bundled set first (an old name taken as the
+ * recipe's new one), then the project's saved recipes, `saved` marking one of those.
+ */
+function recipeFor(name: string, ctx: UiToolContext, projectOf: ProjectOf): { recipe: Recipe; saved: boolean } | undefined {
   const current = currentRecipeName(name);
-  return recipesFor(ctx).includes(current) ? getRecipe(current) : undefined;
+  const bundled = recipesFor(ctx).includes(current) ? getRecipe(current) : undefined;
+  if (bundled) {
+    return { recipe: bundled, saved: false };
+  }
+  const saved = readSaved(projectOf(), (projectId) => savedRecipe(projectId, name), undefined);
+  return saved ? { recipe: saved, saved: true } : undefined;
 }
 
 /** `ui_show { recipe }`: the recipe, or a refusal naming the ones there are. Shows nothing either way. */
-function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
-  const recipe = recipeFor(name, ctx);
+function answerRecipe(name: string, ctx: UiToolContext, projectOf: ProjectOf): UiToolResult {
+  const recipe = recipeFor(name, ctx, projectOf)?.recipe;
   if (!recipe) {
-    return noSuchRecipe(name, ctx, null);
+    return noSuchRecipe(name, ctx, null, projectOf);
   }
   const result = recipeResult(recipe);
   const renamed = renamedRecipe(name);
@@ -305,10 +381,12 @@ function answerRecipe(name: string, ctx: UiToolContext): UiToolResult {
  * A recipe name that is not one this agent may start from: refused at `/recipe` with the nearest, or the list. A
  * slip on an old name is suggested as the new one. A retired recipe's name is refused with what to use instead, for
  * an agent that has the pictures and the skill; a sandboxed agent never had it and gets its own list. `lead` goes
- * before the hint: a fill's word that the components beside it were ignored.
+ * before the hint: a fill's word that the components beside it were ignored. The list names the project's saved
+ * recipes too.
  */
-function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null): UiToolResult {
-  const allowed = recipesFor(ctx);
+function noSuchRecipe(name: string, ctx: UiToolContext, lead: string | null, projectOf: ProjectOf): UiToolResult {
+  // The project's saved recipes after the bundled ones, as the Recipes line lists them.
+  const allowed = [...recipesFor(ctx), ...readSaved(projectOf(), savedRecipeNames, [] as string[])];
   const retired = ctx.sandboxed ? undefined : retiredRecipe(name);
   const led = (hint: string) => (lead ? `${lead} ${hint}` : hint);
   if (retired && allowed.includes(retired.instead)) {
@@ -386,6 +464,57 @@ export function createUiTools(deps: UiToolsDeps): {
     }
   };
 
+  /** The chat's project, from its session and never from the arguments; none for a sandboxed agent (DECISIONS 100). */
+  const projectOfSession = (ctx: UiToolContext): string | null => {
+    if (ctx.sandboxed || !ctx.sessionKey || !deps.resolveProjectId) {
+      return null;
+    }
+    try {
+      return deps.resolveProjectId(ctx.sessionKey) || null;
+    } catch {
+      return null;
+    }
+  };
+
+  /**
+   * `save` beside a card this call showed (DECISIONS 100): the card kept as a recipe of the chat's project, or why
+   * not, as the result's `save` line. The card is shown whatever this says.
+   */
+  const saveShownCard = (save: unknown, ctx: UiToolContext, card: CardRecord, plainFill: boolean, projectOf: ProjectOf): string => {
+    if (ctx.sandboxed) {
+      return saveResultLine({ refused: UI_SAVE_SANDBOXED }, null);
+    }
+    const projectId = projectOf();
+    const sectionBytes = () => (projectId ? Buffer.byteLength(renderUiCardsSection({ sandboxed: false, projectId }), "utf8") : null);
+    const refused = (reason: string) => saveResultLine({ refused: reason }, sectionBytes());
+    if (ctx.senderIsOwner === false) {
+      return refused(UI_SAVE_NOT_OWNER);
+    }
+    if (plainFill) {
+      return refused(UI_SAVE_FILLED);
+    }
+    if (!projectId) {
+      return refused(UI_SAVE_NO_PROJECT);
+    }
+    const asked = save && typeof save === "object" && !Array.isArray(save) ? (save as Record<string, unknown>) : null;
+    if (!asked || typeof asked.name !== "string" || typeof asked.hint !== "string") {
+      return refused(UI_SAVE_ARGUMENTS);
+    }
+    const recipe = recipeFromCard(card, { name: asked.name.trim(), hint: asked.hint.trim() });
+    try {
+      const outcome = saveRecipe({
+        projectId,
+        recipe,
+        // The checks build as this call built: the same builder, the same chat.
+        build: (args) => builder.build(args, { sessionKey: card.sessionKey, agentId: ctx.agentId }, { uiId: card.uiId, at: card.createdAt }),
+        now: deps.now,
+      });
+      return outcome.ok ? saveResultLine({ saved: recipe.name, replaced: outcome.replaced }, sectionBytes()) : refused(outcome.reason);
+    } catch (error) {
+      return refused(`it could not be stored: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
   const uiShow = (ctx: UiToolContext): UiTool => ({
     name: UI_SHOW_TOOL_NAME,
     label: UI_SHOW_LABEL,
@@ -411,15 +540,21 @@ export function createUiTools(deps: UiToolsDeps): {
           (note): note is string => note !== null,
         );
       const fillHint = (hint: string) => [...fillNotes(), hint].join(" ");
+      // The chat's project, looked up once and only when a saved recipe or a save needs it.
+      let project: string | null | undefined;
+      const projectOf: ProjectOf = () => (project === undefined ? (project = projectOfSession(ctx)) : project);
+      // A fill of a saved recipe keeps its sample beside the card, for the rebuild.
+      let savedSample: Record<string, unknown> | undefined;
       if (typeof params.recipe === "string" && isRecipeFill(params)) {
         // A recipe with data is the recipe used as it is, whatever else is sent (DECISIONS 71): the rebuild reads the
         // call by the same test, so the card it rebuilds is the card shown.
         ignoredComponents = params.components !== undefined;
-        const recipe = recipeFor(params.recipe, ctx);
-        if (!recipe) {
-          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null);
+        const found = recipeFor(params.recipe, ctx, projectOf);
+        if (!found) {
+          return noSuchRecipe(params.recipe, ctx, ignoredComponents ? UI_FILL_COMPONENTS_IGNORED_HINT : null, projectOf);
         }
-        const outcome = fillRecipe(recipe, params);
+        const outcome = fillRecipe(found.recipe, params);
+        savedSample = found.saved ? found.recipe.data : undefined;
         renamedFrom = renamedRecipe(params.recipe) ? params.recipe.trim() : null;
         if (!outcome.ok) {
           // A list past its cap has one way out, the one its errors give; anything else is the data's shape.
@@ -431,7 +566,7 @@ export function createUiTools(deps: UiToolsDeps): {
       } else if (typeof params.recipe === "string" && params.components === undefined) {
         // A recipe asked for without data is the agent reaching for a card to
         // start from: it is returned, and nothing is shown or stored.
-        return answerRecipe(params.recipe, ctx);
+        return answerRecipe(params.recipe, ctx, projectOf);
       } else {
         // The recipe it started from is the agent's own business: the card is its components.
         card = { ...params };
@@ -501,6 +636,8 @@ export function createUiTools(deps: UiToolsDeps): {
         }
       }
       const notes = [...fillNotes(), ...(tabNote ? [tabNote] : [])];
+      // Saved once the card is stored, so a refused save never stops it.
+      const saved = params.save === undefined ? null : saveShownCard(params.save, ctx, shownCard, filled !== null, projectOf);
       const shown = toolText({
         uiId: record.uiId,
         status: record.wait ? "waiting" : "shown",
@@ -515,16 +652,17 @@ export function createUiTools(deps: UiToolsDeps): {
             ? UI_SHOW_WAITING_MESSAGE
             : UI_SHOW_SHOWN_MESSAGE,
         ...(notes.length > 0 ? { hint: notes.join(" ") } : {}),
+        ...(saved ? { save: saved } : {}),
       });
       if (route) {
         void deps.channels?.project(record, route);
       }
       // Kept in the transcript beside the result (never sent to the model,
       // left out of the chat's history) for the rebuild (`ui-cards/rebuild.ts`):
-      // who may answer it on a channel, and a filled card as it was shown.
+      // who may answer it on a channel, and a filled card as it was shown, with a saved recipe's sample.
       const details = {
         ...(route ? { channel: { name: route.channel, allowedSenders: route.allowedSenders } } : {}),
-        ...(filled ? { [FILL_DETAILS_KEY]: filled.details } : {}),
+        ...(filled ? { [FILL_DETAILS_KEY]: savedSample ? { ...filled.details, sample: savedSample } : filled.details } : {}),
       };
       return Object.keys(details).length > 0 ? { ...shown, details } : shown;
     },

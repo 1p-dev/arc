@@ -387,6 +387,7 @@ import { closeSessionsDb, setSessionsDbPathForTests } from "../../runtime/src/co
 import type { SessionEntry } from "../../runtime/src/config/sessions/types.js";
 import { closePlayerOneDb, setPlayerOneDbPathForTests } from "../../runtime/src/player-one-db/database.js";
 import { createProject, setSessionProjectId } from "../../runtime/src/projects/store.js";
+import { saveFrom } from "../../runtime/src/ui-cards/recipes/saved.test-helpers.js";
 
 // ---------------------------------------------------------------------------
 // The fixture
@@ -2361,7 +2362,7 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(ordinary.appendFinalSystemContext).toContain(CARDS);
   });
 
-  it("renders identical bytes on every turn, across a compaction, a new session and a project move", async () => {
+  it("renders identical bytes on every turn, across a compaction, a new session and a project move; a project that saved a recipe lists it last", async () => {
     fullFixture();
     holdUiShow();
     const turn = async () =>
@@ -2373,7 +2374,19 @@ describe("cards: the nano layer and the recipe names", () => {
     expect(await turn()).toBe(first);
     await patchEntry("assistant", ASSISTANT_SESSION, { sessionId: "session-2" });
     expect(await turn()).toBe(first);
-    setSessionProjectId(ASSISTANT_SESSION, createProject({ name: "Travel" }).id);
+    const travel = createProject({ name: "Travel" }).id;
+    setSessionProjectId(ASSISTANT_SESSION, travel);
+    expect(await turn()).toBe(first);
+    // A project's saved recipes follow the bundled ones in its chats, and only there (DECISIONS 100): moved into a
+    // project that saved one, the line gains it as its last group; moved back, the bytes are the first turn's.
+    const saving = createProject({ name: "Bakery" }).id;
+    expect(saveFrom(saving, "team-figures", "team numbers by week")).toEqual({ ok: true, replaced: false });
+    expect(await turn()).toBe(first);
+    setSessionProjectId(ASSISTANT_SESSION, saving);
+    const moved = await turn();
+    expect(moved).toBe(assistantFinal(`${CARDS_NANO}\n${RECIPES.slice(0, -1)}; team-figures (team numbers by week).`));
+    expect(await turn()).toBe(moved);
+    setSessionProjectId(ASSISTANT_SESSION, travel);
     expect(await turn()).toBe(first);
   });
 

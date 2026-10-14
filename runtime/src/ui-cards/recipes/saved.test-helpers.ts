@@ -1,0 +1,72 @@
+/**
+ * Test-only: a real main db for saved recipes, built by the real migrator, and a save of a card made from a bundled
+ * recipe through the real canon build, as `ui_show` saves one.
+ */
+
+import { CATALOGUE_ID, CATALOGUE_VERSION, LIMITS, validateCardStructure, validateDataModel } from "../../canon/a2ui-chat-catalogue.mjs";
+import commonTypes from "../../canon/a2ui/common_types.json" with { type: "json" };
+import serverToClient from "../../canon/a2ui/server_to_client.json" with { type: "json" };
+import { closeEasyDb, getEasyDb, setEasyDbPathForTests } from "../../easy-db/database.js";
+import { claimGatewayProcessOwnership } from "../../infra/gateway-process-context.js";
+import { migration as uiInstancesMigration } from "../../migrations/2026-10-07-ui-instances.js";
+import { migration as uiRecipesMigration } from "../../migrations/2026-10-14-ui-recipes.js";
+import { runEasyMigrations } from "../../migrations/index.js";
+import { type CardBuildDeps, createCardBuilder } from "../build.js";
+import { easyCatalogueSchema } from "../catalogue-schema.js";
+import { recipeShowArgs } from "./recipes.test-helpers.js";
+import { type RecipeBuildCheck, recipeFromCard, resetSavedRecipes, type SaveRecipeOutcome, saveRecipe } from "./saved.js";
+
+/** The build deps as the boot wires them. */
+export const TEST_BUILD: CardBuildDeps = {
+  validate: validateCardStructure,
+  validateDataModel,
+  limits: LIMITS,
+  catalogue: `${CATALOGUE_ID}@${CATALOGUE_VERSION}`,
+  schemas: { serverToClient, commonTypes, catalog: easyCatalogueSchema(serverToClient) },
+};
+
+const builder = createCardBuilder(TEST_BUILD);
+
+/** `ui_show`'s own build, as the save checks take it. */
+export const testBuildCheck: RecipeBuildCheck = (args) =>
+  builder.build(args, { sessionKey: "agent:main:main" }, { uiId: "ui_aaaaaaaaaaaaaaaaaaaa", at: "2026-10-14T00:00:00.000Z" });
+
+let claim: ReturnType<typeof claimGatewayProcessOwnership> | null = null;
+
+/** A fresh `:memory:` main db with the cards' and the saved recipes' tables, made by `runEasyMigrations`. */
+export function openSavedRecipesDb(): void {
+  setEasyDbPathForTests(":memory:");
+  resetSavedRecipes();
+  claim = claimGatewayProcessOwnership();
+  const summary = runEasyMigrations({ migrations: [uiInstancesMigration, uiRecipesMigration], log: { info() {}, warn() {} } });
+  const outcomes = summary.results.map((result) => `${result.id} ${result.outcome}`);
+  if (summary.results.some((result) => result.outcome !== "ran")) {
+    throw new Error(`the migrations did not run: ${outcomes.join(", ")}`);
+  }
+  getEasyDb();
+}
+
+export function closeSavedRecipesDb(): void {
+  claim?.release();
+  claim = null;
+  resetSavedRecipes();
+  closeEasyDb();
+  setEasyDbPathForTests(null);
+}
+
+/** The card a bundled recipe draws, as `ui_show` stores it, the parts a saved recipe keeps. */
+export function cardFrom(recipeName: string, overrides: Record<string, unknown> = {}) {
+  const args = recipeShowArgs(recipeName, overrides);
+  return {
+    title: args.title as string,
+    ...(typeof args.summary === "string" ? { summary: args.summary } : {}),
+    spec: { components: args.components as unknown[] },
+    data: (args.data ?? {}) as Record<string, unknown>,
+    finalActions: (args.finalActions ?? []) as string[],
+  };
+}
+
+/** Save the card `recipeName` draws as `name` in the project, through the real checks. */
+export function saveFrom(projectId: string, name: string, hint: string, recipeName = "figures", overrides: Record<string, unknown> = {}): SaveRecipeOutcome {
+  return saveRecipe({ projectId, recipe: recipeFromCard(cardFrom(recipeName, overrides), { name, hint }), build: testBuildCheck, now: () => Date.parse("2026-10-14T00:00:00.000Z") });
+}

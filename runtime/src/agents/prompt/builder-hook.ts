@@ -10,6 +10,7 @@ import { buildOpenTabsContext } from "../../panels/context.js";
 import { getPlayerOneBuildInfo } from "../../platform/build-info.js";
 import { buildComponentVersionsSection } from "../../platform/component-versions.js";
 import type { PlayerOnePluginApi } from "../../plugins/types.js";
+import { getSessionProjectId } from "../../projects/store.js";
 import { detectPromptSource } from "../../routing/prompt-source.js";
 import { resolveGatewayChannelForPrompt } from "../../routing/session-key-channel.js";
 import { buildSurfaceContext } from "../../sessions/surface-presence.js";
@@ -68,7 +69,7 @@ import { buildForceLoadedSection } from "./skills-sections.js";
 import { buildSystemPathPromptSections } from "./system-paths.js";
 import { buildToolsPhaseResult } from "./tools-phase.js";
 import { buildHintedToolsSection, buildToolsetsSection } from "./tools-sections.js";
-import { buildUiCardsSection } from "./ui-cards-section.js";
+import { buildUiCardsSection, holdsUiShow } from "./ui-cards-section.js";
 
 // The seam names the plugin bound, kept as local aliases so the body below reads verbatim.
 const getConfigPath = resolvePlayerOneConfigPath;
@@ -83,6 +84,16 @@ let shippedUpdatesDirMemo: string | undefined;
 function shippedUpdatesDirOnce(): string {
   shippedUpdatesDirMemo ??= resolveShippedUpdatesDir();
   return shippedUpdatesDirMemo;
+}
+
+/** The chat's project for the Cards section's saved recipes, or undefined when it cannot be read (none are listed). */
+function cardsProjectOf(sessionKey: string): string | undefined {
+  try {
+    return getSessionProjectId(sessionKey);
+  } catch (error) {
+    console.warn(`[ui-cards] the chat's project could not be read: ${(error as Error)?.message ?? String(error)}`);
+    return undefined;
+  }
 }
 
 /**
@@ -437,7 +448,11 @@ export function installPromptBuilderHook(api: PlayerOnePluginApi): void {
     // ask); empty for every other agent. The same bytes on every turn, so it is
     // standing context (ui-cards-section.ts). It rides every return path below
     // except the custom base text, which carries no tools or skills either.
-    const uiCardsSection = await buildUiCardsSection({ agentId, sessionKey, sandboxed, tools: toolsVisibility });
+    // The chat's project, for the recipes it saved (DECISIONS 100): looked up
+    // here once, by its primary key, and only for an agent that holds the tool
+    // and could see them; a lookup that fails lists none.
+    const uiCardsProjectId = !sandboxed && sessionKey && holdsUiShow(toolsVisibility) ? cardsProjectOf(sessionKey) : undefined;
+    const uiCardsSection = await buildUiCardsSection({ agentId, sessionKey, sandboxed, tools: toolsVisibility, projectId: uiCardsProjectId });
 
     // Legacy preload directive -- kept as fallback if the new system has zero force-loaded skills
     // AND the old preloadSkills config exists. Will be removed once all agents migrate.

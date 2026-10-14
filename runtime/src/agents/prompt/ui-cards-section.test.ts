@@ -9,15 +9,18 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { createProject } from "../../projects/store.js";
 import { listRecipes, RECIPE_SHAPE_GROUPS, recipeHints, recipeNames, recipesOfSkill, resetRecipes, SANDBOX_RECIPES } from "../../ui-cards/recipes/index.js";
 import { RETIRED_RECIPES } from "../../ui-cards/recipes/renames.js";
+import { closeSavedRecipesDb, openSavedRecipesDb, saveFrom } from "../../ui-cards/recipes/saved.test-helpers.js";
 import { UI_SHOW_TOOL_NAME, UI_UPDATE_TOOL_NAME } from "../tools/ui-show.js";
 import {
   buildUiCardsSection,
   holdsUiShow,
   QUIZ_SKILL,
   renderRecipeList,
+  renderUiCardsSection,
   UI_CARDS_LAYOUT_LINE,
   UI_CARDS_NANO,
   UI_CARDS_NANO_SANDBOXED,
@@ -308,6 +311,41 @@ describe("buildUiCardsSection", () => {
     } finally {
       fs.rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+// A project's saved recipes (DECISIONS 100, `ui-cards/recipes/saved.ts`), over a real main db made by the real
+// migrator: listed after the bundled ones for the chat's project, never for a sandboxed agent, and nothing moves for a
+// project that saved none.
+describe("a project's saved recipes", () => {
+  let saving: string;
+  let none: string;
+
+  beforeEach(() => {
+    openSavedRecipesDb();
+    saving = createProject({ name: "Alpha" }).id;
+    none = createProject({ name: "Empty" }).id;
+    expect(saveFrom(saving, "team-figures", "team numbers by week")).toEqual({ ok: true, replaced: false });
+  });
+
+  afterEach(() => closeSavedRecipesDb());
+
+  it("follows the bundled recipes in the Recipes line, as its last group", async () => {
+    expect(await build({ projectId: saving })).toBe(`${NANO}\n${RECIPES_LINE.slice(0, -1)}; team-figures (team numbers by week).`);
+    expect(renderUiCardsSection({ sandboxed: false, projectId: saving })).toBe(await build({ projectId: saving }));
+  });
+
+  it("leaves a project that saved none byte for byte as before, and a chat with no project the same", async () => {
+    expect(await build({ projectId: none })).toBe(`${NANO}\n${RECIPES_LINE}`);
+    expect(Buffer.byteLength(await build({ projectId: none }))).toBe(3891);
+    expect(await build()).toBe(`${NANO}\n${RECIPES_LINE}`);
+  });
+
+  it("gives a sandboxed agent the same bytes whatever its project saved, and never a saved name", async () => {
+    const sandboxed = await build({ sandboxed: true, projectId: saving });
+    expect(sandboxed).toBe(`${NANO_SANDBOXED}\n${SANDBOX_LINE}`);
+    expect(sandboxed).toBe(await build({ sandboxed: true, projectId: none }));
+    expect(sandboxed).not.toContain("team-figures");
   });
 });
 

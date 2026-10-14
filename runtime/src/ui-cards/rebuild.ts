@@ -184,15 +184,14 @@ function filledShowArgs(
     typeof kept.title === "string" &&
     Array.isArray(kept.components)
   ) {
-    const { recipe: name, ...card } = kept;
+    const { recipe: name, sample, ...card } = kept;
     // The fill took out the person's answers the agent seeded (`withoutAnswers`, against the recipe's sample), gave a
     // page link with no words "See the page" and a row's disclosure with something to open and no words "Details"
-    // (`withNeutralLabels`); the call's data says none of it.
+    // (`withNeutralLabels`); the call's data says none of it. A saved recipe's sample is kept beside the card
+    // (DECISIONS 100), so a recipe the project replaced since does not change the card; a bundled one's is the set's.
     const components = card.components as RecipeComponent[];
-    const data = withNeutralLabels(
-      components,
-      withoutAnswers(getRecipe(currentRecipeName(name))?.data, components, args.data),
-    );
+    const recipeSample = isPlainObject(sample) ? sample : getRecipe(currentRecipeName(name))?.data;
+    const data = withNeutralLabels(components, withoutAnswers(recipeSample, components, args.data));
     return {
       name: currentRecipeName(name),
       show: { ...card, data, ...(args.wait !== undefined ? { wait: args.wait } : {}) },

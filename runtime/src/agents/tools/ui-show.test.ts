@@ -388,6 +388,17 @@ describe("ui_show { recipe }", () => {
     expect(UI_SHOW_DESCRIPTION).toContain("A display card about one thing with a page (a hotel, a product, a place, a fare, an article) sets href on its Card");
     expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toContain("href");
   });
+
+  it("takes save beside a card, and says so in one short clause that a sandboxed agent is not given (DECISIONS 100)", () => {
+    expect(UiShowInput.required).toEqual([]);
+    expect(UiShowInput.properties.save).toMatchObject({ type: "object", properties: { name: { type: "string" }, hint: { type: "string" } } });
+    // The description rides every turn's tools: one clause, after composing from components.
+    expect(UI_SHOW_DESCRIPTION).toContain("several pictures per item; add save to keep it as a recipe this project will reuse. ");
+    expect(UI_SHOW_DESCRIPTION.match(/\bsave\b/g)).toHaveLength(1);
+    expect(UI_SHOW_DESCRIPTION_SANDBOXED).not.toMatch(/\bsave\b/);
+    // 936 bytes before the clause, 57 more with it.
+    expect(Buffer.byteLength(UI_SHOW_DESCRIPTION)).toBe(993);
+  });
 });
 
 describe("ui_show { recipe, data }: a recipe used as it is (DECISIONS 68)", () => {

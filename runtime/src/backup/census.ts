@@ -601,6 +601,12 @@ export const CENSUS: readonly CensusEntry[] = [
     { owner: "leave" },
     "Where cards were projected to channel chats, for settling those messages; a restored card answers in its web card.",
   ),
+  table(
+    "1p.db",
+    "ui_recipes",
+    { owner: "instance" },
+    "The card recipes agents saved for their projects (ui-cards DECISIONS 100); each row goes with its project.",
+  ),
   table("1p.db", "trash_index", { owner: "leave" }, "The trash index, with the trash it indexes."),
   table("1p.db", "player_one_meta", { owner: "keepTarget" }, "Schema and migration markers of this instance."),
 
