@@ -1,4 +1,5 @@
 import type { ChatAttachmentRef } from "@/lib/chat-attachment-store";
+import { LEGACY_UI_VOICE_MEDIA_DATABASE_NAME } from "../../../runtime/src/canon/legacy-names.js";
 
 export const VOICE_MEDIA_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -113,6 +114,12 @@ export interface VoiceMediaStore {
 export interface CreateVoiceMediaStoreOptions {
   indexedDB?: IDBFactory | null;
   databaseName?: string;
+  /**
+   * The database an older build kept its recordings in, moved into this one
+   * when it is first opened (`adoptLegacyDatabase`). The old name of the
+   * default database unless given; none for a database named here.
+   */
+  legacyDatabaseName?: string | null;
   now?: () => number;
   randomId?: () => string;
 }
@@ -344,6 +351,104 @@ function readWriteTransaction(db: IDBDatabase, stores: string[]): IDBTransaction
   }
 }
 
+/**
+ * The database `name` when it exists, or null, without creating it: opening a
+ * name that does not exist would make an empty one, so that upgrade is aborted.
+ */
+function openExistingDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase | null> {
+  return new Promise<IDBDatabase | null>((resolve, reject) => {
+    let request: IDBOpenDBRequest;
+    try {
+      request = factory.open(name);
+    } catch (error) {
+      reject(error);
+      return;
+    }
+    let absent = false;
+    request.addEventListener("upgradeneeded", (event) => {
+      if (event.oldVersion !== 0) return;
+      absent = true;
+      request.transaction?.abort();
+    });
+    request.addEventListener("success", () => resolve(request.result));
+    request.addEventListener("error", (event) => {
+      if (!absent) {
+        reject(request.error ?? new Error("IndexedDB open failed"));
+        return;
+      }
+      event.preventDefault();
+      resolve(null);
+    });
+    request.addEventListener("blocked", () => reject(new Error("IndexedDB open blocked")));
+  });
+}
+
+function deleteDatabase(factory: IDBFactory, name: string): Promise<void> {
+  return new Promise<void>((resolve) => {
+    try {
+      const request = factory.deleteDatabase(name);
+      // Blocked means another tab still has it open; it goes when that tab closes.
+      for (const outcome of ["success", "error", "blocked"]) {
+        request.addEventListener(outcome, () => resolve(), { once: true });
+      }
+    } catch {
+      resolve();
+    }
+  });
+}
+
+/**
+ * Move the recordings an older build kept under its own database name
+ * (LEGACY_UI_VOICE_MEDIA_DATABASE_NAME, operator ruling 45) into `target`,
+ * then delete that database. A recording that was never sent is the person's
+ * own words, so the old database is deleted only after every record is safely
+ * in the new one; a move that fails leaves it for the next open. A job already
+ * in `target` is the newer copy and is kept, with its chunks.
+ */
+async function adoptLegacyDatabase(factory: IDBFactory, name: string, target: IDBDatabase): Promise<void> {
+  let legacy: IDBDatabase | null;
+  try {
+    legacy = await openExistingDatabase(factory, name);
+  } catch {
+    return;
+  }
+  if (!legacy) return;
+  try {
+    const names = legacy.objectStoreNames;
+    if (names.contains(JOBS_STORE) && names.contains(CHUNKS_STORE)) {
+      const read = legacy.transaction([JOBS_STORE, CHUNKS_STORE], "readonly");
+      const [jobs, chunks] = await runTransaction(read, () =>
+        Promise.all([
+          requestResult(read.objectStore(JOBS_STORE).getAll()),
+          requestResult(read.objectStore(CHUNKS_STORE).getAll()) as Promise<VoiceMediaChunkRecord[]>,
+        ]),
+      );
+      if (jobs.length > 0) {
+        const write = readWriteTransaction(target, [JOBS_STORE, CHUNKS_STORE]);
+        await runTransaction(write, async () => {
+          const jobStore = write.objectStore(JOBS_STORE);
+          const chunkStore = write.objectStore(CHUNKS_STORE);
+          const adopted = new Set<string>();
+          for (const job of jobs as Array<{ id?: unknown }>) {
+            if (typeof job?.id !== "string") continue;
+            if ((await requestResult(jobStore.get(job.id))) !== undefined) continue;
+            await requestResult(jobStore.put(job));
+            adopted.add(job.id);
+          }
+          for (const chunk of chunks) {
+            if (adopted.has(chunk?.jobId)) await requestResult(chunkStore.put(chunk));
+          }
+        });
+      }
+    }
+  } catch {
+    legacy.close();
+    return;
+  }
+  legacy.close();
+  await deleteDatabase(factory, name);
+}
+
 function openDatabase(factory: IDBFactory, name: string): Promise<IDBDatabase> {
   return new Promise<IDBDatabase>((resolve, reject) => {
     let settled = false;
@@ -396,6 +501,12 @@ export function createVoiceMediaStore(
 ): VoiceMediaStore {
   const factory = options.indexedDB === undefined ? defaultIndexedDB() : options.indexedDB;
   const databaseName = options.databaseName ?? DEFAULT_DATABASE_NAME;
+  const legacyDatabaseName =
+    options.legacyDatabaseName !== undefined
+      ? options.legacyDatabaseName
+      : options.databaseName === undefined
+        ? LEGACY_UI_VOICE_MEDIA_DATABASE_NAME
+        : null;
   const now = options.now ?? Date.now;
   const randomId = options.randomId ?? defaultRandomId;
   let database: IDBDatabase | null = null;
@@ -410,7 +521,12 @@ export function createVoiceMediaStore(
     }
     if (!databasePromise) {
       databasePromise = openDatabase(factory, databaseName)
-        .then((opened) => {
+        .then(async (opened) => {
+          // Before anything reads or writes it, so a recording an older build
+          // kept is listed, recovered and sent like any other.
+          if (legacyDatabaseName && legacyDatabaseName !== databaseName) {
+            await adoptLegacyDatabase(factory, legacyDatabaseName, opened);
+          }
           database = opened;
           opened.addEventListener("versionchange", () => {
             opened.close();

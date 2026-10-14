@@ -3,6 +3,7 @@ import * as fs from "fs/promises";
 import * as path from "path";
 import { materialiseBranding, type BrandingIndex } from "../branding/materialise.js";
 import { brandSourceFromSettings } from "../branding/source.js";
+import { LEGACY_DEFAULT_SITE_NAMES } from "../canon/legacy-names.js";
 
 /**
  * The name Branding gave an operator who never set one. Not a name: the
@@ -231,10 +232,16 @@ function cleanRasterDataUrl(value: unknown): string | undefined {
   return img;
 }
 
+function readCurrentDefaultSiteName(siteName: string): string {
+  return LEGACY_DEFAULT_SITE_NAMES.includes(siteName) ? DEFAULT_SITE_SETTINGS.siteName : siteName;
+}
+
 function normaliseSiteSettings(raw: unknown): StoredSiteSettings {
   const value = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
   const settings: StoredSiteSettings = {
-    siteName: cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80),
+    // A site name saved as an older build's default ("Easy") is the default:
+    // it reads as this build's, in the title and manifest too (ruling 45).
+    siteName: readCurrentDefaultSiteName(cleanString(value.siteName, DEFAULT_SITE_SETTINGS.siteName, 80)),
     siteDescription: cleanString(value.siteDescription, DEFAULT_SITE_SETTINGS.siteDescription, 240),
   };
   // Site logos saved before raw/aspect-preserving output were square canvases.

@@ -1,12 +1,16 @@
 import { createRoot } from "react-dom/client";
 import App from "./App.tsx";
 import { markInstalledApp } from "./lib/installed-app";
+import { migrateLegacyBrowserStorage } from "./lib/legacy-browser-storage";
 import { AppCrashScreen } from "./components/AppCrashScreen";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import "./index.css";
 
 // Before the first render: the installed app's fixed shell (index.css, #873).
 markInstalledApp();
+// And drafts and the outbox an older build stored under its own names, moved
+// before anything lists them (lib/legacy-browser-storage.ts).
+migrateLegacyBrowserStorage();
 
 const rootEl = document.getElementById("root")!;
 // The last boundary: without it an uncaught render error blanks the whole app,

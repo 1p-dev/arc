@@ -20,6 +20,7 @@
 // recoverable issues (feature unavailable, invalid input). Only
 // programmer errors throw.
 
+import { normalizeLegacySecretRef } from "../../../canon/legacy-names.js";
 import { listSubscriptions, unregisterSubscription } from "../../../flowdown/ingress/subscriptions.js";
 import { listActiveWebhooks, registerWebhook, revokeWebhook } from "../../../flowdown/ingress/webhook-registry.js";
 import { getPublicBaseUrl, getRuntimeCapabilities } from "../../../flowdown/runtime/capabilities.js";
@@ -141,8 +142,13 @@ export function registerWebhookVerbs(api: PlayerOnePluginApi): void {
           flowPath: s.flowPath,
           workspaceId: s.workspaceId,
           subscriptionId: s.id,
+          // Shown as this build reads it: an old-compiled declaration keeps its
+          // old provider (`LEGACY_REF_PROVIDERS`), because the trigger id is
+          // hashed over it.
           signingSecretRef:
-            decl.signingSecretRef && typeof decl.signingSecretRef === "object" ? decl.signingSecretRef : null,
+            decl.signingSecretRef && typeof decl.signingSecretRef === "object"
+              ? normalizeLegacySecretRef(decl.signingSecretRef)
+              : null,
           signingHeader: typeof decl.signingHeader === "string" ? decl.signingHeader : null,
           signingAlgorithm: typeof decl.signingAlgorithm === "string" ? decl.signingAlgorithm : null,
           createdAt: s.registeredAt,

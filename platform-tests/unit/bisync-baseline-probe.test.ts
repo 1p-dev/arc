@@ -264,3 +264,128 @@ describe("the job path asks the same question (#559)", () => {
     expect(statCalls).toBe(0);
   });
 });
+
+describe("a pair whose state dir moved to ~/.1p keeps its baseline (rulings 45 and 46)", () => {
+  // The host step moves ~/.easy (mai) or ~/.openclaw (host.example.com) to ~/.1p and
+  // rewrites workspaces.localPath, so every pair's session name changes while
+  // its listings stay filed under the old one. Without the adoption rclone
+  // finds no prior listings, the pass fails, and the manager retries with
+  // --resync --force, on which the local side wins over remote edits.
+  let root: string;
+  const NOW = "2026-10-14T10:00:00.000Z";
+  const BISYNC_DIR = "config/.cache/rclone/bisync";
+  const LOCAL = "/home/u/.1p/workspaces/main/knowledge";
+  const OLD_SESSION = bisyncSessionName("/home/u/.easy/workspaces/main/knowledge", "drive:Knowledge");
+  const NEW_SESSION = bisyncSessionName(LOCAL, "drive:Knowledge");
+
+  beforeEach(async () => {
+    root = await mkdtemp(path.join(tmpdir(), "player-one-bisync-adoption-"));
+    setDbPathForTests(path.join(root, "orchestration.db"));
+    getDb().prepare(
+      `INSERT INTO workspace_remotes (id, remoteName, provider, connectionRefId, connectionProjectId, createdAt)
+       VALUES (?, ?, ?, ?, ?, ?)`,
+    ).run("remote-1", "drive", "gdrive", null, "project-1", NOW);
+    vi.spyOn(console, "info").mockImplementation(() => undefined);
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    closeDb();
+    setDbPathForTests(null);
+    await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 10 });
+  });
+
+  /** The daemon, with its bisync workdir held in memory. Records every call in order. */
+  function mockDaemonWorkdir(files: string[]): { calls: Array<{ endpoint: string; body: Record<string, unknown> }>; files: Set<string> } {
+    const held = new Set(files);
+    const calls: Array<{ endpoint: string; body: Record<string, unknown> }> = [];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
+      const endpoint = String(input).replace(/^https?:\/\/[^/]+\//, "");
+      const body = init?.body ? JSON.parse(String(init.body)) as Record<string, unknown> : {};
+      calls.push({ endpoint, body });
+      const json = (value: unknown) => new Response(JSON.stringify(value), { status: 200 });
+      switch (endpoint) {
+        case "config/paths":
+          return json({ cache: "/config/.cache/rclone" });
+        case "operations/list":
+          return json({
+            list: [...held].map((name) => ({ Name: name, IsDir: false, ModTime: "2026-10-13T12:00:00Z" })),
+          });
+        case "operations/movefile": {
+          const from = String(body.srcRemote).slice(BISYNC_DIR.length + 1);
+          const to = String(body.dstRemote).slice(BISYNC_DIR.length + 1);
+          held.delete(from);
+          held.add(to);
+          return json({});
+        }
+        case "operations/stat": {
+          const name = String(body.remote).slice(BISYNC_DIR.length + 1);
+          return json({ item: held.has(name) ? { Name: name } : null });
+        }
+        case "job/status":
+          return json({ finished: true, success: true, error: "", output: { error: false, result: "" } });
+        case "core/stats":
+          return json({ lastError: "" });
+        default:
+          return json({ jobid: 7 });
+      }
+    });
+    return { calls, files: held };
+  }
+
+  const submit = (resync: boolean) => workspaceSyncMount({
+    workspaceId: "ws-1",
+    localBasePath: "/home/u/.1p/workspaces/main",
+    remoteId: "remote-1",
+    mountId: "mount-1",
+    remotePath: "Knowledge",
+    localSubPath: "knowledge",
+    direction: "bisync",
+    resync,
+    probeExistingBaseline: resync,
+  });
+
+  it("renames the old listings to the pair's new name before the pass runs", async () => {
+    const daemon = mockDaemonWorkdir([
+      `${OLD_SESSION}.path1.lst`,
+      `${OLD_SESSION}.path2.lst`,
+      `${OLD_SESSION}.lck`,
+    ]);
+
+    await submit(false);
+
+    expect([...daemon.files].toSorted()).toEqual(
+      [`${NEW_SESSION}.path1.lst`, `${NEW_SESSION}.path2.lst`, `${OLD_SESSION}.lck`].toSorted(),
+    );
+    const endpoints = daemon.calls.map((call) => call.endpoint);
+    const bisync = endpoints.indexOf("sync/bisync");
+    expect(bisync).toBeGreaterThan(endpoints.lastIndexOf("operations/movefile"));
+    // An ordinary two-way pass: rclone now finds the prior listings, so it
+    // never fails into the manager's --resync --force retry.
+    const payload = daemon.calls[bisync]?.body;
+    expect(payload).toMatchObject({ path1: LOCAL, path2: "drive:Knowledge" });
+    expect(payload).not.toHaveProperty("resync");
+    expect(payload).not.toHaveProperty("force");
+  });
+
+  it("lets the baseline probe find the adopted listing, so an inferred re-baseline is dropped", async () => {
+    mockDaemonWorkdir([`${OLD_SESSION}.path1.lst`, `${OLD_SESSION}.path2.lst`]);
+    const { operationId } = await submit(true);
+    const row = getDb().prepare("SELECT resync FROM sync_operations WHERE id = ?").get(operationId) as Record<string, unknown>;
+    expect(row.resync).toBe(0);
+  });
+
+  it("asks nothing of the workdir for a pair whose path never named an old state dir", async () => {
+    const daemon = mockDaemonWorkdir([]);
+    await workspaceSyncMount({
+      workspaceId: "ws-1",
+      localBasePath: "/data/state/workspaces/main",
+      remoteId: "remote-1",
+      mountId: "mount-1",
+      remotePath: "Knowledge",
+      localSubPath: "knowledge",
+      direction: "bisync",
+    });
+    expect(daemon.calls.map((call) => call.endpoint)).not.toContain("operations/list");
+  });
+});

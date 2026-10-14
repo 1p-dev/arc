@@ -5,6 +5,8 @@
  * manifest. The "always serve something valid" rule lives here.
  */
 
+import { LEGACY_DEFAULT_SITE_NAMES } from "../canon/legacy-names.js";
+
 export function escapeXml(value: string): string {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 }
@@ -31,8 +33,15 @@ export const PRODUCT_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox
  */
 export const PRODUCT_FAVICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">${ICON_ARTWORK}</svg>`;
 
-/** Site names that mean the operator never named the site. */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One"]);
+/** The product's own name, which a site carries until the operator names it. */
+export const DEFAULT_SITE_NAME = "Player One";
+
+/**
+ * Site names that mean the operator never named the site: the default, and the
+ * default before the rename, which every Branding save on an older build
+ * stored (operator ruling 45).
+ */
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", DEFAULT_SITE_NAME, ...LEGACY_DEFAULT_SITE_NAMES]);
 
 /** True when the site still carries the product's own (default) name. */
 export function isDefaultSiteName(siteName: string | undefined): boolean {
@@ -46,7 +55,7 @@ export function isDefaultSiteName(siteName: string | undefined): boolean {
  *  the copy. */
 export function fallbackIconSvg(siteName: string, use: "favicon" | "app" = "app"): string {
   if (isDefaultSiteName(siteName)) return use === "favicon" ? PRODUCT_FAVICON_SVG : PRODUCT_ICON_SVG;
-  const letter = (siteName || "Player One").charAt(0).toUpperCase();
+  const letter = (siteName || DEFAULT_SITE_NAME).charAt(0).toUpperCase();
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="96" fill="#262523"/><text x="256" y="380" font-family="system-ui,-apple-system,'Helvetica Neue',Arial,sans-serif" font-weight="700" font-size="400" text-anchor="middle" fill="#FCFCFA">${escapeXml(letter)}</text></svg>`;
 }
 

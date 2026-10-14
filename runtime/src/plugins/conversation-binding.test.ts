@@ -906,46 +906,51 @@ describe("plugin conversation binding approvals", () => {
     );
   });
 
-  it("migrates a legacy codex thread binding session key through the new approval flow", async () => {
-    sessionBindingState.setRecord({
-      bindingId: "binding-legacy-codex-thread",
-      targetSessionKey: "player-one-app-server:thread:019ce411-6322-7db2-a821-1a61c530e7d9",
-      targetKind: "session",
-      conversation: {
-        channel: "telegram",
-        accountId: "default",
-        conversationId: "8460800771",
-      },
-      status: "active",
-      boundAt: Date.now(),
-      metadata: {
-        label: "legacy codex thread bind",
-      },
-    });
+  // The keys an older build stored, byte for byte: a binding keyed so is
+  // legacy whatever the product is called now.
+  it.each(["openclaw-app-server:thread:", "openclaw-codex-app-server:thread:"])(
+    "migrates a legacy codex thread binding stored under %s through the new approval flow",
+    async (prefix) => {
+      sessionBindingState.setRecord({
+        bindingId: "binding-legacy-codex-thread",
+        targetSessionKey: `${prefix}019ce411-6322-7db2-a821-1a61c530e7d9`,
+        targetKind: "session",
+        conversation: {
+          channel: "telegram",
+          accountId: "default",
+          conversationId: "8460800771",
+        },
+        status: "active",
+        boundAt: Date.now(),
+        metadata: {
+          label: "legacy codex thread bind",
+        },
+      });
 
-    const request = await requestPluginConversationBinding({
-      pluginId: "player-one-codex-app-server",
-      pluginName: "Codex App Server",
-      pluginRoot: "/plugins/codex-a",
-      requestedBySenderId: "user-1",
-      conversation: {
-        channel: "telegram",
-        accountId: "default",
-        conversationId: "8460800771",
-      },
-      binding: {
-        summary: "Bind this conversation to Codex thread 019ce411-6322-7db2-a821-1a61c530e7d9.",
-      },
-    });
-
-    const binding = await resolveRequestedBinding(request);
-
-    expect(binding).toEqual(
-      expect.objectContaining({
+      const request = await requestPluginConversationBinding({
         pluginId: "player-one-codex-app-server",
+        pluginName: "Codex App Server",
         pluginRoot: "/plugins/codex-a",
-        conversationId: "8460800771",
-      }),
-    );
-  });
+        requestedBySenderId: "user-1",
+        conversation: {
+          channel: "telegram",
+          accountId: "default",
+          conversationId: "8460800771",
+        },
+        binding: {
+          summary: "Bind this conversation to Codex thread 019ce411-6322-7db2-a821-1a61c530e7d9.",
+        },
+      });
+
+      const binding = await resolveRequestedBinding(request);
+
+      expect(binding).toEqual(
+        expect.objectContaining({
+          pluginId: "player-one-codex-app-server",
+          pluginRoot: "/plugins/codex-a",
+          conversationId: "8460800771",
+        }),
+      );
+    },
+  );
 });

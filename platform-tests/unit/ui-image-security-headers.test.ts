@@ -238,6 +238,13 @@ describe("the generated route map and the gateway's route rule agree", () => {
     "/sidekick/view?presentation=viewer&kind=image",
     "/sidekick/main?presentation=viewer",
     "/sidekick/view?presentation=sidebar",
+    // The old base an Easy Rider build still loads (ruling 45).
+    "/rider?presentation=sidebar&surface=rider-browser",
+    "/rider/main/1f2e?presentation=sidebar&surface=rider-desktop&os=macOS",
+    "/rider/view?presentation=viewer&kind=image",
+    "/rider/main?presentation=compact",
+    "/rider/viewer?presentation=viewer",
+    "/rider/%2e%2e/admin?presentation=sidebar",
     // The flag is a whole parameter, wherever it sits in the query.
     "/chat/main?surface=sidekick-browser&presentation=compact",
     "/chat/main?xpresentation=compact",
@@ -287,6 +294,8 @@ describe("the image is wired to use it", () => {
     for (const mod of ["control-ui-csp", "control-ui-routing", "control-ui-http-utils", "sidekick-extension-origins"]) {
       expect(DOCKERFILE).toContain(`COPY runtime/src/gateway/${mod}.ts ./src/gateway/`);
     }
+    // control-ui-routing frames the panel's old base too, named in the canon.
+    expect(DOCKERFILE).toContain("COPY runtime/src/canon/legacy-names.ts ./src/canon/");
     // The chart's drop-in directory has to exist, or nginx's include glob has
     // nothing to match and a chart mount lands somewhere nginx never reads.
     expect(DOCKERFILE).toContain("RUN mkdir -p /etc/nginx/player-one/extra.d");

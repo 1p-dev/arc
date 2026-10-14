@@ -18,6 +18,12 @@ import type {
 import { getOrchestrationDb as getDb } from "../player-one-db/orchestration-store.js";
 import { resolveGlobalSingleton } from "../shared/global-singleton.js";
 import { textFromUnknown } from "../shared/unknown-text.js";
+import {
+  adoptLegacyBisyncListings,
+  legacyStateDirLocalPaths,
+  localBisyncWorkdir,
+  type BisyncWorkdir,
+} from "./bisync-listing-adoption.js";
 import { redactGoogleWorkspaceDriveSecrets, resolveGoogleWorkspaceDriveFs } from "./google-workspace-drive.js";
 import { bisyncSessionName, MOUNT_LISTING_WALK, WALK_FALLBACK_NOTE } from "./mounts.js";
 import {
@@ -2177,6 +2183,11 @@ export async function workspaceSync(params: {
     try {
       const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanSub);
       const remotePath = resolvedRemote.fs;
+      // The pair's listings follow the state dir's move to `~/.1p` first, as on
+      // the mount path.
+      if (params.direction === "bisync") {
+        await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath: remotePath });
+      }
       // Our records say this pair has never baselined, but a pass whose outcome
       // we could not read leaves exactly that trace, so ask rclone before
       // re-baselining -- the same probe and the same fail-safe as the mount path
@@ -2292,6 +2303,12 @@ export async function workspaceSyncMount(params: {
   const resolvedRemote = await resolveGoogleWorkspaceDriveFs(remote, cleanRemote);
   const remoteFsPath = resolvedRemote.fs;
 
+  // After the state dir moved to `~/.1p` the pair has a new session name, and
+  // its listings must follow it before anything asks rclone about them.
+  if (params.direction === "bisync") {
+    await adoptLegacyBisyncListingsForPair({ localPath, remoteFsPath });
+  }
+
   // Our log says this pair has never baselined, but a pass whose outcome we
   // could not read leaves exactly that trace, so ask the system that knows
   // before re-baselining (#556). A "no" here is the answer we would have given
@@ -2374,6 +2391,83 @@ export async function workspaceSyncMount(params: {
     );
     throw error;
   }
+}
+
+/**
+ * Before a bisync pass of this pair: adopt the listings it left under an old
+ * state-dir spelling (`bisync-listing-adoption.ts`), so the move to `~/.1p`
+ * never costs a re-baseline. Runs before the baseline probe, which then finds
+ * the adopted listing. Never throws: a failure leaves the pass exactly as it
+ * would have been without this step.
+ */
+export async function adoptLegacyBisyncListingsForPair(params: {
+  localPath: string;
+  remoteFsPath: string;
+}): Promise<void> {
+  if (legacyStateDirLocalPaths(params.localPath).length === 0) {
+    return;
+  }
+  try {
+    let workdir: BisyncWorkdir | null;
+    if ((await resolveRcloneRunnerMode()) === "child") {
+      const paths = resolveRcloneChildPaths();
+      // The sidecar's listings come across first (once per process), so a pair
+      // whose old listings are still only in the sidecar's cache is adopted too.
+      await prepareRcloneChildState({ paths });
+      workdir = localBisyncWorkdir(paths.bisyncWorkdir);
+    } else {
+      workdir = await daemonBisyncWorkdir();
+    }
+    if (workdir) {
+      await adoptLegacyBisyncListings({ ...params, workdir });
+    }
+  } catch (error) {
+    console.warn(
+      `[workspace-sync] bisync listings under the old state dir not adopted: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * The daemon's bisync workdir, reached over rc the way the baseline probe and
+ * the stale-lock recovery reach it: `config/paths` names the cache root and
+ * `fs: "/"` addresses the rclone container's own filesystem.
+ */
+async function daemonBisyncWorkdir(): Promise<BisyncWorkdir | null> {
+  const paths = await rcloneRc<{ cache?: unknown }>("config/paths", {});
+  const cache = typeof paths?.cache === "string" ? paths.cache.trim() : "";
+  if (!cache) {
+    return null;
+  }
+  const dir = `${cache.replace(/\/+$/, "")}/bisync`.replace(/^\/+/, "");
+  const modifiedAt = new Map<string, number>();
+  return {
+    async list() {
+      const listed = await rcloneRc<{ list?: unknown }>("operations/list", { fs: "/", remote: dir });
+      const names: string[] = [];
+      for (const item of Array.isArray(listed?.list) ? listed.list : []) {
+        const entry = item as { Name?: unknown; IsDir?: unknown; ModTime?: unknown };
+        if (typeof entry.Name !== "string" || entry.IsDir === true) {
+          continue;
+        }
+        names.push(entry.Name);
+        const time = typeof entry.ModTime === "string" ? Date.parse(entry.ModTime) : Number.NaN;
+        modifiedAt.set(entry.Name, Number.isFinite(time) ? time : 0);
+      }
+      return names;
+    },
+    async modifiedAt(name) {
+      return modifiedAt.get(name) ?? 0;
+    },
+    async rename(from, to) {
+      await rcloneRc("operations/movefile", {
+        srcFs: "/",
+        srcRemote: `${dir}/${from}`,
+        dstFs: "/",
+        dstRemote: `${dir}/${to}`,
+      });
+    },
+  };
 }
 
 // Has this mount point ever recorded a successful sync? Bisync's first run

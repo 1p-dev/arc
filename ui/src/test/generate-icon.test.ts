@@ -1,5 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { updateAppIcons } from "@/lib/generate-icon";
+import { isDefaultSiteName, updateAppIcons } from "@/lib/generate-icon";
+
+// Every Branding save on an older build stored the old product name as the
+// site name (operator ruling 45). Such a site never chose a name, so it keeps
+// the product's icon, as runtime/src/branding/defaults.ts decides on the server.
+describe("the default site name", () => {
+  it("is the product's name, before and after the rename, and nothing else", () => {
+    for (const name of ["", "Player One", "  Player One  ", "Easy", " Easy "]) {
+      expect(isDefaultSiteName(name), name).toBe(true);
+    }
+    for (const name of ["Acme", "Easy Co", "easy", "Player Two"]) {
+      expect(isDefaultSiteName(name), name).toBe(false);
+    }
+  });
+});
 
 describe("updateAppIcons independent branding assets", () => {
   beforeEach(() => {

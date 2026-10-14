@@ -1,5 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
+import { PLAYER_ONE_STATE_DIRNAME } from "../canon/config-path.js";
+import { ALFE_GOOGLE_PLUGIN_PACKAGE, LEGACY_PLUGIN_IDS, LEGACY_STATE_DIRNAMES } from "../canon/legacy-names.js";
 import { isWithin } from "../canon/paths.js";
 import { resolvePluginManifestPathIn } from "../canon/plugin-manifest-filename.js";
 import { SIDEKICK_EXTENSION_ORIGINS } from "../infra/sidekick-extension-ids.js";
@@ -35,6 +37,16 @@ const RETIRED_PLUGIN_IDS = ["team-orchestration"] as const;
 // whatsapp is deliberately NOT here, because its dist-tree root IS a canonical
 // load path. team-orchestration retired to RETIRED_PLUGIN_IDS above -- it has no dist-tree successor to gate on.
 const RETIRED_ROOT_BUNDLED_EXTENSION_IDS = ["email", "player-one-models"] as const;
+// The ids a retired root went by: the extension's own, then any an older
+// build gave it (`LEGACY_PLUGIN_IDS`, player-one-models' old name). A config
+// that build wrote names `<bundledRoot>/<old id>` and keys its install and
+// entries records by the old id, and an old copy carries it as its manifest id.
+function retiredRootIds(id: string): string[] {
+  return [id, ...Object.keys(LEGACY_PLUGIN_IDS).filter((legacy) => LEGACY_PLUGIN_IDS[legacy] === id)];
+}
+// The config homes a patch alias of a retired plugin was written under: this
+// build's and the ones an older build used.
+const PATCH_ALIAS_STATE_DIRNAMES = [PLAYER_ONE_STATE_DIRNAME, ...LEGACY_STATE_DIRNAMES];
 // The extensions themselves are named in one place, infra/sidekick-extension-ids.ts.
 const SIDEKICK_ORIGIN = SIDEKICK_EXTENSION_ORIGINS[0];
 
@@ -428,7 +440,7 @@ export function applyContainerConfigBootstrap(
     // carries the root. Per-boot convergence on the image, like the Google paths
     // below, not a migration; a row is deletable once the fleet floor contains
     // this change and no tenant config names its root.
-    for (const id of presentBundledExtensionIds) {
+    for (const id of presentBundledExtensionIds.flatMap(retiredRootIds)) {
       const retiredRoot = path.join(bundledRoot, id);
       if (manifestId(retiredRoot) === id) {
         continue;
@@ -468,8 +480,10 @@ export function applyContainerConfigBootstrap(
   for (const id of RETIRED_PLUGIN_IDS) {
     const retiredAliases = new Set([
       path.join(bundledRoot, id),
-      `/home/node/.1p/patches/${id}-plugin`,
-      `/home/node/.1p/patches/${id}`,
+      ...PATCH_ALIAS_STATE_DIRNAMES.flatMap((dirname) => [
+        `/home/node/${dirname}/patches/${id}-plugin`,
+        `/home/node/${dirname}/patches/${id}`,
+      ]),
       ...[...quarantinedDiscoveryRoots].map((root) => path.join(root, id)),
     ]);
     const currentLoadPaths: unknown[] = Array.isArray(load.paths) ? load.paths : [];
@@ -510,8 +524,8 @@ export function applyContainerConfigBootstrap(
 
   if (isContainer) {
     const removedGooglePaths = new Set([
-      "/usr/lib/node_modules/@alfe.ai/player-one-google",
-      "/usr/local/lib/node_modules/@alfe.ai/player-one-google",
+      `/usr/lib/node_modules/${ALFE_GOOGLE_PLUGIN_PACKAGE}`,
+      `/usr/local/lib/node_modules/${ALFE_GOOGLE_PLUGIN_PACKAGE}`,
     ]);
     const filteredPaths = (load.paths as unknown[]).filter(
       (entry) => typeof entry !== "string" || !removedGooglePaths.has(entry) || fs.existsSync(entry),
@@ -523,14 +537,15 @@ export function applyContainerConfigBootstrap(
 
     const entries = ensureObject(plugins, "entries");
     for (const id of presentBundledExtensionIds) {
-      if (entries[id] !== undefined) {
+      if (retiredRootIds(id).some((name) => entries[name] !== undefined)) {
         continue;
       }
-      // Seeded only when undefined: an operator's `enabled: false` stays.
+      // Seeded only when undefined: an operator's `enabled: false` stays,
+      // under an old id too (the config validation renames it on read).
       entries[id] = { enabled: true };
       changes.push(`enabled ${id}`);
     }
-    const imageOwnedIds = [...bundled.keys(), ...presentBundledExtensionIds];
+    const imageOwnedIds = [...bundled.keys(), ...presentBundledExtensionIds.flatMap(retiredRootIds)];
     const installs = plugins.installs;
     if (installs && typeof installs === "object" && !Array.isArray(installs)) {
       for (const id of imageOwnedIds) {
@@ -541,12 +556,12 @@ export function applyContainerConfigBootstrap(
         changes.push(`removed image-owned install record ${id}`);
       }
     }
-    if (entries["@alfe.ai/player-one-google"] !== undefined) {
+    if (entries[ALFE_GOOGLE_PLUGIN_PACKAGE] !== undefined) {
       const stillReferenced = (load.paths as unknown[]).some(
-        (entry) => typeof entry === "string" && entry.endsWith("/@alfe.ai/player-one-google"),
+        (entry) => typeof entry === "string" && entry.endsWith(`/${ALFE_GOOGLE_PLUGIN_PACKAGE}`),
       );
       if (!stillReferenced) {
-        delete entries["@alfe.ai/player-one-google"];
+        delete entries[ALFE_GOOGLE_PLUGIN_PACKAGE];
         changes.push("removed orphaned Google plugin entry");
       }
     }

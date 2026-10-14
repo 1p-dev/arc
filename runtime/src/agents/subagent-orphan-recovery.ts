@@ -8,12 +8,16 @@
  */
 
 import crypto from "node:crypto";
+import { CLI_COMMAND_NAME } from "../canon/cli-launcher.js";
+import { PLAYER_ONE_CONFIG_FILENAME } from "../canon/config-path.js";
+import { LEGACY_CLI_COMMAND_NAMES, LEGACY_CONFIG_FILENAMES } from "../canon/legacy-names.js";
 import { loadConfig } from "../config/config.js";
 import { resolveAgentIdFromSessionKey, resolveStorePath, SessionStore } from "../config/sessions.js";
 import { callGateway } from "../gateway/call.js";
 import { readSessionMessages } from "../gateway/session-utils.fs.js";
 import { isSafeModeActive } from "../infra/resource-safe-mode.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
+import { escapeRegExp } from "../utils.js";
 import { replaceSubagentRunAfterSteer } from "./subagent-registry.js";
 import type { SubagentRunRecord } from "./subagent-registry.types.js";
 
@@ -21,6 +25,21 @@ const log = createSubsystemLogger("subagent-orphan-recovery");
 
 /** Delay before attempting recovery to let the runtime finish bootstrapping. */
 const DEFAULT_RECOVERY_DELAY_MS = 5_000;
+
+/**
+ * An assistant turn that changed the config or restarted the gateway: it names
+ * the config file, `<cli> gateway restart` or `config.patch`. A chat an older
+ * build ran names the file and the command by their old names, so those match
+ * too; without them a recovered subagent would apply its change again.
+ */
+const CONFIG_CHANGE_PATTERN = new RegExp(
+  [
+    ...[PLAYER_ONE_CONFIG_FILENAME, ...LEGACY_CONFIG_FILENAMES].map(escapeRegExp),
+    ...[CLI_COMMAND_NAME, ...LEGACY_CLI_COMMAND_NAMES].map((cli) => `${escapeRegExp(cli)} gateway restart`),
+    "config\\.patch",
+  ].join("|"),
+  "i",
+);
 
 /**
  * Build the resume message for an orphaned subagent.
@@ -131,7 +150,6 @@ export async function recoverOrphanedSubagentSessions(params: {
 }): Promise<{ recovered: number; failed: number; skipped: number }> {
   const result = { recovered: 0, failed: 0, skipped: 0 };
   const resumedSessionKeys = params.resumedSessionKeys ?? new Set<string>();
-  const configChangePattern = /player-one\.json|1p gateway restart|config\.patch/i;
 
   try {
     const activeRuns = params.getActiveRuns();
@@ -183,7 +201,7 @@ export async function recoverOrphanedSubagentSessions(params: {
             return false;
           }
           const text = extractMessageText(msg);
-          return typeof text === "string" && configChangePattern.test(text);
+          return typeof text === "string" && CONFIG_CHANGE_PATTERN.test(text);
         });
 
         // Resume the session with the original task context.
@@ -195,7 +213,7 @@ export async function recoverOrphanedSubagentSessions(params: {
           task: runRecord.task,
           lastHumanMessage: extractMessageText(lastHumanMessage),
           configChangeHint: configChangeDetected
-            ? "\n\n[config changes from your previous run were already applied — do not re-modify 1p.json or restart the gateway]"
+            ? `\n\n[config changes from your previous run were already applied — do not re-modify ${PLAYER_ONE_CONFIG_FILENAME} or restart the gateway]`
             : undefined,
           originalRunId: runId,
           originalRun: runRecord,

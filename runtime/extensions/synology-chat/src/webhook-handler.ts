@@ -133,11 +133,20 @@ function headerValue(header: string | string[] | undefined): string | undefined 
  */
 const HOOK_TOKEN_HEADER = "x-player-one-token";
 
+/**
+ * The same header as a webhook set up before the rename sends it, read after
+ * ours (operator ruling 45). A copy of the canon's `legacyWireHeaderNames`,
+ * pinned by the same parity test.
+ */
+const LEGACY_HOOK_TOKEN_HEADERS = ["x-easy-token", "x-openclaw-token"] as const;
+
 function extractTokenFromHeaders(req: IncomingMessage): string | undefined {
   const explicit =
     headerValue(req.headers["x-synology-token"]) ??
     headerValue(req.headers["x-webhook-token"]) ??
-    headerValue(req.headers[HOOK_TOKEN_HEADER]);
+    headerValue(req.headers[HOOK_TOKEN_HEADER]) ??
+    headerValue(req.headers[LEGACY_HOOK_TOKEN_HEADERS[0]]) ??
+    headerValue(req.headers[LEGACY_HOOK_TOKEN_HEADERS[1]]);
   if (explicit) return explicit;
 
   const auth = headerValue(req.headers.authorization);

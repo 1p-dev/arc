@@ -439,6 +439,99 @@ describe("container config bootstrap", () => {
     expect(again?.config).toEqual(applied?.config);
   });
 
+  it("drops the retired root an older build wrote under the plugin's old id, and keeps its records (ruling 45)", () => {
+    // A tenant config the build before the rename wrote names the old root,
+    // `<bundledRoot>/easy-models`, an alias of it in the state dir's
+    // extensions, and keys its records by the old id. The image carries the
+    // extension as player-one-models. The old paths go; the old install record
+    // goes; an operator's disable under the old id is not overridden by a
+    // seeded entry under the new one (validation renames the key on read).
+    const oldRoot = path.join(bundledRoot, "easy-models");
+    const oldAlias = path.join(root, "state", "extensions", "easy-models");
+    const oldCopy = path.join(root, "copies", "models");
+    writePluginManifest(oldCopy, "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
+    expect(fs.existsSync(oldRoot)).toBe(false);
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [oldRoot, oldAlias, oldCopy, userPluginRoot] },
+          entries: { "easy-models": { enabled: false } },
+          installs: { "easy-models": { source: "path", sourcePath: oldRoot } },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
+    for (const stale of [oldRoot, oldAlias, oldCopy]) {
+      expect(applied?.changes).toContain(`removed retired image-owned plugin path ${stale}`);
+    }
+    expect(applied?.config.plugins.installs["easy-models"]).toBeUndefined();
+    expect(applied?.changes).toContain("removed image-owned install record easy-models");
+    expect(applied?.config.plugins.entries["easy-models"]).toEqual({ enabled: false });
+    expect(applied?.config.plugins.entries["player-one-models"]).toBeUndefined();
+    expect(applied?.changes).not.toContain("enabled player-one-models");
+
+    const again = applyContainerConfigBootstrap(applied!.config, env);
+    expect(again?.changes).toEqual([]);
+  });
+
+  it("keeps the old root when the image still carries it under the old id", () => {
+    // Control for the rule above: a root is retired only when the image no
+    // longer carries it.
+    const oldRoot = path.join(bundledRoot, "easy-models");
+    writePluginManifest(oldRoot, "easy-models");
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
+
+    const applied = applyContainerConfigBootstrap({ plugins: { load: { paths: [oldRoot] } } }, env);
+
+    expect(applied?.config.plugins.load.paths).toEqual([oldRoot]);
+  });
+
+  it("drops the third-party Google plugin's missing global paths and its orphaned entry by the publisher's name", () => {
+    // `@alfe.ai/openclaw-google` is another publisher's npm package, a held
+    // name: an image before the flip installed it globally.
+    writePluginManifest(path.join(bundledRoot, "dist", "extensions", "player-one-models"), "player-one-models");
+    const googlePaths = [
+      "/usr/lib/node_modules/@alfe.ai/openclaw-google",
+      "/usr/local/lib/node_modules/@alfe.ai/openclaw-google",
+    ];
+
+    const applied = applyContainerConfigBootstrap(
+      {
+        plugins: {
+          load: { paths: [...googlePaths, userPluginRoot] },
+          entries: { "@alfe.ai/openclaw-google": { enabled: true } },
+        },
+      },
+      env,
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
+    expect(applied?.config.plugins.entries["@alfe.ai/openclaw-google"]).toBeUndefined();
+    expect(applied?.changes).toContain("removed missing legacy bundled plugin paths");
+    expect(applied?.changes).toContain("removed orphaned Google plugin entry");
+  });
+
+  it.each([".1p", ".easy", ".openclaw"])("drops a retired plugin's patch alias under the %s config home", (dirname) => {
+    const aliases = [
+      `/home/node/${dirname}/patches/team-orchestration-plugin`,
+      `/home/node/${dirname}/patches/team-orchestration`,
+    ];
+
+    const applied = applyContainerConfigBootstrap(
+      { plugins: { load: { paths: [...aliases, userPluginRoot] } } },
+      env2NoArtefacts(),
+    );
+
+    expect(applied?.config.plugins.load.paths).toEqual([userPluginRoot]);
+    for (const alias of aliases) {
+      expect(applied?.changes).toContain(`removed retired plugin path ${alias}`);
+    }
+  });
+
   it("boots the chunk-23 seed shape with no retired path to drop, and allows player-one-models (R5)", () => {
     // The new seed names only /app/team-orchestration. The reconcile learns
     // player-one-models from the dist tree (the email precedent), so a fresh tenant's

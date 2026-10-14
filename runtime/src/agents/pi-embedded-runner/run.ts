@@ -2421,7 +2421,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }),
                     runId: params.runId,
                     diagId: localCompactionDiagId,
-                    trigger: "local_playerOne",
+                    trigger: "local_player_one",
                     mechanism: request.mechanism,
                     ...(request.projectedInputTokens !== undefined
                       ? { currentTokenCount: request.projectedInputTokens }
@@ -2429,7 +2429,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     triggerPolicy: request.boundaries.diagnostics,
                   };
                   log.info(
-                    `[compaction] mechanism=local_playerOne provider=${provider}/${modelId} ` +
+                    `[compaction] mechanism=local_player_one provider=${provider}/${modelId} ` +
                       `cause=${request.cause} ` +
                       `contextWindow=${request.boundaries.contextWindowTokens} ` +
                       `warningBoundary=${request.boundaries.warningBoundaryTokens} ` +
@@ -2468,7 +2468,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       signalRunId: params.runId,
                       operationId: localCompactionOperationId,
                       state,
-                      trigger: "local_playerOne",
+                      trigger: "local_player_one",
                     });
                     if (!statusResult.ok) {
                       log.warn(
@@ -2485,7 +2485,9 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                         hookCtx,
                       );
                     } catch (hookError) {
-                      log.warn(`before_compaction hook failed during local Player One compaction: ${String(hookError)}`);
+                      log.warn(
+                        `before_compaction hook failed during local Player One compaction: ${String(hookError)}`,
+                      );
                     }
                   }
                   let compactResult: Awaited<ReturnType<typeof contextEngine.compact>>;
@@ -2514,12 +2516,14 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                       });
                     } else {
                       log.warn(
-                        `[compaction] mechanism=local_playerOne outcome=${compactResult.reason ?? "no_real_history"}`,
+                        `[compaction] mechanism=local_player_one outcome=${compactResult.reason ?? "no_real_history"}`,
                       );
                     }
                   } catch (error) {
                     compactResult = { ok: false, compacted: false, reason: String(error) };
-                    log.warn(`[compaction] mechanism=local_playerOne outcome=failed error=${describeUnknownError(error)}`);
+                    log.warn(
+                      `[compaction] mechanism=local_player_one outcome=failed error=${describeUnknownError(error)}`,
+                    );
                   }
                   writeDurableLocalCompactionStatus(
                     params.abortSignal?.aborted
@@ -2562,7 +2566,7 @@ export async function runEmbeddedPiAgent(params: RunEmbeddedPiAgentParams): Prom
                     }
                     if (pausedResolution.action === "retry_once_without_threshold") {
                       log.info(
-                        `[compaction] mechanism=local_playerOne outcome=${pausedResolution.reason} ` +
+                        `[compaction] mechanism=local_player_one outcome=${pausedResolution.reason} ` +
                           "continuing once without the Player One threshold scheduler",
                       );
                       continue;

@@ -24,6 +24,7 @@
 
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { normalizeLegacySecretRef } from "../../../canon/legacy-names.js";
 import { fireConsumer } from "../../../flowdown/ingress/subscription-consumers.js";
 import { listSubscriptions, recordSubscriptionFire } from "../../../flowdown/ingress/subscriptions.js";
 import type { SubscriptionRow } from "../../../flowdown/ingress/subscriptions.js";
@@ -346,7 +347,14 @@ export async function tryFireTriggerSubscription(
 
 type ResolveWebhookSigningSecret = (subscription: FlowTriggerSubscription, ref: VaultRef) => Promise<Buffer>;
 
-function parseWebhookVaultRef(value: unknown): VaultRef | null {
+/**
+ * The declaration's `signingSecretRef`, as this build reads it. A flow compiled
+ * before the rename stamped an old provider on it (`LEGACY_REF_PROVIDERS`), and
+ * the declaration is kept as it was compiled because the trigger id is hashed
+ * over it, so the ref is normalized here, where it is read, and nowhere else.
+ */
+function parseWebhookVaultRef(configured: unknown): VaultRef | null {
+  const value = normalizeLegacySecretRef(configured);
   if (!isPlainObject(value)) {
     return null;
   }

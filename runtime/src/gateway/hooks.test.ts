@@ -8,6 +8,8 @@ import {
   extractHookToken,
   isHookAgentAllowed,
   normalizeHookDispatchSessionKey,
+  normalizeHookHeaders,
+  resolveHookIdempotencyKey,
   resolveHookSessionKey,
   resolveHookTargetAgentId,
   normalizeAgentPayload,
@@ -94,6 +96,35 @@ describe("gateway hooks helpers", () => {
     const req3 = { headers: {} } as unknown as IncomingMessage;
     const result3 = extractHookToken(req3);
     expect(result3).toBeUndefined();
+  });
+
+  test("extractHookToken reads the token header a hook script from before the rename sends", () => {
+    // Literal on purpose: what an already-configured hook script sends (ruling 45).
+    for (const name of ["x-easy-token", "x-openclaw-token"]) {
+      expect(extractHookToken({ headers: { [name]: "old" } } as unknown as IncomingMessage), name).toBe("old");
+    }
+    expect(
+      extractHookToken({
+        headers: { "x-player-one-token": "new", "x-easy-token": "old" },
+      } as unknown as IncomingMessage),
+    ).toBe("new");
+  });
+
+  test("resolveHookIdempotencyKey reads the de-duplication header under ours, then the old spellings", () => {
+    const keyFrom = (headers: Record<string, string>, payload: Record<string, unknown> = {}) =>
+      resolveHookIdempotencyKey({
+        payload,
+        headers: normalizeHookHeaders({ headers } as unknown as IncomingMessage),
+      });
+    expect(keyFrom({ "x-player-one-idempotency-key": "k-new" })).toBe("k-new");
+    // Literal on purpose: a hook script from before the rename (ruling 45).
+    expect(keyFrom({ "X-Easy-Idempotency-Key": "k-old" })).toBe("k-old");
+    expect(keyFrom({ "x-openclaw-idempotency-key": "k-older" })).toBe("k-older");
+    expect(keyFrom({ "x-easy-idempotency-key": "k-old", "x-player-one-idempotency-key": "k-new" })).toBe("k-new");
+    // The standard header still comes first, and the payload last.
+    expect(keyFrom({ "idempotency-key": "k-std", "x-easy-idempotency-key": "k-old" })).toBe("k-std");
+    expect(keyFrom({}, { idempotencyKey: "k-body" })).toBe("k-body");
+    expect(keyFrom({ "x-easy-idempotency-key": "  " }, { idempotencyKey: "k-body" })).toBe("k-body");
   });
 
   test("normalizeWakePayload trims + validates", () => {

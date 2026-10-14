@@ -17,13 +17,15 @@
  * every request must carry the same token, inside the signature. A second
  * holder of the code has the key and not the token: refused `already_claimed`.
  *
- * The headers are the canon's (`canon/wire-headers.ts`).
+ * The headers are the canon's (`canon/wire-headers.ts`). A request is sent
+ * under our names only: no build from before the rename is supported. It is
+ * read under any spelling, ours first; the names are outside the signature.
  */
 
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { MOVE_SIGNATURE_LABEL, MOVE_SIGNING_KEY_LABEL } from "../../canon/legacy-names.js";
-import { MOVE_AUTH_HEADER, MOVE_CLAIM_HEADER, MOVE_PULLER_HEADER } from "../../canon/wire-headers.js";
+import { MOVE_AUTH_HEADER, MOVE_CLAIM_HEADER, MOVE_PULLER_HEADER, readWireHeader } from "../../canon/wire-headers.js";
 import { moveSourceSidePeerId } from "../full-contracts.js";
 
 /**
@@ -159,14 +161,20 @@ export function signMoveRequest(p: {
   };
 }
 
-/** Whether a request carries the move's authentication at all: what routes it to the move's verifier. */
-export function carriesMoveAuth(req: Pick<IncomingMessage, "headers">): boolean {
-  return typeof req.headers[MOVE_AUTH_HEADER] === "string";
+function header(req: Pick<IncomingMessage, "headers">, name: string): string | null {
+  // Ours first, then the old spellings. A value that is not a single string
+  // counts as absent, as it always did, rather than being read by its first item.
+  return (
+    readWireHeader((candidate) => {
+      const value = req.headers[candidate];
+      return typeof value === "string" ? value : undefined;
+    }, name) ?? null
+  );
 }
 
-function header(req: Pick<IncomingMessage, "headers">, name: string): string | null {
-  const value = req.headers[name];
-  return typeof value === "string" ? value.trim() : null;
+/** Whether a request carries the move's authentication at all: what routes it to the move's verifier. */
+export function carriesMoveAuth(req: Pick<IncomingMessage, "headers">): boolean {
+  return header(req, MOVE_AUTH_HEADER) !== null;
 }
 
 type ParsedAuth = { keyId: string; time: number; nonce: string; signature: string };

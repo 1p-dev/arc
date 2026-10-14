@@ -65,4 +65,9 @@ export interface VaultMigrationCandidate extends VaultMigrationCandidateReport {
   configTargets?: string[];
   /** Explicit opt-in for trusted agents to use the item through the broker. */
   shareWithTrustedAgents?: boolean;
+  /**
+   * The source ids an older build imported this same value under. An item or
+   * auth profile filed under one is this candidate's, so a re-run reuses it.
+   */
+  legacySourceIds?: string[];
 }

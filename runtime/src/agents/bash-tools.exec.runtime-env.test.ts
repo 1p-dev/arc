@@ -63,4 +63,51 @@ describe("exec agent runtime environment", () => {
 
     expect(text).toContain('["","","","",""]');
   });
+
+  // Rulings 45 and 46: workspace scripts and shell startup files on both hosts
+  // were written against the names the old build set (the exec marker and the
+  // cron job id under both old spellings, and the tool tree passed on from the
+  // gateway's environment). A script carries no build version, so exec sets the
+  // old names beside the new ones, always.
+  it("sets the names an older build gave a shell command beside the new ones", async () => {
+    const tools = captureEnv(["PLAYER_ONE_TOOLS"]);
+    process.env.PLAYER_ONE_TOOLS = "/opt/player-one-tools";
+    try {
+      const tool = createExecTool({
+        host: "gateway",
+        security: "full",
+        ask: "off",
+        agentId: "worker-a",
+        allowBackground: false,
+        cwd: workspaceDir,
+        sessionKey: "agent:worker-a:cron:job-42",
+      });
+      const names = [
+        "PLAYER_ONE_SHELL",
+        "EASY_SHELL",
+        "OPENCLAW_SHELL",
+        "PLAYER_ONE_CRON_JOB_ID",
+        "EASY_CRON_JOB_ID",
+        "OPENCLAW_CRON_JOB_ID",
+        "PLAYER_ONE_TOOLS",
+        "EASY_TOOLS",
+      ];
+      const command = `node -e "process.stdout.write(JSON.stringify(${JSON.stringify(names).replaceAll('"', "'")}.map((name) => process.env[name] || '')))"`;
+      const result = await tool.execute("legacy-env-names", { command });
+      const text = result.content.find((item) => item.type === "text")?.text ?? "";
+
+      expect(JSON.parse(text.trim())).toEqual([
+        "exec",
+        "exec",
+        "exec",
+        "job-42",
+        "job-42",
+        "job-42",
+        "/opt/player-one-tools",
+        "/opt/player-one-tools",
+      ]);
+    } finally {
+      tools.restore();
+    }
+  });
 });

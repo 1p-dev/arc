@@ -1,3 +1,4 @@
+import { LEGACY_SIDEKICK_ROUTE } from "../canon/legacy-names.js";
 import { isReadHttpMethod } from "./control-ui-http-utils.js";
 
 export type ControlUiRequestClassification =
@@ -73,20 +74,24 @@ export function classifyControlUiRequest(params: {
  * and runtime/scripts/generate-ui-nginx-policy.ts turns this table into the
  * nginx `map` that image uses. Generated from here rather than transcribed, so
  * a new presentation route reaches the tenant image by editing this array.
+ *
+ * An Easy Rider build, still installed while Sidekick waits for its signing
+ * keys, loads the panel and the viewer under their old base, `/rider`
+ * (operator ruling 45). Those two routes are framed the same way.
  */
 export const SIDEKICK_PRESENTATION_ROUTES = [
   { presentation: "compact", base: "/chat" },
   { presentation: "sidebar", base: "/sidekick" },
   { presentation: "viewer", base: "/sidekick/view" },
+  { presentation: "sidebar", base: LEGACY_SIDEKICK_ROUTE },
+  { presentation: "viewer", base: `${LEGACY_SIDEKICK_ROUTE}/view` },
 ] as const;
 
 export function isCompactPresentationRequest(params: { basePath: string; pathname: string; search: string }): boolean {
   const { basePath, pathname, search } = params;
   const uiPath = basePath && pathname.startsWith(`${basePath}/`) ? pathname.slice(basePath.length) : pathname;
   const presentation = new URLSearchParams(search).get("presentation");
-  const route = SIDEKICK_PRESENTATION_ROUTES.find((r) => r.presentation === presentation);
-  if (!route) {
-    return false;
-  }
-  return uiPath === route.base || uiPath.startsWith(`${route.base}/`);
+  return SIDEKICK_PRESENTATION_ROUTES.some(
+    (route) => route.presentation === presentation && (uiPath === route.base || uiPath.startsWith(`${route.base}/`)),
+  );
 }

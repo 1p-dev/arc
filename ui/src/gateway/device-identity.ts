@@ -1,4 +1,5 @@
 import { getPublicKeyAsync, signAsync, utils } from "@noble/ed25519";
+import { LEGACY_UI_DEVICE_AUTH_STORAGE_KEY } from "../../../runtime/src/canon/legacy-names.js";
 
 // ---------------------------------------------------------------------------
 // Types
@@ -159,7 +160,26 @@ export function buildDeviceAuthPayload(params: {
 // per-device auth shipped are ignored (a stale token would otherwise be tried
 // first and fail). Existing browsers fall straight through to the bootstrap
 // token and re-pair on next load, no cache clear needed.
-const TOKEN_STORAGE_KEY = "player-one-device-auth";
+export const TOKEN_STORAGE_KEY = "player-one-device-auth";
+
+/**
+ * The token an older build stored under its own name for this key
+ * (LEGACY_UI_DEVICE_AUTH_STORAGE_KEY, operator ruling 45), moved under the
+ * current one the first time it is read and deleted there. Here rather than in
+ * lib/legacy-browser-storage.ts because the gateway can ask for its token
+ * before the app has rendered anything. A token already under the new name
+ * wins: it is the newer of the two. Best effort, as every access here is.
+ */
+function adoptLegacyTokenStore(): void {
+  try {
+    const legacy = localStorage.getItem(LEGACY_UI_DEVICE_AUTH_STORAGE_KEY);
+    if (legacy === null) return;
+    if (localStorage.getItem(TOKEN_STORAGE_KEY) === null) localStorage.setItem(TOKEN_STORAGE_KEY, legacy);
+    localStorage.removeItem(LEGACY_UI_DEVICE_AUTH_STORAGE_KEY);
+  } catch {
+    // Storage full or blocked: the old key stays for the next read.
+  }
+}
 
 interface DeviceTokenStore {
   version: 1;
@@ -171,6 +191,7 @@ interface DeviceTokenStore {
 }
 
 export function loadDeviceToken(deviceId: string): string | null {
+  adoptLegacyTokenStore();
   try {
     const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return null;
@@ -211,10 +232,14 @@ export function saveDeviceTokenStore(params: {
  * bootstrap token on next login) -- important on shared machines.
  */
 export function clearAllDeviceTokens(): void {
-  try {
-    localStorage.removeItem(TOKEN_STORAGE_KEY);
-  } catch {
-    // best-effort
+  // Under the old name too: a token never read since the upgrade is still a
+  // token, and signing out must leave none behind.
+  for (const key of [TOKEN_STORAGE_KEY, LEGACY_UI_DEVICE_AUTH_STORAGE_KEY]) {
+    try {
+      localStorage.removeItem(key);
+    } catch {
+      // best-effort
+    }
   }
 }
 
@@ -233,6 +258,7 @@ export function clearDeviceIdentity(): void {
 }
 
 export function clearDeviceTokenStore(deviceId: string): void {
+  adoptLegacyTokenStore();
   try {
     const raw = localStorage.getItem(TOKEN_STORAGE_KEY);
     if (!raw) return;

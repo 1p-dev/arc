@@ -34,6 +34,7 @@
  * SDK can grow the object without this reader refusing it.
  */
 
+import { LEGACY_A2A_OPEN_VISITOR_METADATA_KEY } from "../../canon/legacy-names.js";
 import { A2A_OPEN_VISITOR_HMAC_PURPOSE, a2aInstanceHmac } from "../instance-hmac.js";
 
 /** The metadata key a public caller declares its visitor id under. */
@@ -45,12 +46,20 @@ const VISITOR_ID_SHAPE = /^[A-Za-z0-9_-]{16,64}$/;
 /** Marks a declared-id key in a contact address. Outside the hex a conversation digest uses. */
 export const A2A_OPEN_DECLARED_VISITOR_KEY_MARK = "v.";
 
-/** The caller's declared visitor id, or undefined when it made none that can be read. */
+/**
+ * The caller's declared visitor id, or undefined when it made none that can be read.
+ *
+ * The web SDK published before the rename sends it under the old key
+ * (`LEGACY_A2A_OPEN_VISITOR_METADATA_KEY`), and a site keeps that SDK until it
+ * upgrades, so the old key is read when the new one is absent. It is the same
+ * declaration, read by the same rule, and decides no more under either key.
+ */
 export function readA2aOpenVisitorDeclaration(metadata: unknown): string | undefined {
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return undefined;
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_OPEN_VISITOR_METADATA_KEY];
+  const bag = metadata as Record<string, unknown>;
+  const raw = bag[A2A_OPEN_VISITOR_METADATA_KEY] ?? bag[LEGACY_A2A_OPEN_VISITOR_METADATA_KEY];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }

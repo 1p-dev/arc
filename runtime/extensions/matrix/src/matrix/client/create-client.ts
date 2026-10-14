@@ -5,6 +5,17 @@ import { resolveValidatedMatrixHomeserverUrl } from "./config.js";
 import { ensureMatrixSdkLoggingConfigured } from "./logging.js";
 import { maybeMigrateLegacyStorage, resolveMatrixStoragePaths, writeStorageMeta } from "./storage.js";
 
+/**
+ * Prefix of the IndexedDB databases rust-crypto keeps this account's keys in.
+ * A held stored format (operator ruling 45): the on-disk snapshot the stores
+ * are restored from files each database under this name, so a new spelling
+ * would open empty stores and the next snapshot would drop every room key. It
+ * keeps its first spelling for everyone, new installs included. A copy of the
+ * canon's `MATRIX_CRYPTO_DATABASE_PREFIX`, pinned by
+ * `src/canon/held-stored-formats.test.ts`.
+ */
+export const MATRIX_CRYPTO_DATABASE_PREFIX = "openclaw-matrix-";
+
 export async function createMatrixClient(params: {
   homeserver: string;
   userId?: string;
@@ -49,7 +60,7 @@ export async function createMatrixClient(params: {
     deviceId: params.deviceId,
   });
 
-  const cryptoDatabasePrefix = `player-one-matrix-${storagePaths.accountKey}-${storagePaths.tokenHash}`;
+  const cryptoDatabasePrefix = `${MATRIX_CRYPTO_DATABASE_PREFIX}${storagePaths.accountKey}-${storagePaths.tokenHash}`;
 
   return new MatrixClient(homeserver, params.accessToken, undefined, undefined, {
     userId: matrixClientUserId,

@@ -1,7 +1,5 @@
 import { PRODUCT_FAVICON_SVG, PRODUCT_ICON_SVG } from "@/lib/player-one-mark";
-
-/** Site names that mean the operator never named the site (runtime/src/branding/defaults.ts). */
-const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", "Player One", "Player One"]);
+import { LEGACY_DEFAULT_SITE_NAMES } from "../../../runtime/src/canon/legacy-names.js";
 
 /* The light theme's primary and its foreground (--primary and
  * --primary-foreground in index.css, planning/ui-shell ruling 7). Written as
@@ -10,6 +8,18 @@ const BG = "#262523";
 const FG = "#FCFCFA";
 const DEFAULT_NAME = "Player One";
 const DEFAULT_DESCRIPTION = "AI agent orchestration platform";
+
+/**
+ * Site names that mean the operator never named the site
+ * (runtime/src/branding/defaults.ts): the default, and the default before the
+ * rename, which every Branding save on an older build stored.
+ */
+const DEFAULT_SITE_NAMES: ReadonlySet<string> = new Set(["", DEFAULT_NAME, ...LEGACY_DEFAULT_SITE_NAMES]);
+
+/** True when the site still carries the product's own (default) name. */
+export function isDefaultSiteName(siteName: string | undefined): boolean {
+  return DEFAULT_SITE_NAMES.has((siteName ?? "").trim());
+}
 
 /** Generate an SVG app icon with a single letter on a near-black rounded-rect. */
 export function generateIconSvg(letter: string): string {
@@ -169,7 +179,7 @@ export async function updateAppIcons(
   const letter = (siteName || "A").charAt(0).toUpperCase();
   // The product's own icon while the site keeps the default name, as the runtime's fallback does:
   // without its TM for the favicon, which is drawn at tab size, and with it at apple-touch size.
-  const isDefault = DEFAULT_SITE_NAMES.has((siteName ?? "").trim());
+  const isDefault = isDefaultSiteName(siteName);
   const svg = isDefault ? PRODUCT_ICON_SVG : generateIconSvg(letter);
   const svgUrl = svgToDataUrl(isDefault ? PRODUCT_FAVICON_SVG : svg);
   const assetUrl = (name: string) =>

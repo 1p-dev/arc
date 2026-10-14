@@ -71,7 +71,9 @@ describe("wide-area DNS discovery domain helpers", () => {
   });
 
   it("builds the default zone path from the normalized domain", () => {
-    expect(getWideAreaZonePath("player-one.internal.")).toBe(path.join(utils.CONFIG_DIR, "dns", "player-one.internal.db"));
+    expect(getWideAreaZonePath("player-one.internal.")).toBe(
+      path.join(utils.CONFIG_DIR, "dns", "player-one.internal.db"),
+    );
   });
 });
 
@@ -93,8 +95,13 @@ describe("wide-area DNS-SD zone rendering", () => {
     expect(txt).toContain(`$ORIGIN player-one.internal.`);
     expect(txt).toContain(`studio-london IN A 100.123.224.76`);
     expect(txt).toContain(`studio-london IN AAAA fd7a:115c:a1e0::8801:e04c`);
-    expect(txt).toContain(`_playerOne-gw._tcp IN PTR studio-london._playerOne-gw._tcp`);
-    expect(txt).toContain(`studio-london._playerOne-gw._tcp IN SRV 0 0 18789 studio-london`);
+    // Under the type installed native apps browse and under this product's
+    // own, so an app and a build looking for either find the gateway.
+    for (const service of ["_openclaw-gw._tcp", "_player-one-gw._tcp"]) {
+      expect(txt).toContain(`${service} IN PTR studio-london.${service}`);
+      expect(txt).toContain(`studio-london.${service} IN SRV 0 0 18789 studio-london`);
+      expect(txt).toContain(`studio-london.${service} IN TXT`);
+    }
     expect(txt).toContain(`displayName=Mac Studio (Player One)`);
     expect(txt).toContain(`gatewayPort=18789`);
     expect(txt).toContain(`sshPort=22`);
@@ -133,7 +140,7 @@ describe("wide-area DNS-SD zone rendering", () => {
 
     expect(txt).toContain(`$ORIGIN player-one.internal.`);
     expect(txt).toContain(`studio-london IN A 100.123.224.76`);
-    expect(txt).toContain(`studio-london._playerOne-gw._tcp IN TXT`);
+    expect(txt).toContain(`studio-london._player-one-gw._tcp IN TXT`);
     expect(txt).toContain(`displayName=Mac Studio (Player One)`);
     expect(txt).toContain(`gatewayTls=1`);
     expect(txt).toContain(`gatewayTlsSha256=abc123`);

@@ -3,6 +3,8 @@
  * as a message with no text and the button's data as `activity.value`.
  */
 
+import { LEGACY_MSTEAMS_BUTTON_VALUE_KEYS } from "player-one/plugin-sdk/interactive-runtime";
+
 /** The data key a button Player One renders carries its value under (`buttons.ts`). */
 export const MSTEAMS_BUTTON_VALUE_KEY = "playerOneButton";
 
@@ -28,9 +30,13 @@ export function resolveMSTeamsCardPressText(value: unknown): string | undefined 
   if (!isRecord(value)) {
     return undefined;
   }
-  const own = value[MSTEAMS_BUTTON_VALUE_KEY];
-  if (typeof own === "string" && own.trim()) {
-    return own.trim().slice(0, MAX_PRESS_TEXT);
+  // Teams stores a card with its message, so a button posted before the
+  // rename comes back under its old key (operator ruling 45).
+  for (const key of [MSTEAMS_BUTTON_VALUE_KEY, ...LEGACY_MSTEAMS_BUTTON_VALUE_KEYS]) {
+    const own = value[key];
+    if (typeof own === "string" && own.trim()) {
+      return own.trim().slice(0, MAX_PRESS_TEXT);
+    }
   }
   const { msteams: _teams, ...data } = value;
   if (Object.keys(data).length === 0) {

@@ -799,6 +799,13 @@ export interface ImportGoLiveResponse {
 
 export const MOVE_CODE_PREFIX = "player-one-move-1." as const;
 
+/**
+ * Every prefix a pasted code is taken under: ours, then the one an instance on
+ * a build from before the rename mints (operator ruling 45). A copy of the
+ * runtime's, pinned by its parity test.
+ */
+export const MOVE_CODE_PREFIXES: readonly string[] = [MOVE_CODE_PREFIX, "easy-move-1."];
+
 export const MOVE_CODE_TTL_MS = 60 * 60 * 1000;
 
 export const MOVE_CODE_MAX_LENGTH = 2048;

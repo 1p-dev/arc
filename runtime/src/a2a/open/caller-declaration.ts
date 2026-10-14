@@ -22,7 +22,14 @@
  * BOUNDED AND FORGIVING. Anything that is not exactly one of the two words is
  * no declaration, and no declaration is a person. A malformed value never
  * refuses the message.
+ *
+ * THE OLD KEY TOO. The web SDK published before the rename sends the same
+ * declaration under the old key (`LEGACY_A2A_OPEN_CALLER_METADATA_KEY`), read
+ * when the new one is absent. Like the new key, the open route leaves it in a
+ * stranger's body: it is the caller's own word about itself.
  */
+
+import { LEGACY_A2A_OPEN_CALLER_METADATA_KEY } from "../../canon/legacy-names.js";
 
 /** The metadata key a public caller declares itself under. */
 export const A2A_OPEN_CALLER_METADATA_KEY = "player-one.caller";
@@ -34,7 +41,8 @@ export function readA2aOpenCallerDeclaration(metadata: unknown): A2aOpenCallerDe
   if (!metadata || typeof metadata !== "object" || Array.isArray(metadata)) {
     return undefined;
   }
-  const raw = (metadata as Record<string, unknown>)[A2A_OPEN_CALLER_METADATA_KEY];
+  const bag = metadata as Record<string, unknown>;
+  const raw = bag[A2A_OPEN_CALLER_METADATA_KEY] ?? bag[LEGACY_A2A_OPEN_CALLER_METADATA_KEY];
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return undefined;
   }

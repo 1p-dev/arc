@@ -11,9 +11,10 @@
 
 import type { AnyAgentTool } from "../agents/tools/common.js";
 import { errorResult, jsonResult } from "../agents/tools/common.js";
+import { escapeRegExp } from "../utils.js";
 import { listAudit } from "./audit.js";
 import {
-  MOVE_CODE_PREFIX,
+  MOVE_CODE_PREFIXES,
   type AuditActionV7,
   type AuditListItem,
   type BackupStatusToolOutput,
@@ -272,7 +273,8 @@ export const readBackupStatusSnapshot: BackupStatusReader = createBackupStatusRe
  */
 const DROPPED_KEYS = new Set(["movecode", "downloadurl", "manifesturl", "ageheaderbase64"]);
 
-const MOVE_CODE_RE = new RegExp(`${MOVE_CODE_PREFIX.replace(".", "\\.")}[A-Za-z0-9_-]*`, "g");
+/** A move code under any prefix it is read under: one from an older instance carries a live secret too. */
+const MOVE_CODE_RE = new RegExp(`(?:${MOVE_CODE_PREFIXES.map(escapeRegExp).join("|")})[A-Za-z0-9_-]*`, "g");
 const FILE_TOKEN_RE = /\/__files__\/[^\s"'<>]+/g;
 const MAX_DEPTH = 4;
 const MAX_ITEMS = 20;

@@ -305,7 +305,10 @@ describe("pickSidekickComputer", () => {
   // same wrong remedy pointing the other way: they have no companion at all.
   it("still asks for Sidekick when the only connected node is a phone", () => {
     expect(() =>
-      pickSidekickComputer([{ nodeId: "phone-1", connected: true, commands: ["camera.snap", "location.get"] }], command),
+      pickSidekickComputer(
+        [{ nodeId: "phone-1", connected: true, commands: ["camera.snap", "location.get"] }],
+        command,
+      ),
     ).toThrow("no connected computer serves screen.capture; ask the user to connect Sidekick and set a mode");
   });
 
@@ -344,7 +347,9 @@ describe("Sidekick refusals", () => {
   });
 
   it("names the mode the verb actually needs", () => {
-    expect(sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" })).toBe(
+    expect(
+      sidekickScreenFailureText({ code: "SIDEKICK_MODE_REFUSED", mode: "Observe only", needs: "Change things" }),
+    ).toBe(
       "the user's Sidekick is in Observe only; this needs Change things or higher; ask the user to raise it, do not retry",
     );
     expect(SIDEKICK_MODE_NEEDED[SCREEN_CAPTURE_COMMAND]).toBe("Observe only");
@@ -363,9 +368,13 @@ describe("Sidekick refusals", () => {
       "Sidekick on this computer does not have See the screen ticked; " +
         "ask the user to tick See the screen on the connection page, do not retry",
     );
-    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "act" })).toContain("Act on the screen");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "act" })).toContain(
+      "Act on the screen",
+    );
     // A companion newer than this gateway names a tool it has never heard of.
-    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "camera" })).toContain("have camera ticked");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED", tool: "camera" })).toContain(
+      "have camera ticked",
+    );
     expect(sidekickScreenFailureText({ code: "SIDEKICK_TOOL_NOT_GRANTED" })).toBe(
       "Sidekick on this computer does not have this tool ticked; ask the user to tick it on the connection page, do not retry",
     );
@@ -378,7 +387,9 @@ describe("Sidekick refusals", () => {
   });
 
   it("gives each other code its own next move", () => {
-    expect(sidekickScreenFailureText({ code: "SIDEKICK_TARGET_NOT_FOUND" })).toContain("list displays or windows again");
+    expect(sidekickScreenFailureText({ code: "SIDEKICK_TARGET_NOT_FOUND" })).toContain(
+      "list displays or windows again",
+    );
     expect(sidekickScreenFailureText({ code: "SIDEKICK_DRIVER_UNAVAILABLE" })).toContain("not answering");
     expect(sidekickScreenFailureText({ code: "SIDEKICK_CAPTURE_FAILED" })).toContain("one retry is reasonable");
   });
@@ -425,9 +436,9 @@ describe("Sidekick refusals", () => {
     });
     expect(refused).toContain("Screen Recording");
     expect(refused).toContain("(SCShareableContent::get: the user declined TCCs)");
-    expect(sidekickScreenFailureText({ code: "SIDEKICK_CAPTURE_FAILED", message: "the window was minimised" })).toContain(
-      "one retry is reasonable",
-    );
+    expect(
+      sidekickScreenFailureText({ code: "SIDEKICK_CAPTURE_FAILED", message: "the window was minimised" }),
+    ).toContain("one retry is reasonable");
   });
 
   it("passes a missing operating-system permission on in the computer's own words", () => {
@@ -546,7 +557,7 @@ describe("screen capture files", () => {
   it("names the file after the CLI and writes a real PNG", async () => {
     const tmpDir = await makeTmpDir();
     const filePath = screenCaptureTempPath({ ext: "png", tmpDir, id: "abc" });
-    expect(filePath).toBe(path.join(tmpDir, "player-one-screen-capture-abc.png"));
+    expect(filePath).toBe(path.join(tmpDir, "1p-screen-capture-abc.png"));
 
     const written = await writeScreenCapturePayloadToFile(filePath, ONE_PIXEL_PNG);
     expect(written.path).toBe(filePath);

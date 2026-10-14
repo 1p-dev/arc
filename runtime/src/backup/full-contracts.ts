@@ -9,6 +9,7 @@
 // loading this module pulls in nothing but `node:crypto` for one digest.
 
 import { createHash } from "node:crypto";
+import { LEGACY_MOVE_CODE_PREFIXES } from "../canon/legacy-names.js";
 import type { TransferOffer, TransferPurpose } from "../instance-transfer/index.js";
 import type {
   VaultAccessMode,
@@ -1345,8 +1346,15 @@ export interface ImportGoLiveResponse {
 // The move between instances
 // ---------------------------------------------------------------------------
 
-/** Prefix of every move code. */
+/** Prefix of every move code this build mints. */
 export const MOVE_CODE_PREFIX = "player-one-move-1." as const;
+
+/**
+ * Every prefix a move code is read under: ours, then the one an instance on
+ * a build from before the rename mints (operator ruling 45), so a code from an
+ * old instance still moves it to a new one. The payload after it is the same.
+ */
+export const MOVE_CODE_PREFIXES: readonly string[] = [MOVE_CODE_PREFIX, ...LEGACY_MOVE_CODE_PREFIXES];
 
 /** How long a move code may wait to be claimed (ruled 2026-09-30, decision 7). */
 export const MOVE_CODE_TTL_MS = 60 * 60 * 1000;
@@ -1412,13 +1420,14 @@ export function encodeMoveCode(fields: MoveCodeFields, options: { allowLoopbackH
 /** Decodes and validates a pasted move code; surrounding whitespace is ignored. */
 export function decodeMoveCode(code: string, options: { allowLoopbackHttp?: boolean } = {}): MoveCodeDecodeResult {
   const trimmed = code.trim();
-  if (!trimmed.startsWith(MOVE_CODE_PREFIX)) {
+  const prefix = MOVE_CODE_PREFIXES.find((candidate) => trimmed.startsWith(candidate));
+  if (!prefix) {
     return { ok: false, error: "not_a_move_code" };
   }
   if (trimmed.length > MOVE_CODE_MAX_LENGTH) {
     return { ok: false, error: "too_long" };
   }
-  const body = trimmed.slice(MOVE_CODE_PREFIX.length);
+  const body = trimmed.slice(prefix.length);
   if (!/^[A-Za-z0-9_-]+$/.test(body)) {
     return { ok: false, error: "malformed" };
   }

@@ -18,7 +18,7 @@ Interactive website building with live preview. This skill guides you through sc
 
 Website building leans on three other skills hard. Load them now (one `skills_load` with the array) so they're attached before STEP 0:
 
-- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `hosting` + `__player_one.js` + `PlayerOne.reply()`.
+- **`interactive-page`** — for the options page in STEP 0 (the visual style/layout/sections picker that gathers the brief). Without it you won't know how to wire `hosting` + `__1p.js` + `PlayerOne.reply()`.
 - **`refero-styles`** — for pulling real design references (screenshots, fonts, palettes) into the options page. The single most valuable element of the picker is a row of real brand thumbnails the operator can click; refero is how you get them.
 - **`frontend-design`** — for the aesthetic guardrails (typography, hierarchy, anti-AI-slop) that apply once you start writing the actual site. Loading early means STEP 0's options page itself looks intentional, not generic.
 
@@ -76,7 +76,7 @@ operator: build me a demo website
 you:  workspace_create("design-brief")
       workspace_write_file(id, "index.html", <options-page HTML>)
       workspace_write_file(id, "style.css", ...)
-      <script src="__player_one.js"></script>  // in the HTML, lets the page post back
+      <script src="__1p.js"></script>  // in the HTML, lets the page post back
       hosting({ action: "mount", workspaceId: id })
       panels({ action: "open", kind: "url", title: "Site picker", url: <the URL>, workspaceId: id })
       "I've put a quick picker beside the chat — pick a style and any
@@ -231,7 +231,7 @@ This is the only platform-specific footgun. The rest of the HTML/CSS/JS you writ
 
 ### Want the page to send results back to your chat?
 
-The mount also exposes an interactive-page wiring: include `<script src="__player_one.js"></script>` and the page gets `window.PlayerOne.message(text, data)` / `PlayerOne.reply(text, data)` to post into your chat session. Use it for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
+The mount also exposes an interactive-page wiring: include `<script src="__1p.js"></script>` and the page gets `window.PlayerOne.message(text, data)` / `PlayerOne.reply(text, data)` to post into your chat session. Use it for choice pages, custom forms, pickers, drop zones — anything where the operator interacts and you need the result. Full pattern lives in the **`interactive-page`** skill; load it when you want that behaviour.
 
 Continue below only if the operator needs npm/HMR/framework routing.
 

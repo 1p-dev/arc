@@ -102,6 +102,13 @@ describe("the move view", () => {
     expect(looksLikeMoveCode(`${CODE}!`)).toBe(false);
   });
 
+  it("takes a code from an instance on a build from before the rename (ruling 45)", () => {
+    // Literal on purpose: the prefix the old build's Backups page shows.
+    expect(looksLikeMoveCode(`easy-move-1.${"A".repeat(120)}`)).toBe(true);
+    expect(looksLikeMoveCode("easy-move-1.short")).toBe(false);
+    expect(looksLikeMoveCode(`easy-move-2.${"A".repeat(120)}`)).toBe(false);
+  });
+
   it("says where a move is, from the old instance's side", () => {
     expect(moveHeadline(moveStatus()).text).toMatch(
       /^Waiting for the new instance\. Paste the code there by /,

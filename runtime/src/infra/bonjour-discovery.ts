@@ -1,4 +1,6 @@
 import { runCommandWithTimeout } from "../process/exec.js";
+import { escapeRegExp } from "../utils.js";
+import { gatewayServiceName, GATEWAY_SERVICE_TYPES } from "./gateway-service-types.js";
 import { isTailnetIPv4 } from "./tailnet.js";
 import { resolveWideAreaDiscoveryDomain } from "./widearea-dns.js";
 
@@ -64,7 +66,40 @@ export type GatewayBonjourDiscoverOpts = {
 };
 
 const DEFAULT_TIMEOUT_MS = 2000;
-const GATEWAY_SERVICE_TYPE = "_playerOne-gw._tcp";
+/** `_<type>._tcp` for every type the gateway may be advertised under, this product's first. */
+const GATEWAY_SERVICE_NAMES = GATEWAY_SERVICE_TYPES.map(gatewayServiceName);
+
+/**
+ * The beacons each service name found, in that order, as one list. A gateway
+ * published under two names is found once per name; the later copy is
+ * dropped. Duplicates within one name are left as the tool reported them.
+ */
+function mergeAcrossServiceNames(perServiceName: GatewayBonjourBeacon[][]): GatewayBonjourBeacon[] {
+  const seen = new Set<string>();
+  const merged: GatewayBonjourBeacon[] = [];
+  for (const beacons of perServiceName) {
+    const keys = new Set<string>();
+    for (const beacon of beacons) {
+      const key = JSON.stringify([beacon.domain ?? "", beacon.instanceName, beacon.host ?? "", beacon.port ?? 0]);
+      if (seen.has(key)) {
+        continue;
+      }
+      keys.add(key);
+      merged.push(beacon);
+    }
+    for (const key of keys) {
+      seen.add(key);
+    }
+  }
+  return merged;
+}
+
+async function settledPerServiceName(
+  discover: (serviceName: string) => Promise<GatewayBonjourBeacon[]>,
+): Promise<GatewayBonjourBeacon[]> {
+  const settled = await Promise.allSettled(GATEWAY_SERVICE_NAMES.map(discover));
+  return mergeAcrossServiceNames(settled.map((r) => (r.status === "fulfilled" ? r.value : [])));
+}
 
 function decodeDnsSdEscapes(value: string): string {
   let decoded = false;
@@ -216,17 +251,18 @@ function parseTxtTokens(tokens: string[]): Record<string, string> {
   return txt;
 }
 
-function parseDnsSdBrowse(stdout: string): string[] {
+function parseDnsSdBrowse(stdout: string, serviceName: string): string[] {
   const instances = new Set<string>();
+  const pattern = new RegExp(`${escapeRegExp(serviceName)}\\.?\\s+(.+)$`);
   for (const raw of stdout.split("\n")) {
     const line = raw.trim();
-    if (!line || !line.includes(GATEWAY_SERVICE_TYPE)) {
+    if (!line || !line.includes(serviceName)) {
       continue;
     }
     if (!line.includes("Add")) {
       continue;
     }
-    const match = line.match(/_playerOne-gw\._tcp\.?\s+(.+)$/);
+    const match = line.match(pattern);
     if (match?.[1]) {
       instances.add(decodeDnsSdEscapes(match[1].trim()));
     }
@@ -301,13 +337,24 @@ async function discoverViaDnsSd(
   timeoutMs: number,
   run: typeof runCommandWithTimeout,
 ): Promise<GatewayBonjourBeacon[]> {
-  const browse = await run(["dns-sd", "-B", GATEWAY_SERVICE_TYPE, domain], {
+  return await settledPerServiceName(
+    async (serviceName) => await discoverServiceViaDnsSd(serviceName, domain, timeoutMs, run),
+  );
+}
+
+async function discoverServiceViaDnsSd(
+  serviceName: string,
+  domain: string,
+  timeoutMs: number,
+  run: typeof runCommandWithTimeout,
+): Promise<GatewayBonjourBeacon[]> {
+  const browse = await run(["dns-sd", "-B", serviceName, domain], {
     timeoutMs,
   });
-  const instances = parseDnsSdBrowse(browse.stdout);
+  const instances = parseDnsSdBrowse(browse.stdout, serviceName);
   const results: GatewayBonjourBeacon[] = [];
   for (const instance of instances) {
-    const resolved = await run(["dns-sd", "-L", instance, GATEWAY_SERVICE_TYPE, domain], {
+    const resolved = await run(["dns-sd", "-L", instance, serviceName, domain], {
       timeoutMs,
     });
     const parsed = parseDnsSdResolve(resolved.stdout, instance);
@@ -354,12 +401,15 @@ async function discoverWideAreaViaTailnetDns(
   // Keep scans bounded: this is a fallback and should not block long.
   ips = ips.slice(0, 40);
 
-  const probeName = `${GATEWAY_SERVICE_TYPE}.${domain.replace(/\.$/, "")}`;
+  const zone = domain.replace(/\.$/, "");
+  const probeNames = GATEWAY_SERVICE_NAMES.map((serviceName) => `${serviceName}.${zone}`);
 
   const concurrency = 6;
   let nextIndex = 0;
   let nameserver: string | null = null;
-  let ptrs: string[] = [];
+  // The PTR answers by service name; the name the nameserver was found by is
+  // filled first, the others are asked of that nameserver below.
+  const ptrsByServiceName = new Map<string, string[]>();
 
   const worker = async () => {
     while (nameserver === null) {
@@ -376,26 +426,36 @@ async function discoverWideAreaViaTailnetDns(
       if (!ip) {
         continue;
       }
-      try {
-        const probe = await run(["dig", "+short", "+time=1", "+tries=1", `@${ip}`, probeName, "PTR"], {
-          timeoutMs: Math.max(1, Math.min(250, budget)),
-        });
-        const lines = parseDigShortLines(probe.stdout);
-        if (lines.length === 0) {
-          continue;
+      for (const [index, probeName] of probeNames.entries()) {
+        const probeBudget = remainingMs();
+        if (probeBudget <= 0 || nameserver !== null) {
+          return;
         }
-        nameserver = ip;
-        ptrs = lines;
-        return;
-      } catch {
-        // ignore
+        try {
+          const probe = await run(["dig", "+short", "+time=1", "+tries=1", `@${ip}`, probeName, "PTR"], {
+            timeoutMs: Math.max(1, Math.min(250, probeBudget)),
+          });
+          const lines = parseDigShortLines(probe.stdout);
+          if (lines.length === 0) {
+            continue;
+          }
+          if (nameserver !== null) {
+            // Another worker found one first; keep its answers with it.
+            return;
+          }
+          nameserver = ip;
+          ptrsByServiceName.set(GATEWAY_SERVICE_NAMES[index] ?? "", lines);
+          return;
+        } catch {
+          // ignore
+        }
       }
     }
   };
 
   await Promise.all(Array.from({ length: Math.min(concurrency, ips.length) }, () => worker()));
 
-  if (!nameserver || ptrs.length === 0) {
+  if (!nameserver || ptrsByServiceName.size === 0) {
     return [];
   }
   if (remainingMs() <= 0) {
@@ -403,8 +463,40 @@ async function discoverWideAreaViaTailnetDns(
   }
   const nameserverArg = `@${String(nameserver)}`;
 
+  for (const [index, serviceName] of GATEWAY_SERVICE_NAMES.entries()) {
+    const budget = remainingMs();
+    if (ptrsByServiceName.has(serviceName) || budget <= 0) {
+      continue;
+    }
+    const probe = await run(["dig", "+short", "+time=1", "+tries=1", nameserverArg, probeNames[index] ?? "", "PTR"], {
+      timeoutMs: Math.max(1, Math.min(250, budget)),
+    }).catch(() => null);
+    const lines = probe ? parseDigShortLines(probe.stdout) : [];
+    if (lines.length > 0) {
+      ptrsByServiceName.set(serviceName, lines);
+    }
+  }
+
+  const perServiceName: GatewayBonjourBeacon[][] = [];
+  for (const serviceName of GATEWAY_SERVICE_NAMES) {
+    const ptrs = ptrsByServiceName.get(serviceName) ?? [];
+    perServiceName.push(await resolveTailnetDnsPtrs({ ptrs, serviceName, domain, nameserverArg, remainingMs, run }));
+  }
+  return mergeAcrossServiceNames(perServiceName);
+}
+
+async function resolveTailnetDnsPtrs(params: {
+  ptrs: string[];
+  serviceName: string;
+  domain: string;
+  nameserverArg: string;
+  remainingMs: () => number;
+  run: typeof runCommandWithTimeout;
+}): Promise<GatewayBonjourBeacon[]> {
+  const { domain, nameserverArg, remainingMs, run } = params;
+  const instanceSuffix = new RegExp(`\\.?${escapeRegExp(params.serviceName)}\\..*$`);
   const results: GatewayBonjourBeacon[] = [];
-  for (const ptr of ptrs) {
+  for (const ptr of params.ptrs) {
     const budget = remainingMs();
     if (budget <= 0) {
       break;
@@ -413,7 +505,7 @@ async function discoverWideAreaViaTailnetDns(
     if (!ptrName) {
       continue;
     }
-    const instanceName = ptrName.replace(/\.?_playerOne-gw\._tcp\..*$/, "");
+    const instanceName = ptrName.replace(instanceSuffix, "");
 
     const srv = await run(["dig", "+short", "+time=1", "+tries=1", nameserverArg, ptrName, "SRV"], {
       timeoutMs: Math.max(1, Math.min(350, budget)),
@@ -473,7 +565,7 @@ async function discoverWideAreaViaTailnetDns(
   return results;
 }
 
-function parseAvahiBrowse(stdout: string): GatewayBonjourBeacon[] {
+function parseAvahiBrowse(stdout: string, serviceName: string): GatewayBonjourBeacon[] {
   const results: GatewayBonjourBeacon[] = [];
   let current: GatewayBonjourBeacon | null = null;
 
@@ -482,11 +574,11 @@ function parseAvahiBrowse(stdout: string): GatewayBonjourBeacon[] {
     if (!line) {
       continue;
     }
-    if (line.startsWith("=") && line.includes(GATEWAY_SERVICE_TYPE)) {
+    if (line.startsWith("=") && line.includes(serviceName)) {
       if (current) {
         results.push(current);
       }
-      const marker = ` ${GATEWAY_SERVICE_TYPE}`;
+      const marker = ` ${serviceName}`;
       const idx = line.indexOf(marker);
       const left = idx >= 0 ? line.slice(0, idx).trim() : line;
       const parts = left.split(/\s+/);
@@ -564,16 +656,18 @@ async function discoverViaAvahi(
   timeoutMs: number,
   run: typeof runCommandWithTimeout,
 ): Promise<GatewayBonjourBeacon[]> {
-  const args = ["avahi-browse", "-rt", GATEWAY_SERVICE_TYPE];
-  if (domain && domain !== "local.") {
-    // avahi-browse wants a plain domain (no trailing dot)
-    args.push("-d", domain.replace(/\.$/, ""));
-  }
-  const browse = await run(args, { timeoutMs });
-  return parseAvahiBrowse(browse.stdout).map((beacon) => ({
-    ...beacon,
-    domain,
-  }));
+  return await settledPerServiceName(async (serviceName) => {
+    const args = ["avahi-browse", "-rt", serviceName];
+    if (domain && domain !== "local.") {
+      // avahi-browse wants a plain domain (no trailing dot)
+      args.push("-d", domain.replace(/\.$/, ""));
+    }
+    const browse = await run(args, { timeoutMs });
+    return parseAvahiBrowse(browse.stdout, serviceName).map((beacon) => ({
+      ...beacon,
+      domain,
+    }));
+  });
 }
 
 export async function discoverGatewayBeacons(opts: GatewayBonjourDiscoverOpts = {}): Promise<GatewayBonjourBeacon[]> {

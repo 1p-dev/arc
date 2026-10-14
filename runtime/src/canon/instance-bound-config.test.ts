@@ -120,7 +120,7 @@ describe("the instance-bound config canon agrees with the boot seeder", () => {
       plugins: {
         allow: ["team-orchestration", "telegram"],
         load: { paths: ["/app/team-orchestration", "/app/email"] },
-        entries: { "team-orchestration": { enabled: true }, "@alfe.ai/player-one-google": { enabled: true } },
+        entries: { "team-orchestration": { enabled: true }, "@alfe.ai/openclaw-google": { enabled: true } },
         installs: { "team-orchestration": { source: "path", installPath: "/app/team-orchestration" } },
       },
     };

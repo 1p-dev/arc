@@ -1,4 +1,16 @@
-import { isSidekickPath, isSidekickViewPath, parseChatRoute, sidekickPathForChatPath } from "./chat-routes";
+import {
+  LEGACY_SIDEKICK_SURFACES,
+  normalizeLegacySidekickSurface,
+} from "../../../runtime/src/canon/legacy-names.js";
+import {
+  LEGACY_SIDEKICK_ROUTE,
+  SIDEKICK_ROUTE,
+  isSidekickPath,
+  isSidekickViewPath,
+  parseChatRoute,
+  sidekickPathForChatPath,
+  sidekickPathOnBase,
+} from "./chat-routes";
 
 /**
  * The compact presentation: one chat with all its widgets and none of the app
@@ -53,6 +65,25 @@ export const SURFACE_PARAM = "surface";
  *  a URL cannot register the window as the site-assist panel or a channel. */
 export const PRESENTATION_SURFACES = ["sidekick-desktop", "sidekick-browser"] as const;
 export type PresentationSurface = (typeof PRESENTATION_SURFACES)[number];
+
+/**
+ * Whether the window's host is an Easy Rider build: it names one of that
+ * build's surfaces (runtime/src/canon/legacy-names.ts), as every one of its
+ * windows does. That build is still installed while Sidekick waits for its
+ * signing keys (operator ruling 45), and it speaks its own dialect: its panel
+ * lives under the old base and its extension knows only the old frame
+ * messages. `search` is the window's query, which carries the surface on every
+ * navigation (`withPresentationSearch`).
+ */
+export function isLegacySidekickHost(search: string): boolean {
+  const surface = new URLSearchParams(search).get(SURFACE_PARAM)?.trim() ?? "";
+  return Object.prototype.hasOwnProperty.call(LEGACY_SIDEKICK_SURFACES, surface);
+}
+
+/** The panel's base for a window whose query is `search`: the old one for an Easy Rider host. */
+export function sidekickBaseForSearch(search: string): string {
+  return isLegacySidekickHost(search) ? LEGACY_SIDEKICK_ROUTE : SIDEKICK_ROUTE;
+}
 
 /**
  * The environment identifiers the host may report, matching the runtime's
@@ -161,7 +192,9 @@ export function parsePresentation(pathname: string, search: string): Presentatio
         : pathname !== "/" && !isSidekickPath(pathname) && parseChatRoute(pathname).kind !== "outside";
   if (!onOwnRoute) return NO_PRESENTATION;
 
-  const surfaceParam = params.get(SURFACE_PARAM)?.trim() ?? "";
+  // An Easy Rider build names its surfaces by their old names; each is the
+  // Sidekick surface it now is.
+  const surfaceParam = normalizeLegacySidekickSurface(params.get(SURFACE_PARAM)?.trim() ?? "");
   const surface = (PRESENTATION_SURFACES as readonly string[]).includes(surfaceParam)
     ? (surfaceParam as PresentationSurface)
     : null;
@@ -214,8 +247,13 @@ export function withPresentationSearch(target: string, search: string): string {
   // itself is rebased onto `/sidekick` rather than followed off the panel. A
   // target that is not a chat route at all is left alone; nothing in the chat
   // page builds one.
+  //
+  // An Easy Rider build keeps its panel on the old base and sends any other
+  // path to the browser, so a panel it hosts is rebased onto that one instead.
   const path =
-    value === SIDEBAR_PRESENTATION ? (sidekickPathForChatPath(rawPath) ?? rawPath) : rawPath;
+    value === SIDEBAR_PRESENTATION
+      ? sidekickPathOnBase(sidekickPathForChatPath(rawPath) ?? rawPath, sidekickBaseForSearch(search))
+      : rawPath;
   const params = new URLSearchParams(query);
   for (const key of PRESENTATION_PARAMS) {
     const value = carried.get(key);

@@ -4,6 +4,7 @@ import { moveSourceSidePeerId } from "../full-contracts.js";
 import {
   MOVE_SIGNATURE_WINDOW_MS,
   MoveNonceCache,
+  carriesMoveAuth,
   decodeMovePuller,
   encodeMovePuller,
   moveKeyId,
@@ -102,6 +103,34 @@ describe("move request signatures", () => {
     // A key signed with the right key id but the wrong key.
     const [prefix] = headers[MOVE_AUTH_HEADER].split(";s=");
     expect(verify(request({ ...headers, [MOVE_AUTH_HEADER]: `${prefix};s=${"A".repeat(43)}` }), null)).toBeNull();
+  });
+
+  it("sends our header names only, and reads a request under any spelling", () => {
+    const body = Buffer.from("receipt");
+    const puller = { peerId: "new-peer", label: "new.example.test" };
+    const headers = signMoveRequest({
+      key: KEY,
+      keyId: KEY_ID,
+      method: "POST",
+      url: URL_,
+      claim: CLAIM,
+      body,
+      puller,
+      now: NOW,
+    });
+    // No build from before the rename is supported, so nothing goes out under an old name.
+    expect(Object.keys(headers).every((name) => name.startsWith("x-player-one-"))).toBe(true);
+
+    // The names are outside the signature: the same request under the old names still verifies.
+    const renamed = Object.fromEntries(
+      Object.entries(headers).map(([name, value]) => [name.replace(/^x-player-one-/u, "x-easy-"), value]),
+    );
+    expect(carriesMoveAuth(request(renamed))).toBe(true);
+    expect(verify(request(renamed), body)).toEqual({ keyId: KEY_ID, peerId: `code:${KEY_ID}`, claim: CLAIM, puller });
+
+    // Ours is read first, so a tampered claim under our name is refused.
+    expect(verify(request({ ...headers, [MOVE_CLAIM_HEADER]: newMoveToken() }), body)).toBeNull();
+    expect(carriesMoveAuth(request({}))).toBe(false);
   });
 
   it("reads a puller header back, and refuses one it did not write", () => {

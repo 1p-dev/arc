@@ -50,7 +50,7 @@ Omitting `port` registers a background service: supervised and autostarted like 
 
 Interactive wiring is on by default for a `mount`, and skipped by `interactive: false` or by a registration that captured no session key. With it on, the entry stores a second secret and the `sessionKey` of the agent that made the mount, and the route serves two paths that never touch disk:
 
-- `GET /__files__/<id>/__player_one.js`: the shim, generated per mount with the post token in a module-local variable rather than on the object. It defines `window.Player One` with `message(text, data)`, `reply(text, data)` and the raw `post({ kind, text, data })`.
+- `GET /__files__/<id>/__1p.js`: the shim, generated per mount with the post token in a module-local variable rather than on the object. It defines `window.PlayerOne` with `message(text, data)`, `reply(text, data)` and the raw `post({ kind, text, data })`.
 - `POST /__files__/<id>/__post__`: the receiving end, and the only path on the mount that accepts POST.
 
 A post must reach a mount that has wiring, come from the same origin, carry the matching `X-Player-One-Post-Token` (compared in constant time), stay under 256 KB, parse as JSON and name `kind` as `message` or `reply`. Each failure has its own status code.

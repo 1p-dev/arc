@@ -388,6 +388,28 @@ describe("the catalogue refresh", () => {
     expect(currentCatalogue().news).toBe("Nothing moved; this revision only carries news.");
   });
 
+  // The catalogue's signing key changed with the rename to Player One, so a
+  // mirror still signed with the old key is refused. The refresher must say so
+  // once and keep the catalogue in hand, check after check.
+  it("logs an index signed by another key once across repeated checks, and keeps the catalogue in hand", async () => {
+    const other = new FakeSite(generateKeyPairSync("ed25519").privateKey);
+    other.publish(sourcesAt(bundledCatalogue().revision + 1));
+    const refresher = startCatalogueRefresher({ ...deps(), fetch: other.fetch }, log, { intervalMs: 60_000 });
+    try {
+      for (let check = 0; check < 3; check += 1) {
+        expect(await refresher.checkNow()).toEqual({
+          outcome: "refused",
+          reason: "the index signature does not verify",
+        });
+      }
+      expect(log.warn).toHaveBeenCalledTimes(1);
+      expect(log.warn.mock.calls[0]?.[0]).toContain("the index signature does not verify");
+      expect(currentCatalogue()).toBe(bundledCatalogue());
+    } finally {
+      refresher.stop();
+    }
+  });
+
   it("logs a failed fetch once, and never throws", async () => {
     const refresher = startCatalogueRefresher(
       { ...deps(), fetch: () => Promise.reject(new Error("network is down")) },

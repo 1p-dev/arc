@@ -670,6 +670,34 @@ describe("flow provider runtime", () => {
     expect(revokedProviderCapabilities).toContain("provider-capability-1");
   });
 
+  it("sets the names an older build gave a provider beside the new ones (rulings 45 and 46)", async () => {
+    // Provider code is the agent's own, written against whichever names the
+    // build of the day set, and it carries no build version to tell them apart.
+    writeProvider("imap-inbox", "draft");
+    writeProviderScript("imap-inbox", [
+      "const env = process.env;",
+      "const same = (legacy, current) => Boolean(env[legacy]) && env[legacy] === env[current];",
+      "console.log(JSON.stringify({",
+      "  workspace: same('EASY_WORKSPACE_ID', 'PLAYER_ONE_WORKSPACE_ID'),",
+      "  url: same('EASY_RUNTIME_GATEWAY_URL', 'PLAYER_ONE_RUNTIME_GATEWAY_URL'),",
+      "  capability: same('EASY_RUNTIME_GATEWAY_CAPABILITY', 'PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY'),",
+      "}));",
+    ].join("\n"));
+
+    const api = makeApi();
+    const provider = (await api.call("flow.providers.list", { workspaceId: "ws_test" })).payload.providers[0];
+    const sampled = await api.call("flow.providers.sample", { providerId: provider.id });
+    const run = await waitForProviderRun(api, sampled.payload.run.id, "completed");
+
+    expect(JSON.parse(run.stdout)).toEqual({ workspace: true, url: true, capability: true });
+    expect(preparedProviderEnvironments.at(-1)).toMatchObject({
+      PLAYER_ONE_WORKSPACE_ID: "ws_test",
+      EASY_WORKSPACE_ID: "ws_test",
+      PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: "elrc_test_1",
+      EASY_RUNTIME_GATEWAY_CAPABILITY: "elrc_test_1",
+    });
+  });
+
   it("starts active provider artifacts and lets them emit events through the local bridge", async () => {
     writeProvider("imap-inbox", "draft");
     writeProviderScript("imap-inbox", [

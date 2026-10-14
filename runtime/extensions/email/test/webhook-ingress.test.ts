@@ -123,6 +123,32 @@ describe("email webhook handler", () => {
     expect(ingest.mock.calls[0]?.[1]?.toString()).toBe(RAW);
   });
 
+  it("takes the token under the header names a relay set up before the rename sends (ruling 45)", async () => {
+    process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
+    const route = handler({ type: "env", name: "EMAIL_HOOK_SECRET" });
+    // Literal on purpose: what an already-configured relay keeps sending.
+    for (const name of ["x-easy-email-token", "x-openclaw-email-token"]) {
+      const res = response();
+      await route(request({ body: RAW, headers: { [name]: "s3cret-value" } }), res);
+      expect(res.statusCode, name).toBe(200);
+    }
+    // The old name is the same check, not a weaker one.
+    const wrong = response();
+    await route(request({ body: RAW, headers: { "x-easy-email-token": "wrong" } }), wrong);
+    expect(wrong.statusCode).toBe(401);
+    // Ours is read first: a wrong token under it is not rescued by a right one under the old name.
+    const shadowed = response();
+    await route(
+      request({
+        body: RAW,
+        headers: { "x-player-one-email-token": "wrong", "x-easy-email-token": "s3cret-value" },
+      }),
+      shadowed,
+    );
+    expect(shadowed.statusCode).toBe(401);
+    expect(ingest).toHaveBeenCalledTimes(2);
+  });
+
   it("reports a pipeline rejection with its stage rather than failing the request", async () => {
     process.env.EMAIL_HOOK_SECRET = "s3cret-value"; // secret-scan-ok -- test fixture
     ingest.mockResolvedValue({

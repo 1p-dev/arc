@@ -253,6 +253,58 @@ describe("voice media store", () => {
     verified.close();
   });
 
+  // An older build kept its recordings in a database of its own name
+  // (LEGACY_UI_VOICE_MEDIA_DATABASE_NAME, operator ruling 45). A recording
+  // never sent is the person's own words: it moves on first open, chunks and
+  // all, and the old database goes only once it has.
+  it("moves the recordings an older build kept into its database on first open", async () => {
+    const indexedDB = new IDBFactory();
+    const old = createVoiceMediaStore({
+      indexedDB,
+      databaseName: "legacy-voice",
+      legacyDatabaseName: null,
+      randomId: () => "recording-old",
+    });
+    const job = await old.createJob({ ownerId: "agent:main", sessionKey: "agent:main:chat-9", mimeType: "audio/webm" });
+    await old.appendChunk(job.id, { sequence: 0, blob: new Blob(["kept "], { type: "audio/webm" }) });
+    await old.appendChunk(job.id, { sequence: 1, blob: new Blob(["words"], { type: "audio/webm" }) });
+    await old.finaliseJob(job.id);
+    old.close();
+
+    const store = createVoiceMediaStore({ indexedDB, databaseName: "current-voice", legacyDatabaseName: "legacy-voice" });
+    expect(await store.getJob(job.id)).toMatchObject({ id: job.id, status: "ready", chunkCount: 2 });
+    expect(await readBlobText(await store.reconstructBlob(job.id))).toBe("kept words");
+    expect((await store.listByOwner("agent:main")).map((entry) => entry.id)).toEqual([job.id]);
+    store.close();
+
+    const names = (await indexedDB.databases()).map((database) => database.name);
+    expect(names).toContain("current-voice");
+    expect(names).not.toContain("legacy-voice");
+  });
+
+  it("keeps its own copy of a job over the old one, and creates no old database when there is none", async () => {
+    const indexedDB = new IDBFactory();
+    const current = createVoiceMediaStore({ indexedDB, databaseName: "current-voice", legacyDatabaseName: null, randomId: () => "same" });
+    const mine = await current.createJob({ ownerId: "agent:main", sessionKey: "agent:main:chat-1", mimeType: "audio/webm" });
+    await current.appendChunk(mine.id, { sequence: 0, blob: new Blob(["newer"], { type: "audio/webm" }) });
+    current.close();
+    const old = createVoiceMediaStore({ indexedDB, databaseName: "legacy-voice", legacyDatabaseName: null, randomId: () => "same" });
+    const theirs = await old.createJob({ ownerId: "agent:main", sessionKey: "agent:main:chat-1", mimeType: "audio/webm" });
+    await old.appendChunk(theirs.id, { sequence: 0, blob: new Blob(["older"], { type: "audio/webm" }) });
+    await old.appendChunk(theirs.id, { sequence: 1, blob: new Blob([" and more"], { type: "audio/webm" }) });
+    old.close();
+
+    const store = createVoiceMediaStore({ indexedDB, databaseName: "current-voice", legacyDatabaseName: "legacy-voice" });
+    expect(await readBlobText(await store.reconstructBlob("same"))).toBe("newer");
+    store.close();
+
+    const fresh = new IDBFactory();
+    const empty = createVoiceMediaStore({ indexedDB: fresh, databaseName: "current-voice", legacyDatabaseName: "never-there" });
+    expect(await empty.listByOwner("agent:main")).toEqual([]);
+    empty.close();
+    expect((await fresh.databases()).map((database) => database.name)).toEqual(["current-voice"]);
+  });
+
   it("rejects capture when durable browser storage is unavailable", async () => {
     const store = createVoiceMediaStore({ indexedDB: null });
 

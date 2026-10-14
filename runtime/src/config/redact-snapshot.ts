@@ -1,4 +1,5 @@
 import JSON5 from "json5";
+import { LEGACY_REDACTED_SENTINELS } from "../canon/legacy-names.js";
 import { createSubsystemLogger } from "../logging/subsystem.js";
 import { stripUrlUserInfo } from "../shared/net/url-userinfo.js";
 import { replaceSensitiveValuesInRaw, shouldFallbackToStructuredRawRedaction } from "./redact-snapshot.raw.js";
@@ -73,6 +74,17 @@ function isExplicitlyNonSensitivePath(hints: ConfigUiHints | undefined, paths: s
  * round-trip through the Web UI does not corrupt credentials.
  */
 export const REDACTED_SENTINEL = "__PLAYER_ONE_REDACTED__";
+
+/**
+ * Whether a value written back is a redaction sentinel: ours, or the one an
+ * older build sent (operator ruling 45). A UI tab opened before the upgrade,
+ * or a config copied out of an old transcript, sends the old one back, and it
+ * must restore the stored secret as ours does rather than be saved as the
+ * secret. Only the write side reads it; redaction writes ours.
+ */
+export function isRedactedSentinel(value: unknown): boolean {
+  return value === REDACTED_SENTINEL || (typeof value === "string" && LEGACY_REDACTED_SENTINELS.includes(value));
+}
 
 // ConfigUiHints' keys look like this:
 // - path.subpath.key (nested objects)
@@ -497,7 +509,7 @@ function restoreSecretRefIdOrThrow(params: {
 }): Record<string, unknown> {
   const original = toObjectRecord(params.original);
   const originalId = original.id;
-  if (typeof originalId !== "string" || originalId === REDACTED_SENTINEL) {
+  if (typeof originalId !== "string" || isRedactedSentinel(originalId)) {
     if (!suppressRestoreWarnings) {
       log.warn(`Cannot un-redact secret reference ${params.path} as it has no stored id`);
     }
@@ -512,7 +524,7 @@ function isRedactedSecretRef(value: unknown): value is Record<string, unknown> &
     value !== null &&
     !Array.isArray(value) &&
     isSecretRefShape(value as Record<string, unknown>) &&
-    (value as Record<string, unknown>).id === REDACTED_SENTINEL
+    isRedactedSentinel((value as Record<string, unknown>).id)
   );
 }
 
@@ -555,7 +567,7 @@ function restoreArrayItemWithLookup(params: {
   path: string;
   hints: ConfigUiHints;
 }): unknown {
-  if (params.item === REDACTED_SENTINEL) {
+  if (isRedactedSentinel(params.item)) {
     return params.originalArray[params.index];
   }
   return restoreRedactedValuesWithLookup(
@@ -577,7 +589,7 @@ function restoreArrayItemWithGuessing(params: {
   if (
     !isExplicitlyNonSensitivePath(params.hints, [params.path]) &&
     isSensitivePath(params.path) &&
-    params.item === REDACTED_SENTINEL
+    isRedactedSentinel(params.item)
   ) {
     return params.originalArray[params.index];
   }
@@ -655,7 +667,7 @@ function restoreRedactedValuesWithLookup(
     for (const candidate of [path, wildcardPath]) {
       if (lookup.has(candidate)) {
         matched = true;
-        if (value === REDACTED_SENTINEL && (hints[candidate]?.sensitive === true || isUserInfoUrlPath(path))) {
+        if (isRedactedSentinel(value) && (hints[candidate]?.sensitive === true || isUserInfoUrlPath(path))) {
           result[key] = restoreOriginalValueOrThrow({ key, path: candidate, original: orig });
         } else if (typeof value === "object" && value !== null) {
           result[key] = restoreRedactedValuesWithLookup(value, orig[key], lookup, candidate, hints);
@@ -665,7 +677,7 @@ function restoreRedactedValuesWithLookup(
     }
     if (!matched) {
       const markedNonSensitive = isExplicitlyNonSensitivePath(hints, [path, wildcardPath]);
-      if (!markedNonSensitive && value === REDACTED_SENTINEL && (isSensitivePath(path) || isUserInfoUrlPath(path))) {
+      if (!markedNonSensitive && isRedactedSentinel(value) && (isSensitivePath(path) || isUserInfoUrlPath(path))) {
         result[key] = restoreOriginalValueOrThrow({ key, path, original: orig });
       } else if (typeof value === "object" && value !== null) {
         result[key] = restoreRedactedValuesGuessing(value, orig[key], path, hints);
@@ -708,7 +720,7 @@ function restoreRedactedValuesGuessing(
     const wildcardPath = prefix ? `${prefix}.*` : "*";
     if (
       !isExplicitlyNonSensitivePath(hints, [path, wildcardPath]) &&
-      value === REDACTED_SENTINEL &&
+      isRedactedSentinel(value) &&
       (isSensitivePath(path) || isUserInfoUrlPath(path))
     ) {
       result[key] = restoreOriginalValueOrThrow({ key, path, original: orig });

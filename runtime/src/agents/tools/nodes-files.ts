@@ -28,11 +28,17 @@ import fs from "node:fs/promises";
 import * as path from "node:path";
 import { resolveCliName } from "../../cli/cli-name.js";
 import { asBoolean, asNumber, asRecord, asString, resolveTempPathParts } from "../../cli/nodes-media-utils.js";
-import { SIDEKICK_FILE_ACCESS, SIDEKICK_VERBS_BY_TOOL, type SidekickFileAccess } from "../../infra/sidekick-contract.js";
+import {
+  SIDEKICK_FILE_ACCESS,
+  SIDEKICK_VERBS_BY_TOOL,
+  type SidekickFileAccess,
+} from "../../infra/sidekick-contract.js";
 import { sidekickModeNeededFor } from "../../infra/sidekick-mode.js";
 import { formatCount } from "../bash-tools.exec-node-output.js";
 import {
+  sidekickCodeInMessage,
   sidekickDetailInMessage,
+  sidekickRefusalCode,
   sidekickRefusalDetails,
   sidekickRefusalTool,
   sidekickScreenFailureText,
@@ -428,8 +434,8 @@ export function sidekickFilesFailureText(params: {
   /** The root a read-only refusal names, from `details.root`. */
   root?: string;
 }): string | null {
-  const code = params.code?.trim();
-  if (!code?.startsWith("SIDEKICK_")) {
+  const code = sidekickRefusalCode(params.code);
+  if (!code) {
     return null;
   }
   const said = params.message?.trim();
@@ -513,7 +519,7 @@ export function sidekickFilesMessageFailure(
   needs?: string,
   roots?: string,
 ): string | null {
-  const match = message.match(/SIDEKICK_[A-Z_]+/);
+  const match = sidekickCodeInMessage(message);
   if (!match) {
     return null;
   }

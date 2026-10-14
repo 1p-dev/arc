@@ -31,6 +31,29 @@ type MigrationGrantSpec = {
 
 const ENVIRONMENT_SOURCE_TYPES = new Set(["process-env", "config-env"]);
 
+/** Every source id `candidate` may be filed under: its own first, then an older build's. */
+export function candidateSourceIds(candidate: VaultMigrationCandidate): string[] {
+  return [candidate.sourceId, ...(candidate.legacySourceIds ?? [])];
+}
+
+/**
+ * The item an earlier run imported `candidate` as, and the source id it was
+ * found under: the candidate's own, or one an older build stamped.
+ */
+export async function findImportedCandidateItem(
+  service: VaultService,
+  context: VaultAuthorizationContext,
+  candidate: VaultMigrationCandidate,
+): Promise<{ item: VaultStoredItem; sourceId: string } | undefined> {
+  for (const sourceId of candidateSourceIds(candidate)) {
+    const item = await service.findImportedItem(context, sourceId);
+    if (item) {
+      return { item, sourceId };
+    }
+  }
+  return undefined;
+}
+
 function candidateSource(candidate: VaultMigrationCandidate) {
   return {
     sourceType: candidate.sourceType,
@@ -206,7 +229,8 @@ export async function importVaultMigrationCandidate(
   candidate: VaultMigrationCandidate,
 ): Promise<VaultMigrationImportRecord> {
   try {
-    const existing = await runtime.service.findImportedItem(runtime.context, candidate.sourceId);
+    const found = await findImportedCandidateItem(runtime.service, runtime.context, candidate);
+    const existing = found?.item;
     const sameMaterial = await runtime.service.findItemsWithMaterial(runtime.context, candidate.material);
     const sameKeyCanonical = sameMaterial.find((item) =>
       isSameEnvironmentKey(item, candidate, runtime.context.projectId),
@@ -250,7 +274,7 @@ export async function importVaultMigrationCandidate(
         await runtime.service.updateItemMetadata(
           runtime.context,
           existing.id,
-          removeVaultProvenanceSource(existing.metadata, candidate.sourceId),
+          removeVaultProvenanceSource(existing.metadata, found?.sourceId ?? candidate.sourceId),
         );
         item = await runtime.service.createItem(runtime.context, {
           metadata,

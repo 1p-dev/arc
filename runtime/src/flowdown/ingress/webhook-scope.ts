@@ -1,3 +1,4 @@
+import { normalizeLegacySecretRef } from "../../canon/legacy-names.js";
 import type { FlowTriggerSubscription } from "../store/trigger-registry.js";
 import { type WebhookIngressExpectation } from "./contract.js";
 
@@ -116,7 +117,13 @@ function providerRuntimeEventScope(declaration: Record<string, unknown>): string
   return uniqueStrings(declaration.eventTypes);
 }
 
-function isVaultRef(value: unknown): boolean {
+/**
+ * Read through the legacy registry: a flow compiled before the rename carries a
+ * ref with an old provider (`LEGACY_REF_PROVIDERS`) in its declaration, which
+ * stays as compiled because the trigger id is hashed over it.
+ */
+function isVaultRef(configured: unknown): boolean {
+  const value = normalizeLegacySecretRef(configured);
   if (!isPlainObject(value)) {
     return false;
   }

@@ -7,6 +7,7 @@ import {
   resolveConversationBindingRecord,
   unbindConversationBindingRecord,
 } from "../bindings/records.js";
+import { LEGACY_CODEX_PLUGIN_SESSION_PREFIXES } from "../canon/legacy-names.js";
 import { expandHomePrefix } from "../infra/home-dir.js";
 import { writeJsonAtomic } from "../infra/json-files.js";
 import { type ConversationRef } from "../infra/outbound/session-binding-service.js";
@@ -27,10 +28,6 @@ const APPROVALS_PATH = "~/.1p/plugin-binding-approvals.json";
 const PLUGIN_BINDING_CUSTOM_ID_PREFIX = "pluginbind";
 const PLUGIN_BINDING_OWNER = "plugin";
 const PLUGIN_BINDING_SESSION_PREFIX = "plugin-binding";
-const LEGACY_CODEX_PLUGIN_SESSION_PREFIXES = [
-  "player-one-app-server:thread:",
-  "player-one-codex-app-server:thread:",
-] as const;
 
 // Runtime plugin conversation bindings are approval-driven and distinct from
 // configured channel bindings compiled from config.

@@ -20,11 +20,13 @@ import {
   VOICE_START_PROOF_LABEL,
   deriveVoiceBotCredential,
 } from "../voice/gateway-identity.js";
+import { MATRIX_CRYPTO_DATABASE_PREFIX } from "./legacy-names.js";
 import {
   APNS_RELAY_DEVICE_ID_HEADER,
   APNS_RELAY_SIGNATURE_HEADER,
   APNS_RELAY_SIGNED_AT_HEADER,
   WIRE_HEADER_NAMES,
+  isWireHeaderName,
 } from "./wire-headers.js";
 
 /**
@@ -73,6 +75,7 @@ const HELD: ReadonlyArray<readonly [owner: string, actual: string, expected: str
   ["canon/wire-headers.ts APNS_RELAY_SIGNED_AT_HEADER", APNS_RELAY_SIGNED_AT_HEADER, "x-openclaw-gateway-signed-at-ms"],
   ["vault/managed-items.ts LEGACY_MANAGED_GROQ_PROFILE_ID", LEGACY_MANAGED_GROQ_PROFILE_ID, "groq:easy-infrastructure"],
   ["flowdown/store/trigger-registry.ts FLOW_TRIGGER_ID_STATE_DIRNAME", FLOW_TRIGGER_ID_STATE_DIRNAME, ".openclaw"],
+  ["canon/legacy-names.ts MATRIX_CRYPTO_DATABASE_PREFIX", MATRIX_CRYPTO_DATABASE_PREFIX, "openclaw-matrix-"],
 ];
 
 const hex = (value: string) => Buffer.from(value, "utf8").toString("hex");
@@ -163,6 +166,8 @@ describe("what each held name protects still reads", () => {
   it("keeps the relay's own header names out of our header family", () => {
     for (const name of [APNS_RELAY_DEVICE_ID_HEADER, APNS_RELAY_SIGNATURE_HEADER, APNS_RELAY_SIGNED_AT_HEADER]) {
       expect(WIRE_HEADER_NAMES).not.toContain(name);
+      // The family filters take the old `x-openclaw-` prefix from older callers; not these.
+      expect(isWireHeaderName(name), name).toBe(false);
     }
   });
 });
@@ -172,6 +177,14 @@ describe("copies outside the runtime's import graph agree", () => {
     const source = readSource(repoRoot, "services/voice-bot/src/voice_bot/auth.py");
     expect(source).toContain(`TUNNEL_CREDENTIAL_LABEL = "${VOICE_BOT_CREDENTIAL_LABEL}"`);
     expect(source).toContain(`START_PROOF_LABEL = "${VOICE_START_PROOF_LABEL}"`);
+  });
+
+  it("the Matrix extension opens its crypto stores under the held prefix, and uses it", () => {
+    const source = readSource(runtimeRoot, "extensions/matrix/src/matrix/client/create-client.ts");
+    expect(source).toContain(`export const MATRIX_CRYPTO_DATABASE_PREFIX = "${MATRIX_CRYPTO_DATABASE_PREFIX}";`);
+    expect(source).toContain(
+      "const cryptoDatabasePrefix = `${MATRIX_CRYPTO_DATABASE_PREFIX}${storagePaths.accountKey}-${storagePaths.tokenHash}`;",
+    );
   });
 
   it("the Mattermost extension signs its buttons under the held key, and uses it", () => {

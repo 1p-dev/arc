@@ -20,6 +20,7 @@ import { NotesProvider } from "./contexts/NotesContext";
 import { PresentationProvider } from "./contexts/PresentationContext";
 import { SidekickRouteGuard } from "./components/sidekick/SidekickRouteGuard";
 import { SidekickFrameBridge } from "./components/sidekick/SidekickFrameBridge";
+import { LEGACY_SIDEKICK_ROUTE, LEGACY_SIDEKICK_VIEW_ROUTE } from "./lib/chat-routes";
 import { PageSubtitleProvider } from "./contexts/PageSubtitleContext";
 import { SessionProvider } from "./contexts/SessionContext";
 import { ClipboardProvider } from "./contexts/ClipboardContext";
@@ -308,6 +309,10 @@ const appRoutes = (
         as an agent id. */}
     <Route path="/sidekick/view" element={<SidekickView />} />
     <Route path="/sidekick/*" element={<SidekickPanel />} />
+    {/* The same two pages under the base an Easy Rider build
+        still loads (chat-routes.ts, LEGACY_SIDEKICK_ROUTE). */}
+    <Route path={LEGACY_SIDEKICK_VIEW_ROUTE} element={<SidekickView />} />
+    <Route path={`${LEGACY_SIDEKICK_ROUTE}/*`} element={<SidekickPanel />} />
     <Route path="/test-bootstrap" element={<TestBootstrapChat />} />
     <Route path="*" element={<NotFound />} />
   </Routes>

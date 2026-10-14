@@ -24,6 +24,7 @@ import {
   createBackupStatusTool,
   type BackupStatusReadPaths,
   restoreImportLink,
+  scrubBackupStatusText,
   type BackupStatusSnapshot,
 } from "./status-tool.js";
 
@@ -197,6 +198,18 @@ describe("backup_status: who may call it", () => {
 });
 
 describe("backup_status: never a passphrase, code, token or secret", () => {
+  it("scrubs a move code minted by an instance from before the rename as well (ruling 45)", () => {
+    // Literal on purpose: the prefix an old build mints. Its code carries a
+    // live secret just the same, and this build reads it.
+    const old = "easy-move-1.eyJ1IjoiaHR0cHM6Ly9vbGQuZXhhbXBsZS50ZXN0In0canarycode";
+    const scrubbed = scrubBackupStatusText(`pull stopped at ${old}; retry with ${MOVE_CODE}`);
+    expect(scrubbed).not.toContain("canarycode");
+    expect(scrubbed).not.toContain("easy-move-1.");
+    expect(scrubbed).not.toContain(MOVE_CODE_PREFIX);
+    // Control: text that only looks alike stays.
+    expect(scrubBackupStatusText("easy-move-1x and easy-move-2.abc")).toBe("easy-move-1x and easy-move-2.abc");
+  });
+
   it("copies only the contract's fields, whatever the records carry", async () => {
     const tool = createBackupStatusTool({ read: poisonedSnapshot });
     const result = await tool.execute("call-1", {});

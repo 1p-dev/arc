@@ -9,7 +9,7 @@ export const DEFAULT_REPORT_OUTPUT_ALLOWANCE_TOKENS = 15_000;
 export const COMPACTOR_OUTPUT_FRAMING_ALLOWANCE_TOKENS = 64;
 export const MIN_COMPACTOR_SOURCE_INPUT_RATIO = 0.2;
 
-export const COMPACTION_MECHANISMS = ["local_playerOne", "manual", "overflow_recovery", "openai_server"] as const;
+export const COMPACTION_MECHANISMS = ["local_player_one", "manual", "overflow_recovery", "openai_server"] as const;
 
 export type CompactionMechanism = (typeof COMPACTION_MECHANISMS)[number];
 

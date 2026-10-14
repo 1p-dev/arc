@@ -534,6 +534,71 @@ describe("LLM proxying", () => {
     }
   });
 
+  it("forwards an older voice-bot's headers under the names the endpoint reads first (ruling 45)", async () => {
+    // Literal on purpose: what a voice-bot from before the rename sends, and
+    // what a current one sends beside ours for gateways still on the old build.
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-legacy",
+          method: "llm.chat",
+          headers: {
+            "x-easy-session-key": "agent:main:voice:1",
+            "x-openclaw-session-key": "agent:main:voice:1",
+            "x-easy-agent-id": "support",
+            "x-openclaw-transport": "voice",
+            "x-easy-voice-model": "gpt-4o-realtime",
+            "x-easy-routing-surface": "api",
+          },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
+      expect(headers["x-player-one-session-key"]).toBe("agent:main:voice:1");
+      expect(headers["x-player-one-agent-id"]).toBe("support");
+      expect(headers["x-player-one-transport"]).toBe("voice");
+      expect(headers["x-player-one-voice-model"]).toBe("gpt-4o-realtime");
+      // Ours still wins over a peer's old-spelled surface.
+      expect(headers["x-player-one-routing-surface"]).toBe("voice");
+      expect(Object.keys(headers).filter((name) => /^x-(easy|openclaw)-/i.test(name))).toEqual([]);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("prefers our spelling when a current voice-bot sends every spelling with different values", async () => {
+    const fetchMock = vi.fn(async (_url: string, _init?: RequestInit) => new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    try {
+      const { socket } = connected();
+      socket.emit(
+        "message",
+        JSON.stringify({
+          type: "request",
+          id: "llm-both",
+          method: "llm.chat",
+          headers: {
+            "x-openclaw-session-key": "older",
+            "x-easy-session-key": "old",
+            "x-player-one-session-key": "new",
+          },
+          body: { stream: false },
+        }),
+      );
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled());
+      const headers = fetchMock.mock.calls[0][1]!.headers as Record<string, string>;
+      expect(headers["x-player-one-session-key"]).toBe("new");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("keeps its own auth and routing surface when a peer sends the same names", async () => {
     // Widening the copy filter to the Player One family let a tunnel peer name
     // `x-player-one-routing-surface`; ours is applied last so it still wins.

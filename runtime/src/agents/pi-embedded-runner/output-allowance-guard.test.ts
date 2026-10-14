@@ -57,7 +57,7 @@ describe("output allowance guard", () => {
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.onPause).toHaveBeenCalledOnce();
     expect(harness.scheduler.getPendingRequest()).toMatchObject({
-      mechanism: "local_playerOne",
+      mechanism: "local_player_one",
       cause: "output_allowance_exhausted",
       boundaries,
     });
@@ -87,7 +87,9 @@ describe("output allowance guard", () => {
     const harness = createHarness();
     const nearlyFull: Context = { systemPrompt: "x".repeat(26_000), messages: [] };
 
-    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(PlayerOneCompactionSafeSeamPause);
+    expect(() => harness.wrapped(model, nearlyFull, { maxTokens: 2_048 })).toThrowError(
+      PlayerOneCompactionSafeSeamPause,
+    );
     expect(harness.providerCall).not.toHaveBeenCalled();
     expect(harness.scheduler.getPendingRequest()).toMatchObject({
       cause: "output_allowance_exhausted",

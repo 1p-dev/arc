@@ -50,19 +50,20 @@ import { DEFAULT_UPLOAD_DIR, resolveExistingPathsWithinRoot } from "../../browse
 import { getBrowserProfileCapabilities } from "../../browser/profile-capabilities.js";
 import { applyBrowserProxyPaths, persistBrowserProxyFiles } from "../../browser/proxy-files.js";
 import { cdpRelayProfileName } from "../../browser/relay-profiles.js";
-import {
-  chatBelongsInPersonsBrowser,
-  chatIsLiveInPersonsBrowser,
-  chooseSidekickBrowserNodeForChat,
-  noteChatWorkedInPersonsBrowser,
-} from "../../browser/sidekick-browser-choice.js";
 import type { NativeBrowserRuntimeInfo } from "../../browser/server-context.js";
 import {
   claimTrackedTargetForSession,
   trackSessionBrowserTab,
   untrackSessionBrowserTab,
 } from "../../browser/session-tab-registry.js";
+import {
+  chatBelongsInPersonsBrowser,
+  chatIsLiveInPersonsBrowser,
+  chooseSidekickBrowserNodeForChat,
+  noteChatWorkedInPersonsBrowser,
+} from "../../browser/sidekick-browser-choice.js";
 import { DEFAULT_BROWSER_TRANSPORT_TIMEOUT_MS, resolveBrowserTransportTimeoutMs } from "../../browser/timeouts.js";
+import { normalizeLegacySidekickErrorCode } from "../../canon/legacy-names.js";
 import { loadConfig } from "../../config/config.js";
 import { NODE_BROWSER_CDP_COMMAND } from "../../infra/node-commands.js";
 import { sidekickChatToken } from "../../infra/sidekick-chat-token.js";
@@ -718,7 +719,12 @@ function createBrowserNodeInvoke(nodeId: string): CdpRelayNodeInvoke {
     } catch (err) {
       const code = readNodeErrorCode(err);
       const message = err instanceof Error ? err.message : String(err);
-      return { ok: false, error: { code, message: withoutLeadingCode(message, code) } };
+      // An Easy Rider build's refusal code reads as the Sidekick one it now is;
+      // the message loses the code as the node wrote it.
+      return {
+        ok: false,
+        error: { code: normalizeLegacySidekickErrorCode(code), message: withoutLeadingCode(message, code) },
+      };
     }
   };
 }
@@ -1495,7 +1501,11 @@ export function createBrowserTool(opts?: {
               // for. Anything else is their refusal or a real failure and is
               // passed straight up, as is everything when a caller debugging
               // this browser asked to be held to the extension's own routes.
-              if (relayRefusal || holdToProxy || readNodeErrorCode(err) !== SIDEKICK_UNKNOWN_COMMAND) {
+              if (
+                relayRefusal ||
+                holdToProxy ||
+                normalizeLegacySidekickErrorCode(readNodeErrorCode(err)) !== SIDEKICK_UNKNOWN_COMMAND
+              ) {
                 throw err;
               }
               return await runOverRelay(await relayFor(nodeTarget, request), request);

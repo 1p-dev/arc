@@ -21,6 +21,9 @@ export { hasCoreInteractiveHandler } from "../plugins/interactive-core.js";
 // (operator ruling 45). The extensions cannot import the canon directly.
 export {
   LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS,
+  LEGACY_MSTEAMS_BUTTON_VALUE_KEYS,
+  LEGACY_MSTEAMS_POLL_ID_KEYS,
+  LEGACY_MSTEAMS_POLL_NAMESPACES,
   LEGACY_SLACK_ACTION_ID_PREFIXES,
   LEGACY_SLACK_COMMAND_ARG_ACTION_IDS,
   normalizeLegacySlackActionId,

@@ -16,6 +16,7 @@ import { buildVaultBackedOAuthCredential } from "../oauth-credentials.js";
 import type { VaultService } from "../service.js";
 import type { VaultAuthorizationContext, VaultRef } from "../types.js";
 import { VAULT_CUTOVER_MARKER } from "./cutover-marker.js";
+import { candidateSourceIds, findImportedCandidateItem } from "./import.js";
 import { discoverProviderCredentialCandidates, type ProviderCredentialDiscoveryInput } from "./provider-credentials.js";
 import type { VaultMigrationCandidate } from "./types.js";
 
@@ -298,14 +299,25 @@ function credentialMetadata(
   return credential.metadata;
 }
 
-function existingProfileForSource(store: AuthProfileStore, provider: string, sourceId: string): string | undefined {
+/** The profile an earlier cutover bound `candidate` to, under its source id or an older build's. */
+function existingProfileForSource(
+  store: AuthProfileStore,
+  provider: string,
+  candidate: VaultMigrationCandidate,
+): string | undefined {
   const providerKey = normalizeProviderIdForAuth(provider);
-  return Object.entries(store.profiles).find(([, credential]) => {
-    return (
-      normalizeProviderIdForAuth(credential.provider) === providerKey &&
-      credentialMetadata(credential)?.vaultMigrationSource === sourceId
-    );
-  })?.[0];
+  for (const sourceId of candidateSourceIds(candidate)) {
+    const found = Object.entries(store.profiles).find(([, credential]) => {
+      return (
+        normalizeProviderIdForAuth(credential.provider) === providerKey &&
+        credentialMetadata(credential)?.vaultMigrationSource === sourceId
+      );
+    })?.[0];
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
 }
 
 function profileSlug(candidate: VaultMigrationCandidate): string {
@@ -405,7 +417,7 @@ export function applyVaultProfilesToAuthStore(params: {
         });
         continue;
       }
-      const existingId = existingProfileForSource(params.store, provider, candidate.sourceId);
+      const existingId = existingProfileForSource(params.store, provider, candidate);
       if (existingId) {
         const existing = params.store.profiles[existingId];
         const existingRef =
@@ -482,7 +494,7 @@ export async function cutoverProviderEnvironmentMigration(
   const { candidates } = discoverProviderCredentialCandidates(input);
   const refs = new Map<string, VaultRef>();
   for (const candidate of candidates) {
-    const item = await input.service.findImportedItem(input.context, candidate.sourceId);
+    const item = (await findImportedCandidateItem(input.service, input.context, candidate))?.item;
     if (item) {
       refs.set(candidate.sourceId, { source: "vault", provider: "player-one", id: item.id });
     }

@@ -15,7 +15,7 @@
 // AUTH. The route is registered with plugin auth, meaning the gateway does not
 // authenticate it, so this handler must. It compares a shared secret, the
 // account's `inbound.webhook.signingSecret`, against the `x-player-one-email-token`
-// header. An account with no signing secret accepts nothing: an open endpoint
+// header (or its spelling from before the rename). An account with no signing secret accepts nothing: an open endpoint
 // that injects mail into an agent is a remote-control surface, so it fails
 // closed rather than open.
 
@@ -36,6 +36,11 @@ const MAX_BODY_BYTES = 15 * 1024 * 1024;
 // wire-header-allow: no import path from an extension to the canon table.
 export const EMAIL_WEBHOOK_TOKEN_HEADER = "x-player-one-email-token";
 
+// The same header as a relay set up before the rename sends it, read after
+// ours (operator ruling 45). A copy of the canon's `legacyWireHeaderNames`,
+// pinned by the same parity test.
+export const LEGACY_EMAIL_WEBHOOK_TOKEN_HEADERS = ["x-easy-email-token", "x-openclaw-email-token"] as const;
+
 /** The path an account's webhook listens on when its config does not name one. */
 export function defaultEmailWebhookPath(accountId: string): string {
   return accountId === "default" ? "/email/inbound" : `/email/inbound/${encodeURIComponent(accountId)}`;
@@ -50,10 +55,12 @@ function constantTimeEquals(left: string, right: string): boolean {
 }
 
 function presentedToken(req: IncomingMessage): string {
-  const header = req.headers[EMAIL_WEBHOOK_TOKEN_HEADER];
-  const fromHeader = Array.isArray(header) ? header[0] : header;
-  if (typeof fromHeader === "string" && fromHeader.trim()) {
-    return fromHeader.trim();
+  for (const name of [EMAIL_WEBHOOK_TOKEN_HEADER, ...LEGACY_EMAIL_WEBHOOK_TOKEN_HEADERS]) {
+    const header = req.headers[name];
+    const fromHeader = Array.isArray(header) ? header[0] : header;
+    if (typeof fromHeader === "string" && fromHeader.trim()) {
+      return fromHeader.trim();
+    }
   }
   // A query token is accepted because some provider consoles cannot add a
   // header. It is the same secret and the same comparison.

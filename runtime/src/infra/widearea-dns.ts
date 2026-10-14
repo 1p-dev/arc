@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { CONFIG_DIR, ensureDir } from "../utils.js";
+import { gatewayServiceName, GATEWAY_SERVICE_TYPE, GATEWAY_SERVICE_TYPES } from "./gateway-service-types.js";
 
 export function normalizeWideAreaDomain(raw?: string | null): string | null {
   const trimmed = raw?.trim();
@@ -106,7 +107,7 @@ export type WideAreaGatewayZoneOpts = {
 function renderZone(opts: WideAreaGatewayZoneOpts & { serial: number }): string {
   const hostname = os.hostname().split(".")[0] ?? "player-one";
   const hostLabel = dnsLabel(opts.hostLabel ?? hostname, "player-one");
-  const instanceLabel = dnsLabel(opts.instanceLabel ?? `${hostname}-gateway`, "player-one-gw");
+  const instanceLabel = dnsLabel(opts.instanceLabel ?? `${hostname}-gateway`, GATEWAY_SERVICE_TYPE);
   const domain = normalizeWideAreaDomain(opts.domain) ?? "local.";
 
   const txt = [
@@ -144,9 +145,14 @@ function renderZone(opts: WideAreaGatewayZoneOpts & { serial: number }): string 
     records.push(`${hostLabel} IN AAAA ${opts.tailnetIPv6}`);
   }
 
-  records.push(`_playerOne-gw._tcp IN PTR ${instanceLabel}._playerOne-gw._tcp`);
-  records.push(`${instanceLabel}._playerOne-gw._tcp IN SRV 0 0 ${opts.gatewayPort} ${hostLabel}`);
-  records.push(`${instanceLabel}._playerOne-gw._tcp IN TXT ${txt.map(txtQuote).join(" ")}`);
+  // Published under every type, so a native app browsing the held type and a
+  // build browsing this product's both find the gateway.
+  for (const type of GATEWAY_SERVICE_TYPES) {
+    const service = gatewayServiceName(type);
+    records.push(`${service} IN PTR ${instanceLabel}.${service}`);
+    records.push(`${instanceLabel}.${service} IN SRV 0 0 ${opts.gatewayPort} ${hostLabel}`);
+    records.push(`${instanceLabel}.${service} IN TXT ${txt.map(txtQuote).join(" ")}`);
+  }
 
   const contentBody = `${records.join("\n")}\n`;
   const hashBody = `${records

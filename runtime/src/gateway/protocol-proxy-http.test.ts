@@ -302,6 +302,14 @@ describe("scoped raw inference endpoint", () => {
       "x-player-one-session-key",
       "x-player-one-routing-surface",
       "x-player-one-transport",
+      // The prefixes from before the rename: every reader still falls back to
+      // them, so they are internal routing too (ruling 45).
+      "x-easy-agent-id",
+      "x-easy-session-key",
+      "X-Easy-Routing-Surface",
+      "x-openclaw-agent-id",
+      "x-openclaw-session-key",
+      "x-openclaw-transport",
     ]) {
       const { res } = await runRequest({
         url: "/proxy/openai/v1/chat/completions",

@@ -144,7 +144,9 @@ describe("gateway bonjour advertiser", () => {
 
     expect(createService).toHaveBeenCalledTimes(1);
     const [gatewayCall] = createService.mock.calls as Array<[Record<string, unknown>]>;
-    expect(gatewayCall?.[0]?.type).toBe("player-one-gw");
+    // The held type installed native node apps browse (`_openclaw-gw._tcp`),
+    // and the one discovery browses beside this product's own.
+    expect(gatewayCall?.[0]?.type).toBe("openclaw-gw");
     const gatewayType = asString(gatewayCall?.[0]?.type, "");
     expect(gatewayType.length).toBeLessThanOrEqual(15);
     expect(gatewayCall?.[0]?.port).toBe(18789);

@@ -9,6 +9,18 @@ describe("matrix device health", () => {
     expect(isPlayerOneManagedMatrixDevice(null)).toBe(false);
   });
 
+  it("still counts a device an older build named as one of ours (ruling 45)", () => {
+    // Literal on purpose: the name the homeserver kept from before the rename.
+    expect(isPlayerOneManagedMatrixDevice("OpenClaw Gateway")).toBe(true);
+    expect(isPlayerOneManagedMatrixDevice("OpenClawGateway")).toBe(false);
+    expect(isPlayerOneManagedMatrixDevice("My OpenClaw Gateway")).toBe(false);
+    const summary = summarizeMatrixDeviceHealth([
+      { deviceId: "new", displayName: "Player One Gateway", current: true },
+      { deviceId: "old", displayName: "OpenClaw Gateway", current: false },
+    ]);
+    expect(summary.stalePlayerOneDevices).toEqual([expect.objectContaining({ deviceId: "old" })]);
+  });
+
   it("summarizes stale Player One-managed devices separately from the current device", () => {
     const summary = summarizeMatrixDeviceHealth([
       {

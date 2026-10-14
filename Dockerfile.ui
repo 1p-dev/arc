@@ -147,6 +147,9 @@ COPY runtime/src/gateway/sidekick-extension-origins.ts ./src/gateway/
 # generator's imports against this list so the next one fails in a test rather
 # than in a tagged release.
 COPY runtime/src/infra/sidekick-extension-ids.ts ./src/infra/
+# The old product spellings, for the panel's old route that control-ui-routing
+# frames beside the new one (`/rider`, operator ruling 45). It imports nothing.
+COPY runtime/src/canon/legacy-names.ts ./src/canon/
 COPY runtime/scripts/generate-ui-nginx-policy.ts ./scripts/
 
 # .mjs, not .js: the bundle is ESM, and a .js file is ESM to node only through

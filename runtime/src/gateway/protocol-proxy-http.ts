@@ -183,8 +183,9 @@ export async function handleProtocolProxyHttpRequest(
   if (!authorization) {
     return true;
   }
-  // Both spellings, from `canon/wire-headers`: a Player One twin that slipped past
-  // this refusal would be a way to inject internal routing from outside.
+  // Every spelling, from `canon/wire-headers`: the readers fall back to the old
+  // prefixes, so an `x-easy-` or `x-openclaw-` twin that slipped past this
+  // refusal would be a way to inject internal routing from outside.
   const internalHeader = Object.keys(req.headers).find((name) => isWireHeaderName(name));
   if (internalHeader) {
     sendProtocolError(res, 400, "Internal Player One routing headers are not accepted.", { wire });

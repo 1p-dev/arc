@@ -264,7 +264,8 @@ export function resolveHookIdempotencyKey(params: {
 }): string | undefined {
   return (
     resolveOptionalHookIdempotencyKey(params.headers?.["idempotency-key"]) ||
-    resolveOptionalHookIdempotencyKey(params.headers?.[IDEMPOTENCY_KEY_HEADER]) ||
+    // Ours, then the spelling a hook script from before the rename sends.
+    resolveOptionalHookIdempotencyKey(readWireHeader((name) => params.headers?.[name], IDEMPOTENCY_KEY_HEADER)) ||
     resolveOptionalHookIdempotencyKey(params.payload.idempotencyKey)
   );
 }

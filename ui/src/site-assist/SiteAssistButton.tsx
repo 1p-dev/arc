@@ -8,6 +8,7 @@ import { useIsMobile } from "@/hooks/use-mobile";
 import { SIDE_TOGGLE_CLASS } from "@/components/nav/side-toggle";
 import { useSiteAssist } from "./SiteAssistContext";
 import { isAdminPath } from "@/lib/admin-routes";
+import { isSidekickPath } from "@/lib/chat-routes";
 
 /** Only the dedicated chat surfaces hide the assist button: the homepage
  *  (the main chat), resumed-session routes, and the Sidekick side panel,
@@ -15,7 +16,8 @@ import { isAdminPath } from "@/lib/admin-routes";
  *  Everything else shows it -- a page that wants no assist can opt out via
  *  `hidden` on its definition. */
 export function hasInlineChat(pathname: string): boolean {
-  return pathname === "/" || pathname.startsWith("/chat/") || pathname.startsWith("/sidekick");
+  // The panel's own page under either of its bases (chat-routes.ts).
+  return pathname === "/" || pathname.startsWith("/chat/") || isSidekickPath(pathname);
 }
 
 export default function SiteAssistButton() {

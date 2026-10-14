@@ -1,4 +1,4 @@
-import { REDACTED_SENTINEL } from "./redact-snapshot.js";
+import { isRedactedSentinel } from "./redact-snapshot.js";
 import { isSecretRefShape } from "./redact-snapshot.secret-ref.js";
 
 /**
@@ -53,7 +53,7 @@ function previousIdAt(previous: unknown, path: readonly string[]): string | unde
     return undefined;
   }
   const id = cursor.id;
-  return typeof id === "string" && id && id !== REDACTED_SENTINEL ? id : undefined;
+  return typeof id === "string" && id && !isRedactedSentinel(id) ? id : undefined;
 }
 
 /**
@@ -73,7 +73,7 @@ export function restoreRedactedSecretRefs(next: unknown, previous: unknown): Sec
       return;
     }
 
-    if (isSecretRefShape(node) && node.id === REDACTED_SENTINEL) {
+    if (isSecretRefShape(node) && isRedactedSentinel(node.id)) {
       const recovered = previousIdAt(previous, path);
       const label = path.join(".") || "(root)";
       if (recovered) {

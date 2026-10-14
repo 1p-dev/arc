@@ -8,6 +8,7 @@ import {
   type PrepareAgentChildLaunchInput,
   type PreparedAgentChildLaunch,
 } from "../../agents/child-runtime.js";
+import { LEGACY_FLOW_PROVIDER_ENV_NAMES, withLegacyEnvNames } from "../../canon/legacy-names.js";
 import {
   issueLocalRuntimeGatewayCapability,
   revokeLocalRuntimeGatewayCapability,
@@ -218,16 +219,21 @@ export async function startFlowProvider(params: StartFlowProviderParams): Promis
           runtimeUid,
         });
         gatewayCapabilityId = issued.capability.capabilityId;
-        return {
-          ...childEnv,
-          ...(Object.keys(vaultInvocation.descriptors).length > 0
-            ? {
-                [FLOWDOWN_VAULT_BINDINGS_ENV]: JSON.stringify(vaultInvocation.descriptors),
-              }
-            : {}),
-          PLAYER_ONE_RUNTIME_GATEWAY_URL: resolveLocalGatewayUrl(),
-          PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: issued.token,
-        };
+        // Provider code is the agent's and may read the names an older build
+        // set; it carries no build version, so both are set, always.
+        return withLegacyEnvNames(
+          {
+            ...childEnv,
+            ...(Object.keys(vaultInvocation.descriptors).length > 0
+              ? {
+                  [FLOWDOWN_VAULT_BINDINGS_ENV]: JSON.stringify(vaultInvocation.descriptors),
+                }
+              : {}),
+            PLAYER_ONE_RUNTIME_GATEWAY_URL: resolveLocalGatewayUrl(),
+            PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: issued.token,
+          },
+          LEGACY_FLOW_PROVIDER_ENV_NAMES,
+        );
       },
     });
     child = runtime.spawnChild(prepared.command, prepared.args, {

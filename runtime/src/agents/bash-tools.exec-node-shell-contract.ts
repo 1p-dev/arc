@@ -10,6 +10,8 @@
  * would make the tool claim something the computer did not say.
  */
 
+import { normalizeLegacySidekickErrorCode } from "../canon/legacy-names.js";
+
 export const NODE_SHELL_MODE_REFUSED_CODE = "SIDEKICK_MODE_REFUSED";
 
 export const NODE_SHELL_NAMES = ["pwsh", "powershell", "cmd", "bash", "zsh", "sh"] as const;
@@ -100,7 +102,10 @@ function parseError(value: unknown): NodeShellError | undefined {
   if (!obj) {
     return undefined;
   }
-  const code = optionalText(obj.code);
+  // An Easy Rider build refuses under its old code prefix; it reads as the
+  // Sidekick code it now is, so every check below sees one spelling.
+  const raw = optionalText(obj.code);
+  const code = raw === undefined ? undefined : normalizeLegacySidekickErrorCode(raw);
   const message = optionalText(obj.message);
   return code || message ? { code, message } : undefined;
 }

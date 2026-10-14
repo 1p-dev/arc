@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
-import { usePresentation } from "@/contexts/PresentationContext";
+import { usePresentation, usePresentationSearch } from "@/contexts/PresentationContext";
+import { isLegacySidekickHost } from "@/lib/presentation";
 import { setSidekickFrontTab } from "@/lib/sidekick-frontTab";
 import { useGateway, useGatewayStatus } from "@/gateway/hooks";
 import type { GatewayClient } from "@/gateway/client";
@@ -13,6 +14,7 @@ import {
   SIDEKICK_FRAME_SIGNED_IN,
   gatewayHostOf,
   isFramedSidekickPanel,
+  postToSidekickHost,
   readHostMessage,
   SIDEKICK_FRAME_CHAT_HERE,
   SIDEKICK_FRAME_FRONT_TAB,
@@ -38,6 +40,9 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
   const { status } = useGatewayStatus();
   const parent = parentWindow ?? window.parent;
   const framed = isFramedSidekickPanel(presentation, { parent, self: window });
+  // An Easy Rider extension reads only its own message family
+  // (lib/sidekick-frame.ts, sidekickFrameMessageType).
+  const legacyHost = isLegacySidekickHost(usePresentationSearch());
   const asked = useRef(false);
   const location = useLocation();
   const navigate = useNavigate();
@@ -50,13 +55,13 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
     // may be one.
     if (status === "connected") {
       asked.current = false;
-      parent.postMessage({ type: SIDEKICK_FRAME_SIGNED_IN }, "*");
+      postToSidekickHost(parent, { type: SIDEKICK_FRAME_SIGNED_IN }, legacyHost);
       return;
     }
     if (asked.current || !sidekickFrameNeedsSignIn(status, isConfigured())) return;
     asked.current = true;
-    parent.postMessage({ type: SIDEKICK_FRAME_NEEDS_SIGN_IN }, "*");
-  }, [framed, parent, status]);
+    postToSidekickHost(parent, { type: SIDEKICK_FRAME_NEEDS_SIGN_IN }, legacyHost);
+  }, [framed, parent, status, legacyHost]);
 
   /**
    * Tell the host which chat this is, so it can file it against the tab.
@@ -70,8 +75,8 @@ export function SidekickFrameBridge({ parentWindow }: { parentWindow?: Window } 
   useEffect(() => {
     locationRef.current = location.pathname;
     if (!framed) return;
-    parent.postMessage({ type: SIDEKICK_FRAME_CHAT_HERE, path: location.pathname }, "*");
-  }, [framed, parent, location.pathname]);
+    postToSidekickHost(parent, { type: SIDEKICK_FRAME_CHAT_HERE, path: location.pathname }, legacyHost);
+  }, [framed, parent, location.pathname, legacyHost]);
 
   useEffect(() => {
     if (!framed) return;

@@ -90,6 +90,58 @@ describe("Player One config vault migration", () => {
     expect(fs.readFileSync(configPath, "utf8")).not.toContain(secret);
   });
 
+  it("finds a value an older build imported under its own source id, instead of importing it twice (ruling 45)", async () => {
+    const secret = "config-imported-by-an-older-build"; // secret-scan-ok
+    const config = { talk: { apiKey: secret } } as PlayerOneConfig;
+    fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });
+    const service = await getVaultService();
+    // Filed as the build before the rename filed it, with no exposure stamped.
+    const old = await service.createItem(operator, {
+      metadata: {
+        kind: "api-key",
+        title: "talk.apiKey",
+        tags: ["migration"],
+        aliases: ["talk.apiKey"],
+        provenance: {
+          sourceType: "openclaw-config",
+          sourceId: "openclaw-config:talk.apiKey",
+          sourceName: "talk.apiKey",
+          consumers: ["voice:default"],
+        },
+      },
+      material: Buffer.from(secret, "utf8"),
+    });
+    // The old source type still reads as a legacy import.
+    expect(old.metadata.exposure).toBe("legacy-exposed");
+
+    const scan = await scanPlayerOneConfigMigration({ service, context: operator, config });
+    expect(scan.candidates).toEqual([
+      expect.objectContaining({
+        sourceId: "player-one-config:talk.apiKey",
+        sourceName: "talk.apiKey",
+        status: "already-imported",
+      }),
+    ]);
+    expect(JSON.stringify(scan)).not.toContain("openclaw-config");
+
+    const imported = await importPlayerOneConfigMigration({ service, context: operator, config });
+    expect(imported.records).toEqual([
+      expect.objectContaining({
+        status: "already-imported",
+        ref: { source: "vault", provider: "player-one", id: old.id },
+      }),
+    ]);
+    expect((await service.findItemsWithMaterial(operator, Buffer.from(secret, "utf8"))).map((item) => item.id)).toEqual(
+      [old.id],
+    );
+
+    // The item now carries the new source id too, so the next run finds it directly.
+    expect((await service.findImportedItem(operator, "player-one-config:talk.apiKey"))?.id).toBe(old.id);
+    const again = await importPlayerOneConfigMigration({ service, context: operator, config });
+    expect(again.records).toEqual([expect.objectContaining({ status: "already-imported" })]);
+    expect(await service.findItemsWithMaterial(operator, Buffer.from(secret, "utf8"))).toHaveLength(1);
+  });
+
   it("ignores empty optional credential fields without review noise", async () => {
     const config = { talk: { apiKey: "" } } as PlayerOneConfig;
     fs.writeFileSync(configPath, `${JSON.stringify(config, null, 2)}\n`, { mode: 0o600 });

@@ -214,6 +214,41 @@ describe("createWebhookHandler", () => {
     expect(deliver).toHaveBeenCalled();
   });
 
+  it("accepts the hook token under the header names a webhook set up before the rename sends", async () => {
+    // Literal on purpose: what an already-configured webhook keeps sending (ruling 45).
+    for (const name of ["x-player-one-token", "x-easy-token", "x-openclaw-token"]) {
+      const deliver = vi.fn().mockResolvedValue(null);
+      const handler = createWebhookHandler({
+        account: makeAccount({ accountId: `hook-header-${name}-${Date.now()}` }),
+        deliver,
+        log,
+      });
+      const req = makeReq("POST", makeFormBody({ user_id: "123", username: "testuser", text: "hello" }), {
+        headers: { "content-type": "application/x-www-form-urlencoded", [name]: "valid-token" },
+      });
+      const res = makeRes();
+      await handler(req, res);
+      expect(res._status, name).toBe(204);
+      expect(deliver, name).toHaveBeenCalled();
+    }
+  });
+
+  it("refuses a wrong token under an old header name like any other", async () => {
+    const deliver = vi.fn().mockResolvedValue(null);
+    const handler = createWebhookHandler({
+      account: makeAccount({ accountId: "hook-header-wrong-" + Date.now() }),
+      deliver,
+      log,
+    });
+    const req = makeReq("POST", makeFormBody({ user_id: "123", username: "testuser", text: "hello" }), {
+      headers: { "content-type": "application/x-www-form-urlencoded", "x-easy-token": "wrong-token" },
+    });
+    const res = makeRes();
+    await handler(req, res);
+    expect(res._status).toBe(401);
+    expect(deliver).not.toHaveBeenCalled();
+  });
+
   it("returns 403 for unauthorized user with allowlist policy", async () => {
     await expectForbiddenByPolicy({
       account: {

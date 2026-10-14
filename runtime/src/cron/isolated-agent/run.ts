@@ -636,7 +636,7 @@ export async function runCronIsolatedAgentTurn(params: {
           thinkLevel,
           tokenBudget: candidate.contextWindowTokens,
           force: true,
-          trigger: "local_playerOne",
+          trigger: "local_player_one",
           lane: resolveNestedAgentLane(params.lane),
           abortSignal,
           allowGatewaySubagentBinding: true,

@@ -2185,7 +2185,7 @@ async function agentCommandInternalAdmitted(
             thinkLevel: thinkingFor(candidate.provider, candidate.model).level,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
-            trigger: "local_playerOne",
+            trigger: "local_player_one",
             lane: opts.lane,
             extraSystemPrompt: opts.extraSystemPrompt,
             abortSignal: opts.abortSignal,

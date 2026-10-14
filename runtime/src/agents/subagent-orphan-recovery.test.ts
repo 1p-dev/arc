@@ -352,7 +352,17 @@ describe("subagent-orphan-recovery", () => {
     expect(message).toContain("last message from the user");
   });
 
-  it("adds config change hint when assistant messages reference config modifications", async () => {
+  // This build's names, and the ones a chat an older build ran carries in its
+  // transcript: missing those, recovery would apply the change a second time.
+  it.each([
+    "I've modified 1p.json to add the new setting.",
+    "Ran `1p gateway restart` to pick it up.",
+    "I've modified openclaw.json to add the new setting.",
+    "I've modified easy.json to add the new setting.",
+    "Ran `openclaw gateway restart` to pick it up.",
+    "Ran `easy gateway restart` to pick it up.",
+    "Called config.patch with the new setting.",
+  ])("adds config change hint when an assistant message says %j", async (assistantText) => {
     seedStore({
       "agent:main:subagent:test-session-1": {
         sessionId: "session-abc",
@@ -363,7 +373,7 @@ describe("subagent-orphan-recovery", () => {
 
     vi.mocked(sessionUtils.readSessionMessages).mockReturnValue([
       { role: "user", content: "Update the config" },
-      { role: "assistant", content: "I've modified 1p.json to add the new setting." },
+      { role: "assistant", content: assistantText },
     ]);
 
     const activeRuns = new Map<string, SubagentRunRecord>();
@@ -375,6 +385,32 @@ describe("subagent-orphan-recovery", () => {
     const params = callArgs[0].params as Record<string, unknown>;
     const message = params.message as string;
     expect(message).toContain("config changes from your previous run were already applied");
+    expect(message).toContain("do not re-modify 1p.json");
+  });
+
+  it("adds no config change hint when no assistant message changed the config", async () => {
+    seedStore({
+      "agent:main:subagent:test-session-1": {
+        sessionId: "session-abc",
+        updatedAt: Date.now(),
+        abortedLastRun: true,
+      },
+    });
+
+    vi.mocked(sessionUtils.readSessionMessages).mockReturnValue([
+      { role: "user", content: "Update the config" },
+      // A name the sweep invented and no build ever wrote: not a config change.
+      { role: "assistant", content: "I read player-one.json and restarted nothing." },
+    ]);
+
+    const activeRuns = new Map<string, SubagentRunRecord>();
+    activeRuns.set("run-1", createTestRunRecord());
+
+    await recoverOrphanedSubagentSessions({ getActiveRuns: () => activeRuns });
+
+    const callArgs = vi.mocked(gateway.callGateway).mock.calls[0];
+    const params = callArgs[0].params as Record<string, unknown>;
+    expect(params.message as string).not.toContain("config changes from your previous run were already applied");
   });
 
   it("prevents duplicate resume when the store update fails", async () => {

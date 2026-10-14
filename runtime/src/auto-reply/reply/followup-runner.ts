@@ -243,7 +243,7 @@ export function createFollowupRunner(params: {
             bashElevated: queued.run.bashElevated,
             tokenBudget: candidate.contextWindowTokens,
             force: true,
-            trigger: "local_playerOne",
+            trigger: "local_player_one",
             extraSystemPrompt: queued.run.extraSystemPrompt,
             ownerNumbers: queued.run.ownerNumbers,
             abortSignal: queued.deferredDispatch?.abortSignal,

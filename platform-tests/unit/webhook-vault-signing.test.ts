@@ -46,6 +46,65 @@ describe("vault-backed webhook signing", () => {
     expect(secret.every((byte) => byte === 0)).toBe(true);
   });
 
+  // Rulings 45 and 46: a flow compiled before the rename stored its declaration
+  // with the old provider on the ref (flow_builds.compileReport, never
+  // converted). The declaration is hashed into the trigger id, so it stays as
+  // compiled and the ref is read through the legacy registry where it is used.
+  it.each(["easy", "openclaw"])(
+    "verifies a signed webhook whose old-compiled declaration carries a %s ref",
+    async (provider) => {
+      const body = Buffer.from("payload");
+      const secret = Buffer.from("webhook-secret");
+      const signature = createHmac("sha256", secret).update(body).digest("hex");
+      const resolve = vi.fn(async () => secret);
+      const declaration = {
+        signingSecretRef: { source: "vault", provider, id: "item-1" },
+        signingHeader: "x-signature",
+      };
+      const compiled = JSON.stringify(declaration);
+
+      await expect(
+        verifyHmacIfConfigured(subscription(declaration), body, { "x-signature": signature }, resolve),
+      ).resolves.toEqual({ ok: true });
+
+      expect(resolve).toHaveBeenCalledWith(
+        expect.objectContaining({ flowName: "signed-flow" }),
+        { source: "vault", provider: "player-one", id: "item-1" },
+      );
+      // Read, never rewritten: the declaration the trigger id hashes is untouched.
+      expect(JSON.stringify(declaration)).toBe(compiled);
+    },
+  );
+
+  it("still refuses an old-provider ref with a wrong signature", async () => {
+    const resolve = vi.fn(async () => Buffer.from("webhook-secret"));
+    await expect(
+      verifyHmacIfConfigured(
+        subscription({
+          signingSecretRef: { source: "vault", provider: "easy", id: "item-1" },
+          signingHeader: "x-signature",
+        }),
+        Buffer.from("payload"),
+        { "x-signature": "0".repeat(64) },
+        resolve,
+      ),
+    ).resolves.toMatchObject({ ok: false });
+  });
+
+  it("does not take an operator's env ref aliased 'easy' for a vault ref", async () => {
+    // Only a native vault ref is renamed; an env ref's provider is an alias.
+    const resolve = vi.fn();
+    await expect(
+      verifyHmacIfConfigured(
+        subscription({ signingSecretRef: { source: "env", provider: "easy", id: "WEBHOOK_SECRET" } }),
+        Buffer.from("payload"),
+        {},
+        resolve,
+      ),
+    ).resolves.toEqual({ ok: false, reason: "signingSecretRef is invalid" });
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it("fails closed for legacy ENV signing even when the variable still exists", async () => {
     process.env.LEGACY_WEBHOOK_SECRET = "must-not-be-read";
     const resolve = vi.fn();

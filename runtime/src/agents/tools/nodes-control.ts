@@ -49,7 +49,9 @@ import { SIDEKICK_VERBS_BY_TOOL } from "../../infra/sidekick-contract.js";
 import { sidekickModeNeededFor } from "../../infra/sidekick-mode.js";
 import {
   asId,
+  sidekickCodeInMessage,
   sidekickDetailInMessage,
+  sidekickRefusalCode,
   sidekickRefusalTool,
   sidekickScreenFailureText,
   UNDECLARED_COMPUTER_PREFIX,
@@ -435,7 +437,10 @@ export function findElementMatches(elements: readonly SidekickElement[], find: S
  * the one rule that is always true: one row of that role is the element, and
  * several are the ambiguity the caller is shown.
  */
-export function pickFoundElement(matches: readonly SidekickElement[], find: SidekickElementFind): SidekickElement | undefined {
+export function pickFoundElement(
+  matches: readonly SidekickElement[],
+  find: SidekickElementFind,
+): SidekickElement | undefined {
   const label = find.label;
   if (label !== undefined) {
     const exact = matches.filter((element) => sameText(element.label, label));
@@ -508,7 +513,10 @@ export function sidekickFindNoMatchText(params: { find: SidekickElementFind; sna
  * of the two moves, and it names what this find is missing: a role-only find
  * cannot be given a longer label it never had.
  */
-export function sidekickFindSeveralText(params: { find: SidekickElementFind; matches: readonly SidekickElement[] }): string {
+export function sidekickFindSeveralText(params: {
+  find: SidekickElementFind;
+  matches: readonly SidekickElement[];
+}): string {
   const { find, matches } = params;
   const { table, rest } = cappedFindRows(matches);
   const narrower = find.label === undefined ? "a label narrows it." : "a longer label, or a role, narrows it.";
@@ -752,7 +760,10 @@ export function verifyPredicate(params: {
   };
 }
 
-export function verifyParams(params: { predicate: SidekickVerifyPredicate; timeoutMs?: number }): Record<string, unknown> {
+export function verifyParams(params: {
+  predicate: SidekickVerifyPredicate;
+  timeoutMs?: number;
+}): Record<string, unknown> {
   return {
     predicate: params.predicate,
     ...(params.timeoutMs === undefined ? {} : { timeoutMs: params.timeoutMs }),
@@ -1044,7 +1055,12 @@ const SIDEKICK_STALE_ELEMENT_TEXT = "snapshot again, the element token is stale"
  * read, and the sentence is the constant below rather than a second copy of it.
  */
 export function isSidekickStaleElementRefusal(message: string): boolean {
-  return message.includes(SIDEKICK_STALE_ELEMENT_CODE) || message.includes(SIDEKICK_STALE_ELEMENT_TEXT);
+  if (message.includes(SIDEKICK_STALE_ELEMENT_CODE) || message.includes(SIDEKICK_STALE_ELEMENT_TEXT)) {
+    return true;
+  }
+  // An Easy Rider build's code, under its old prefix, read as the one it now is.
+  const code = sidekickCodeInMessage(message)?.[0];
+  return sidekickRefusalCode(code) === SIDEKICK_STALE_ELEMENT_CODE;
 }
 
 /**
@@ -1070,8 +1086,8 @@ export function sidekickControlFailureText(params: {
   /** The request already asked for the foreground, so offering it again is a loop. */
   foreground?: boolean;
 }): string | null {
-  const code = params.code?.trim();
-  if (!code?.startsWith("SIDEKICK_")) {
+  const code = sidekickRefusalCode(params.code);
+  if (!code) {
     return null;
   }
   const said = params.message?.trim();
@@ -1137,7 +1153,7 @@ export function sidekickControlMessageFailure(
   needs?: string,
   foreground?: boolean,
 ): string | null {
-  const match = message.match(/SIDEKICK_[A-Z_]+/);
+  const match = sidekickCodeInMessage(message);
   if (!match) {
     return null;
   }

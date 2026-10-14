@@ -8,6 +8,12 @@ describe("resolveMSTeamsCardPressText", () => {
     );
   });
 
+  it("reads the value of a button posted before the rename, under its old key (ruling 45)", () => {
+    // Literal on purpose: Teams hands back the card as it was posted.
+    expect(resolveMSTeamsCardPressText({ easyButton: " opr:req-1:0 ", msteams: { type: "x" } })).toBe("opr:req-1:0");
+    expect(resolveMSTeamsCardPressText({ easyButton: "old", [MSTEAMS_BUTTON_VALUE_KEY]: "new" })).toBe("new");
+  });
+
   it("takes a bare string value as it is", () => {
     expect(resolveMSTeamsCardPressText("  exa:allow-once:ap-1 ")).toBe("exa:allow-once:ap-1");
   });

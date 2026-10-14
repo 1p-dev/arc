@@ -300,7 +300,7 @@ export type CompactEmbeddedPiSessionParams = {
   customInstructions?: string;
   tokenBudget?: number;
   force?: boolean;
-  trigger?: "local_playerOne" | "manual" | "overflow" | "overflow_recovery";
+  trigger?: "local_player_one" | "manual" | "overflow" | "overflow_recovery";
   /**
    * The episode this compaction belongs to, when the caller already opened one
    * through `recordCompactionRequest`. Supplied, it is the `operationId` for
@@ -863,7 +863,8 @@ export async function compactEmbeddedPiSessionDirect(
     config: params.config,
   });
   const usesStandaloneCompactor =
-    !isEngramAgentId(headerAgentId) && isPlayerOneManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
+    !isEngramAgentId(headerAgentId) &&
+    isPlayerOneManagedCompactionMode(params.config?.agents?.defaults?.compaction?.mode);
   assertEngramExecutionAdmission({
     agentId: headerAgentId,
     sessionKey: params.sessionKey,

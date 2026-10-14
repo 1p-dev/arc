@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { LEGACY_MSTEAMS_POLL_ID_KEYS, LEGACY_MSTEAMS_POLL_NAMESPACES } from "player-one/plugin-sdk/interactive-runtime";
 import { resolveMSTeamsStorePath } from "./storage.js";
 import { readJsonFile, withFileLock, writeJsonFile } from "./store-fs.js";
 
@@ -93,18 +94,32 @@ function readNestedString(value: unknown, keys: Array<string | number>): string 
 /** The poll-id key an Adaptive Card carries. */
 export const MSTEAMS_POLL_ID_KEY = "playerOnePollId";
 
+/** A card's poll id at one level of its value: ours, the old keys, the bare key, then the old nested forms. */
+function readPollId(value: unknown): string | undefined {
+  for (const key of [MSTEAMS_POLL_ID_KEY, ...LEGACY_MSTEAMS_POLL_ID_KEYS, "pollId"]) {
+    const found = readNestedString(value, [key]);
+    if (found) {
+      return found;
+    }
+  }
+  for (const namespace of LEGACY_MSTEAMS_POLL_NAMESPACES) {
+    const found = readNestedString(value, [namespace, "pollId"]) ?? readNestedString(value, [namespace, "poll", "id"]);
+    if (found) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
 export function extractMSTeamsPollVote(activity: { value?: unknown } | undefined): MSTeamsPollVote | null {
   const value = activity?.value;
   if (!value || !isRecord(value)) {
     return null;
   }
   // Teams stores the card with the message, so the key that comes back is
-  // whatever the card was built with.
-  const pollId =
-    readNestedString(value, [MSTEAMS_POLL_ID_KEY]) ??
-    readNestedString(value, ["pollId"]) ??
-    readNestedString(value, ["data", MSTEAMS_POLL_ID_KEY]) ??
-    readNestedString(value, ["data", "pollId"]);
+  // whatever the card was built with: a poll posted before the rename is voted
+  // on under its old keys (operator ruling 45), read after ours.
+  const pollId = readPollId(value) ?? readPollId(value.data);
   if (!pollId) {
     return null;
   }

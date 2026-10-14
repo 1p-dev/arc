@@ -1,3 +1,4 @@
+import { LEGACY_SIDEKICK_ROUTE } from "../../../runtime/src/canon/legacy-names.js";
 import { newChatPathForSelection } from "./sidebar-agent-scope";
 
 export type ChatRoute =
@@ -132,6 +133,20 @@ export const SIDEKICK_KEY_SEGMENT = "key";
 export const SIDEKICK_VIEW_SEGMENT = "view";
 export const SIDEKICK_VIEW_ROUTE = `${SIDEKICK_ROUTE}/${SIDEKICK_VIEW_SEGMENT}`;
 
+/**
+ * The panel's base and viewer as an Easy Rider build loads them
+ * (runtime/src/canon/legacy-names.ts, operator ruling 45). That build is still
+ * installed while Sidekick waits for its signing keys, so both are aliases of
+ * the routes above and read back exactly as they do. A panel such a build
+ * hosts also stays on this base (`sidekickBaseForSearch` in presentation.ts):
+ * the build keeps its panel on its own path and hands any other to the browser.
+ */
+export { LEGACY_SIDEKICK_ROUTE };
+export const LEGACY_SIDEKICK_VIEW_ROUTE = `${LEGACY_SIDEKICK_ROUTE}/${SIDEKICK_VIEW_SEGMENT}`;
+
+/** The first segment of each base, lower-cased, as `sidekickSegments` compares it. */
+const SIDEKICK_SECTIONS: readonly string[] = [SIDEKICK_ROUTE.slice(1), LEGACY_SIDEKICK_ROUTE.slice(1)];
+
 /** The agent a bare new-chat URL composes for (`/chat` and `/`, as Index reads
  *  them). Named here so the panel's inverse mapping cannot drift from it. */
 const DEFAULT_CHAT_AGENT_ID = "main";
@@ -148,8 +163,19 @@ export type SidekickRoute =
 
 function sidekickSegments(pathname: string): string[] | null {
   const [rawSection, ...rest] = pathname.split("/").filter(Boolean);
-  if (decodePathSegment(rawSection ?? "").toLowerCase() !== "sidekick") return null;
+  if (!SIDEKICK_SECTIONS.includes(decodePathSegment(rawSection ?? "").toLowerCase())) return null;
   return rest.map(decodePathSegment);
+}
+
+/**
+ * `path` on the panel base `base` (`SIDEKICK_ROUTE` or `LEGACY_SIDEKICK_ROUTE`):
+ * a path under either base has its first segment swapped, and anything else
+ * comes back as it is.
+ */
+export function sidekickPathOnBase(path: string, base: string): string {
+  if (!isSidekickPath(path)) return path;
+  const first = /^\/*[^/?#]*/.exec(path)?.[0] ?? "";
+  return `${base}${path.slice(first.length)}`;
 }
 
 export function isSidekickPath(pathname: string): boolean {

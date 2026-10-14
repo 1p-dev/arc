@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import WebSocket from "ws";
-import { ROUTING_SURFACE_HEADER, isWireHeaderName } from "../canon/wire-headers.js";
+import { ROUTING_SURFACE_HEADER, pickWireHeaders } from "../canon/wire-headers.js";
 /**
  * The runtime's end of the shared voice-bot tunnel.
  *
@@ -312,13 +312,11 @@ export class VoiceTunnelClient {
     const url = `http://127.0.0.1:${this.gatewayPort}/v1/chat/completions`;
     const isStreaming = reqBody?.stream === true;
 
-    // Forward the caller's Player One wire headers.
-    const headers: Record<string, string> = {};
-    for (const [k, v] of Object.entries(reqHeaders)) {
-      if (isWireHeaderName(k)) {
-        headers[k] = v;
-      }
-    }
+    // Forward the caller's wire headers under our spelling, the one the
+    // endpoint's readers ask for first. A voice-bot from before the rename
+    // sends the old prefixes, and a current one sends every spelling at once,
+    // because it also serves gateways still on the old build; ours wins.
+    const headers: Record<string, string> = pickWireHeaders(reqHeaders);
     // Ours last, so a tunnel peer cannot override the surface or the auth by
     // sending a header of the same name.
     headers["Content-Type"] = "application/json";

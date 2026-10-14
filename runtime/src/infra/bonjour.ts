@@ -3,6 +3,7 @@ import { getLogger } from "../logging.js";
 import { classifyCiaoUnhandledRejection } from "./bonjour-ciao.js";
 import { formatBonjourError } from "./bonjour-errors.js";
 import { isTruthyEnvValue } from "./env.js";
+import { GATEWAY_ADVERTISED_SERVICE_TYPE } from "./gateway-service-types.js";
 import { registerUnhandledRejectionHandler } from "./unhandled-rejections.js";
 
 export type GatewayBonjourAdvertiser = {
@@ -177,7 +178,7 @@ export async function startGatewayBonjourAdvertiser(
 
     const gateway = responder.createService({
       name: safeServiceName(instanceName),
-      type: "player-one-gw",
+      type: GATEWAY_ADVERTISED_SERVICE_TYPE,
       protocol: Protocol.TCP,
       port: opts.gatewayPort,
       domain: "local",

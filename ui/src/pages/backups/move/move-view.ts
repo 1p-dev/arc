@@ -5,7 +5,7 @@
 
 import {
   MOVE_CODE_MAX_LENGTH,
-  MOVE_CODE_PREFIX,
+  MOVE_CODE_PREFIXES,
   type ImportPartStatus,
   type MovePartState,
   type MoveSourceState,
@@ -17,11 +17,12 @@ import { formatDecimalBytes } from "@/lib/bytes";
 /** True when the pasted text has the shape of a move code; the runtime still decides whether it works. */
 export function looksLikeMoveCode(text: string): boolean {
   const trimmed = text.trim();
+  const prefix = MOVE_CODE_PREFIXES.find((candidate) => trimmed.startsWith(candidate));
   return (
-    trimmed.startsWith(MOVE_CODE_PREFIX) &&
-    trimmed.length > MOVE_CODE_PREFIX.length + 40 &&
+    prefix !== undefined &&
+    trimmed.length > prefix.length + 40 &&
     trimmed.length <= MOVE_CODE_MAX_LENGTH &&
-    /^[A-Za-z0-9_-]+$/.test(trimmed.slice(MOVE_CODE_PREFIX.length))
+    /^[A-Za-z0-9_-]+$/.test(trimmed.slice(prefix.length))
   );
 }
 

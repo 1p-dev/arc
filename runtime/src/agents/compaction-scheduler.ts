@@ -4,7 +4,7 @@ import { isCompactionImpossibleFitReason, type CompactionImpossibleFitReason } f
 export type PlayerOneCompactionRequestCause = "estimated_threshold" | "output_allowance_exhausted";
 
 export type PlayerOneCompactionRequest = {
-  mechanism: "local_playerOne";
+  mechanism: "local_player_one";
   cause: PlayerOneCompactionRequestCause;
   projectedInputTokens?: number;
   boundaries: CompactionBoundaries;
@@ -38,7 +38,8 @@ export type PlayerOneCompactionContinuationGate = {
   consumeThresholdSuppression: () => boolean;
 };
 
-export const PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE = "Player One compaction is pending at the next pre-call safe seam";
+export const PLAYER_ONE_COMPACTION_SAFE_SEAM_PAUSE_MESSAGE =
+  "Player One compaction is pending at the next pre-call safe seam";
 
 export function createPlayerOneCompactionContinuationGate(): PlayerOneCompactionContinuationGate {
   let thresholdSuppressionPending = false;
@@ -143,7 +144,7 @@ export function createPlayerOneCompactionScheduler(params: {
         return pendingRequest;
       }
       return setPendingRequest({
-        mechanism: "local_playerOne",
+        mechanism: "local_player_one",
         cause: "estimated_threshold",
         projectedInputTokens: normalized,
         boundaries,
@@ -158,7 +159,7 @@ export function createPlayerOneCompactionScheduler(params: {
         return pendingRequest;
       }
       return setPendingRequest({
-        mechanism: "local_playerOne",
+        mechanism: "local_player_one",
         cause,
         boundaries,
       });

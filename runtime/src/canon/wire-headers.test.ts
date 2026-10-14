@@ -1,10 +1,17 @@
 import { describe, expect, it } from "vitest";
 import {
+  APNS_RELAY_DEVICE_ID_HEADER,
+  APNS_RELAY_SIGNATURE_HEADER,
+  APNS_RELAY_SIGNED_AT_HEADER,
+  MOVE_AUTH_HEADER,
+  ROUTING_SURFACE_HEADER,
   SESSION_KEY_HEADER,
   TRANSPORT_HEADER,
   WIRE_HEADER_NAMES,
   WIRE_HEADER_PREFIX,
+  canonicalWireHeaderName,
   isWireHeaderName,
+  pickWireHeaders,
   readWireHeader,
 } from "./wire-headers.js";
 
@@ -76,6 +83,66 @@ describe("isWireHeaderName", () => {
     expect(isWireHeaderName("authorization")).toBe(false);
     expect(isWireHeaderName("x-synology-token")).toBe(false);
     expect(isWireHeaderName("application/x-player-one-sidebar-folder")).toBe(false);
+    expect(isWireHeaderName("x-easyfoo")).toBe(false);
+    expect(isWireHeaderName("x-openclawish")).toBe(false);
+  });
+
+  it("takes the prefixes a caller from before the rename sends as the family too (ruling 45)", () => {
+    // Literal on purpose: what an older voice-bot and hook script put on the
+    // wire. The readers fall back to these, so a filter that missed them
+    // would let a public caller inject routing under the old name.
+    expect(isWireHeaderName("x-easy-session-key")).toBe(true);
+    expect(isWireHeaderName("X-OpenClaw-Agent-Id")).toBe(true);
+    expect(isWireHeaderName("x-easy-routing-surface")).toBe(true);
+  });
+
+  it("does not take the APNs relay's names as ours, though they share an old prefix", () => {
+    for (const name of [APNS_RELAY_DEVICE_ID_HEADER, APNS_RELAY_SIGNATURE_HEADER, APNS_RELAY_SIGNED_AT_HEADER]) {
+      expect(isWireHeaderName(name), name).toBe(false);
+      expect(canonicalWireHeaderName(name), name).toBeUndefined();
+    }
+  });
+});
+
+describe("canonicalWireHeaderName", () => {
+  it("answers our spelling for any spelling of one of our names", () => {
+    expect(canonicalWireHeaderName("X-Player-One-Session-Key")).toBe(SESSION_KEY_HEADER);
+    expect(canonicalWireHeaderName("x-easy-session-key")).toBe(SESSION_KEY_HEADER);
+    expect(canonicalWireHeaderName("X-OpenClaw-Session-Key")).toBe(SESSION_KEY_HEADER);
+    expect(canonicalWireHeaderName("authorization")).toBeUndefined();
+  });
+});
+
+describe("pickWireHeaders", () => {
+  it("passes on the family under our spelling and nothing else", () => {
+    expect(
+      pickWireHeaders({
+        "x-easy-session-key": "agent:main:voice:1",
+        "X-OpenClaw-Transport": " voice ",
+        cookie: "must-not-travel",
+        authorization: "Bearer forged",
+        [APNS_RELAY_SIGNATURE_HEADER]: "not ours",
+      }),
+    ).toEqual({ [SESSION_KEY_HEADER]: "agent:main:voice:1", [TRANSPORT_HEADER]: "voice" });
+  });
+
+  it("prefers our spelling, then the old prefixes in order, whatever order they arrive in", () => {
+    expect(
+      pickWireHeaders({
+        "x-openclaw-session-key": "older",
+        "x-easy-session-key": "old",
+        [SESSION_KEY_HEADER]: "new",
+        "x-openclaw-transport": "older",
+        "x-easy-transport": "old",
+      }),
+    ).toEqual({ [SESSION_KEY_HEADER]: "new", [TRANSPORT_HEADER]: "old" });
+  });
+
+  it("drops a blank value rather than letting it shadow a real twin", () => {
+    expect(pickWireHeaders({ [ROUTING_SURFACE_HEADER]: " ", "x-easy-routing-surface": "voice" })).toEqual({
+      [ROUTING_SURFACE_HEADER]: "voice",
+    });
+    expect(pickWireHeaders({ [TRANSPORT_HEADER]: "" })).toEqual({});
   });
 });
 

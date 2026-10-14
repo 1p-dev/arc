@@ -344,6 +344,17 @@ export function normalizeLegacyPluginId(id: string): string {
   return lookup(LEGACY_PLUGIN_IDS, id) ?? id;
 }
 
+/**
+ * The session key prefixes a conversation binding to the Codex app-server
+ * plugin was stored under before plugin-owned bindings existed. Matched as
+ * they were written, never renamed: `plugins/conversation-binding.ts` treats
+ * such a binding as legacy and moves it into the approval flow.
+ */
+export const LEGACY_CODEX_PLUGIN_SESSION_PREFIXES: readonly string[] = [
+  "openclaw-app-server:thread:",
+  "openclaw-codex-app-server:thread:",
+];
+
 // ---------------------------------------------------------------------------
 // D7. Sidekick (formerly Easy Rider) and gateway client values.
 
@@ -428,6 +439,46 @@ export function normalizeLegacyNodeEvent(event: string): string {
 /** A gateway client id. */
 export function normalizeLegacyGatewayClientId(id: string): string {
   return lookup(LEGACY_GATEWAY_CLIENT_IDS, id) ?? id;
+}
+
+/**
+ * The side panel's route as an Easy Rider build loads it: `/rider`,
+ * `/rider/<agentId>/<sessionId>`, and the viewer at `/rider/view`. Served as
+ * an alias of `/sidekick`. While an Easy Rider build hosts the panel the page
+ * stays on this base, because that build keeps its panel on this path and
+ * hands any other one to the default browser.
+ */
+export const LEGACY_SIDEKICK_ROUTE = "/rider";
+
+/**
+ * The type prefix of the messages an Easy Rider extension and its framed panel
+ * exchange (`easy-rider:sign-in`). The panel reads either family, and answers
+ * an Easy Rider host in this one, the only one that host understands.
+ */
+export const LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES: Readonly<Record<string, string>> = {
+  "easy-rider:": "sidekick:",
+};
+
+/** The prefix of the refusal codes an Easy Rider build answers with (`RIDER_MODE_REFUSED`). */
+export const LEGACY_SIDEKICK_ERROR_CODE_PREFIXES: Readonly<Record<string, string>> = {
+  RIDER_: "SIDEKICK_",
+};
+
+/**
+ * The desktop driver helper an Easy Rider build installs beside the app. Its
+ * refusal names it when the helper is missing: `no easy-rider-driver beside
+ * <path>` (`easy-rider-driver.exe` on Windows).
+ */
+export const LEGACY_SIDEKICK_DRIVER_NAME = "easy-rider-driver";
+
+/** A frame message type (`easy-rider:sign-in`). */
+export function normalizeLegacySidekickFrameMessageType(type: string): string {
+  return swapPrefix(type, LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES);
+}
+
+/** A refusal code a Sidekick node answers with (`RIDER_MODE_REFUSED`). */
+export function normalizeLegacySidekickErrorCode(code: string): string {
+  return swapPrefix(code, LEGACY_SIDEKICK_ERROR_CODE_PREFIXES);
 }
 
 // ---------------------------------------------------------------------------
@@ -806,15 +857,63 @@ export const LEGACY_MATTERMOST_SIGNED_CHANNEL_ID_CONTEXT_KEYS: readonly string[]
   "__openclaw_channel_id",
 ];
 
+/**
+ * The Microsoft Teams Adaptive Card data keys an older build posted, read
+ * after the new ones: a button's value (msteams `card-press.ts`) and a poll's
+ * id (msteams `polls.ts`), at the top level and under `data`. Teams stores a
+ * card with its message, so a press can carry these for as long as it exists.
+ */
+export const LEGACY_MSTEAMS_BUTTON_VALUE_KEYS: readonly string[] = ["easyButton"];
+export const LEGACY_MSTEAMS_POLL_ID_KEYS: readonly string[] = ["easyPollId", "openclawPollId"];
+/** The objects an older poll card nested its id in: `easy.pollId`, `easy.poll.id`, then the same under `openclaw`. */
+export const LEGACY_MSTEAMS_POLL_NAMESPACES: readonly string[] = ["easy", "openclaw"];
+
+/**
+ * The display-name prefix an older build gave the Matrix devices it logged in
+ * (`OpenClaw Gateway`). The homeserver keeps the name, so matrix
+ * `device-health.ts` counts a device named so as one of ours, and a stale one
+ * is still found and pruned. The extension keeps a copy, pinned by
+ * `legacy-names.extension-parity.test.ts`.
+ */
+export const LEGACY_MATRIX_MANAGED_DEVICE_NAME_PREFIXES: readonly string[] = ["OpenClaw "];
+
 // ---------------------------------------------------------------------------
 // Values peers and outside callers send.
 
 /**
  * Inbound header prefixes an older caller sends (a webhook, the voice-bot, a
- * hook script). Accepted on read, never sent; `wire-headers.ts` owns the
- * mapping because it owns the new prefix.
+ * hook script). Accepted on read; sent only beside ours, to a peer that may
+ * still run an older build (a move's old instance, `backup/move/auth.ts`).
+ * `wire-headers.ts` owns the mapping because it owns the new prefix.
  */
 export const LEGACY_WIRE_HEADER_PREFIXES: readonly string[] = ["x-easy-", "x-openclaw-"];
+
+/**
+ * The message metadata keys a public caller declares its visitor id
+ * (`{ id }`) and its kind (`{ kind }`) under, as the web SDK published before
+ * the rename sends them (`@so-very-easy/web-sdk` 0.1.0). Read beside the new
+ * keys (`a2a/open/visitor-declaration.ts`, `caller-declaration.ts`). They are
+ * the caller's own declarations, so the open route keeps them in a stranger's
+ * body exactly as it keeps the new ones.
+ */
+export const LEGACY_A2A_OPEN_VISITOR_METADATA_KEY = "easy.visitor";
+export const LEGACY_A2A_OPEN_CALLER_METADATA_KEY = "easy.caller";
+
+/**
+ * The move code prefix an older build mints (`backup/full-contracts.ts` and
+ * the UI's copy). A code from an instance on the older build is read under
+ * it; this build mints only the new one. A code carries the move's secret, so
+ * a scrubber that finds codes by prefix finds these too (`backup/status-tool.ts`).
+ */
+export const LEGACY_MOVE_CODE_PREFIXES: readonly string[] = ["easy-move-1."];
+
+/**
+ * The config redaction sentinel an older build put in place of a secret
+ * (`config/redact-snapshot.ts`). An old UI tab, or a config copied out of an
+ * old transcript, sends it back on write; it restores the stored secret as the
+ * current sentinel does, so it is never saved as the secret itself.
+ */
+export const LEGACY_REDACTED_SENTINELS: readonly string[] = ["__OPENCLAW_REDACTED__"];
 
 // ---------------------------------------------------------------------------
 // V2. Vault item aliases.
@@ -826,8 +925,63 @@ export const LEGACY_WIRE_HEADER_PREFIXES: readonly string[] = ["x-easy-", "x-ope
  */
 export const LEGACY_DYNAMIC_TOOL_SECRET_ALIAS_PREFIX = "easy:dynamic-tool-secret:";
 
+/**
+ * The provenance source type an older build stamped on a vault item it
+ * imported from the config file, and the prefix of that item's source id
+ * (`<type>:<config path>`), which an auth profile bound to it also carries as
+ * `metadata.vaultMigrationSource`. `vault/migration/config.ts` looks the item
+ * and the profile up under it beside the new one, so a re-run finds them
+ * instead of importing a duplicate, and `vault/store.ts` keeps such an item
+ * legacy-exposed.
+ */
+export const LEGACY_CONFIG_VAULT_SOURCE_TYPE = "openclaw-config";
+
+// ---------------------------------------------------------------------------
+// The hosted interactive-page shim and the site's name.
+
+/**
+ * The shim file an older build served to a hosted page (`hosting`), and the
+ * global it defined. Pages an agent wrote load it by this name and call this
+ * global, so it is served beside `__1p.js` (`agents/tools/host-site.ts`).
+ */
+export const LEGACY_HOST_SITE_SHIM_FILE = "__easy.js";
+export const LEGACY_HOST_SITE_SHIM_GLOBAL = "Easy";
+
+/**
+ * The product's default site name before the rename, which every Branding save
+ * on an older build stored. A site still named it never chose a name
+ * (`branding/defaults.ts` and the UI's `generate-icon.ts`).
+ */
+export const LEGACY_DEFAULT_SITE_NAMES: readonly string[] = ["Easy"];
+
+// ---------------------------------------------------------------------------
+// The web UI's browser storage. The UI imports these by a relative path, as it
+// does the transcript keys, moves each value to its new name when it first
+// loads, and deletes the old one.
+
+/** localStorage key prefixes: a chat's unsent draft, and its durable outbox. */
+export const LEGACY_UI_STORAGE_KEY_PREFIXES: Readonly<Record<string, string>> = {
+  "agency-agent:composer-draft:": "player-one:composer-draft:",
+  "agency-agent:chat-queue:": "player-one:chat-queue:",
+};
+
+/** The localStorage key of the device token the gateway issued at pairing. */
+export const LEGACY_UI_DEVICE_AUTH_STORAGE_KEY = "easy-device-auth";
+
+/** The IndexedDB database a voice recording waits in until it is sent. */
+export const LEGACY_UI_VOICE_MEDIA_DATABASE_NAME = "easy:voice-media";
+
 // ---------------------------------------------------------------------------
 // C2 to C10. The config file.
+
+/**
+ * The config file's name and the CLI's command name before `1p.json` and `1p`.
+ * An older chat's transcript names them where an agent edited the config or
+ * restarted the gateway, and `agents/subagent-orphan-recovery.ts` recognises
+ * such a turn by them as well as by the new names.
+ */
+export const LEGACY_CONFIG_FILENAMES: readonly string[] = ["easy.json", "openclaw.json"];
+export const LEGACY_CLI_COMMAND_NAMES: readonly string[] = ["easy", "openclaw"];
 
 /** Apply `map` to `record[key]` when the key is there. */
 function mapAt(record: PlainRecord, key: string, map: (value: unknown) => unknown): PlainRecord {
@@ -958,6 +1112,15 @@ export const MOVE_SIGNATURE_LABEL = "easy-move-1";
 /** HMAC message the move request-signing key is derived under (`backup/move/auth.ts`): the old instance stores the key. */
 export const MOVE_SIGNING_KEY_LABEL = "easy-move-1 request signing";
 
+/**
+ * Prefix of the IndexedDB databases Matrix end-to-end crypto keeps its keys in
+ * (matrix `client/create-client.ts`, whose copy `held-stored-formats.test.ts`
+ * pins). rust-crypto opens its stores by this name, and the on-disk snapshot
+ * they are restored from files each database under it, so a new name would
+ * open empty stores and the next snapshot would drop every room key.
+ */
+export const MATRIX_CRYPTO_DATABASE_PREFIX = "openclaw-matrix-";
+
 /** First line of every payload signed for the APNs push relay (`infra/push-apns.relay.ts`), a separately deployed service. */
 export const APNS_RELAY_SEND_SIGNATURE_LABEL = "openclaw-relay-send-v1";
 
@@ -985,6 +1148,23 @@ export const PROVIDER_ATTRIBUTION_PRODUCT = "OpenClaw";
 export const PROVIDER_ATTRIBUTION_ORIGINATOR = "openclaw";
 export const OPENROUTER_ATTRIBUTION_REFERER = "https://openclaw.ai";
 export const XAI_OAUTH_REFERRER = "openclaw";
+
+/**
+ * Another publisher's npm package: the Google plugin an older image installed
+ * globally. `config/container-bootstrap.ts` drops its load paths once the
+ * package is gone, and its `plugins.entries` record once no path names it.
+ * The name is the publisher's, so it never renames.
+ */
+export const ALFE_GOOGLE_PLUGIN_PACKAGE = "@alfe.ai/openclaw-google";
+
+/**
+ * The DNS-SD service type the gateway is advertised under, without its `_`
+ * and protocol (`_openclaw-gw._tcp`). Installed native node apps browse for
+ * this type, so every build advertises it, new installs included
+ * (`infra/bonjour.ts`, `infra/widearea-dns.ts`), and discovery browses it
+ * beside the new type (`infra/gateway-service-types.ts`).
+ */
+export const NATIVE_APP_GATEWAY_SERVICE_TYPE = "openclaw-gw";
 
 /**
  * The config-home directory name a flow trigger's id hashes its FLOW.md path
@@ -1015,6 +1195,58 @@ export const LEGACY_FLOW_ARTIFACT_ENV_NAMES: Readonly<Record<string, string>> = 
 };
 
 /**
+ * The environment names a flow provider's process read before the rename,
+ * keyed by the name this build sets (`flowdown/runtime/provider-supervisor.ts`).
+ * Provider code is written by an agent and carries no build version, so the
+ * supervisor sets both, always (ruling 46, under ruling 45).
+ */
+export const LEGACY_FLOW_PROVIDER_ENV_NAMES: Readonly<Record<string, string>> = {
+  PLAYER_ONE_WORKSPACE_ID: "EASY_WORKSPACE_ID",
+  PLAYER_ONE_RUNTIME_GATEWAY_URL: "EASY_RUNTIME_GATEWAY_URL",
+  PLAYER_ONE_RUNTIME_GATEWAY_CAPABILITY: "EASY_RUNTIME_GATEWAY_CAPABILITY",
+};
+
+/**
+ * The environment names an agent's shell command read before the rename,
+ * keyed by the name this build sets (`agents/bash-tools.exec-runtime.ts`,
+ * `agents/bash-tools.exec.ts`): the exec marker and the cron job id, which the
+ * old build set under both of its spellings, and the tool tree, which it
+ * passed on from the gateway's own environment. Workspace scripts and shell
+ * startup files on both hosts read them and carry no build version, so exec
+ * sets every one, always.
+ */
+export const LEGACY_EXEC_ENV_NAMES: Readonly<Record<string, readonly string[]>> = {
+  PLAYER_ONE_SHELL: ["EASY_SHELL", "OPENCLAW_SHELL"],
+  PLAYER_ONE_CRON_JOB_ID: ["EASY_CRON_JOB_ID", "OPENCLAW_CRON_JOB_ID"],
+  PLAYER_ONE_TOOLS: ["EASY_TOOLS"],
+};
+
+/**
+ * `env` with each old name in `names` set to the value of the new name it is
+ * keyed under, where that one is set, for a process that may read either.
+ * The same object comes back when nothing needed setting.
+ */
+export function withLegacyEnvNames(
+  env: Readonly<Record<string, string>>,
+  names: Readonly<Record<string, string | readonly string[]>>,
+): Record<string, string> {
+  let out: Record<string, string> | undefined;
+  for (const [name, legacy] of Object.entries(names)) {
+    const value = hasOwn(env, name) ? env[name] : undefined;
+    if (typeof value !== "string") {
+      continue;
+    }
+    for (const legacyName of typeof legacy === "string" ? [legacy] : legacy) {
+      if (env[legacyName] !== value) {
+        out ??= { ...env };
+        out[legacyName] = value;
+      }
+    }
+  }
+  return out ?? (env as Record<string, string>);
+}
+
+/**
  * Platform credentials under the names an older build set them by
  * (`vault/platform-credential-env.ts`). A host or container that still sets
  * one must not hand it to an agent's child process, so the deny-list keeps
@@ -1043,6 +1275,8 @@ export const LEGACY_PLATFORM_CREDENTIAL_ENV_PREFIXES: readonly string[] = ["EASY
  * A flow trigger registered after the 2026-09-02 resolver flip hashed its
  * FLOW.md's real path, so its stored id may be a digest under either name;
  * `flowdown/store/trigger-registry.ts` adopts a row stored under each onto the
- * held id once.
+ * held id once. rclone names a bisync pair's listings after its local path the
+ * same way, and `workspaces/bisync-listing-adoption.ts` renames the listings a
+ * pair left under either name once, before its next pass.
  */
 export const LEGACY_STATE_DIRNAMES: readonly string[] = [".easy", ".openclaw"];

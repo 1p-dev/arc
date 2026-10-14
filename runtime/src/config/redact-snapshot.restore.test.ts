@@ -1,11 +1,13 @@
 import { describe, expect, it } from "vitest";
 import {
   REDACTED_SENTINEL,
+  isRedactedSentinel,
   redactConfigSnapshot,
   restoreRedactedValues as restoreRedactedValues_orig,
 } from "./redact-snapshot.js";
 import { redactSnapshotTestHints as mainSchemaHints } from "./redact-snapshot.test-hints.js";
 import type { ConfigUiHints } from "./schema.js";
+import { restoreRedactedSecretRefs } from "./secret-ref-guard.js";
 import type { ConfigFileSnapshot } from "./types.player-one.js";
 
 type TestSnapshot<TConfig extends Record<string, unknown>> = ConfigFileSnapshot & {
@@ -65,6 +67,65 @@ describe("restoreRedactedValues", () => {
     };
     const result = restoreRedactedValues(incoming, original) as typeof incoming;
     expect(result.gateway.auth.token).toBe("real-secret-token-value");
+  });
+
+  // Operator ruling 45. A UI tab opened before the upgrade, or a config
+  // copied out of an old transcript, writes back the sentinel the old build
+  // redacted with. Saved as it stands, it would replace a real secret with
+  // the sentinel's own text.
+  describe("the sentinel an older build redacted with", () => {
+    // Literal on purpose: what an old UI tab holds in place of each secret.
+    const OLD = "__OPENCLAW_REDACTED__";
+
+    it("is a sentinel, and lookalikes are not", () => {
+      expect(isRedactedSentinel(OLD)).toBe(true);
+      expect(isRedactedSentinel(REDACTED_SENTINEL)).toBe(true);
+      expect(isRedactedSentinel("__OPENCLAW_REDACTED__ ")).toBe(false);
+      expect(isRedactedSentinel("__EASY_REDACTED__")).toBe(false);
+      expect(isRedactedSentinel(undefined)).toBe(false);
+    });
+
+    it("restores the stored secret, with hints and without", () => {
+      const incoming = { gateway: { auth: { token: OLD } }, models: { providers: { openai: { apiKey: OLD } } } };
+      const original = {
+        gateway: { auth: { token: "real-secret-token-value" } },
+        models: { providers: { openai: { apiKey: "sk-real-key-value" } } },
+      };
+      for (const hints of [undefined, mainSchemaHints]) {
+        const result = restoreRedactedValues(incoming, original, hints) as typeof incoming;
+        expect(result.gateway.auth.token).toBe("real-secret-token-value");
+        expect(result.models.providers.openai.apiKey).toBe("sk-real-key-value");
+      }
+    });
+
+    it("restores a sensitive array item and a secret reference's id", () => {
+      const hints: ConfigUiHints = { "channels.slack.accounts[].botToken": { sensitive: true } };
+      const items = restoreRedactedValues(
+        { channels: { slack: { accounts: [{ botToken: OLD }] } } },
+        { channels: { slack: { accounts: [{ botToken: "original-token" }] } } },
+        hints,
+      ) as { channels: { slack: { accounts: Array<{ botToken: string }> } } };
+      expect(items.channels.slack.accounts[0].botToken).toBe("original-token");
+
+      const ref = (id: string) => ({ source: "vault", provider: "player-one", id });
+      const refs = restoreRedactedValues(
+        { channels: { telegram: { botToken: ref(OLD) } } },
+        { channels: { telegram: { botToken: ref("vault-item-1") } } },
+      ) as { channels: { telegram: { botToken: { id: string } } } };
+      expect(refs.channels.telegram.botToken.id).toBe("vault-item-1");
+
+      // The write guard that repairs a ref after the fact takes it too.
+      const next = { channels: { telegram: { botToken: ref(OLD) } } };
+      const repaired = restoreRedactedSecretRefs(next, { channels: { telegram: { botToken: ref("vault-item-1") } } });
+      expect(repaired.restored).toEqual(["channels.telegram.botToken"]);
+      expect(next.channels.telegram.botToken.id).toBe("vault-item-1");
+    });
+
+    it("is refused, never saved, when there is nothing stored to restore", () => {
+      const result = restoreRedactedValues_orig({ channels: { newChannel: { token: OLD } } }, {});
+      expect(result.ok).toBe(false);
+      expect(result.humanReadableMessage).toContain("channels.newChannel.token");
+    });
   });
 
   it("preserves explicitly changed sensitive values", () => {

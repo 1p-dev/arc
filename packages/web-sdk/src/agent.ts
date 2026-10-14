@@ -41,6 +41,8 @@ import {
   conversationStorageKey,
   defaultStorage,
   readConversation,
+  readStoredItem,
+  removeStoredItem,
   type StorageAdapter,
   type StoredConversation,
   visitorStorageKey,
@@ -284,7 +286,7 @@ export async function connectAgent(linkUrl: string, options: ConnectOptions = {}
   async function visitorId(): Promise<string | undefined> {
     if (!sendVisitorId) return undefined;
     const key = visitorStorageKey(link.origin);
-    const stored = await storage.getItem(key);
+    const stored = await readStoredItem(storage, key);
     if (stored && VISITOR_ID_PATTERN.test(stored)) return stored;
     const minted = mintVisitorId();
     await storage.setItem(key, minted);
@@ -492,7 +494,7 @@ export async function connectAgent(linkUrl: string, options: ConnectOptions = {}
     },
 
     async reset() {
-      await storage.removeItem(conversationKey);
+      await removeStoredItem(storage, conversationKey);
     },
   };
   return agent;

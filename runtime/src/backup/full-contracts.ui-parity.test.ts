@@ -258,6 +258,7 @@ type UiModule = {
   INSTANCE_ENTITY_TYPE: string;
   INSTANCE_SELECTION_KEY: string;
   MOVE_CODE_PREFIX: string;
+  MOVE_CODE_PREFIXES: readonly string[];
   MOVE_CODE_TTL_MS: number;
   MOVE_CODE_MAX_LENGTH: number;
   MIN_BACKUP_PASSPHRASE_LENGTH: number;
@@ -299,6 +300,8 @@ describe("the UI's copies of the backup constants and part-name helpers", () => 
       expect(mirror[name], name).toBe((runtimeContracts as Record<string, unknown>)[name]);
     }
     expect(mirror.SELECTION_KEY_BY_TYPE).toEqual(SELECTION_KEY_BY_TYPE);
+    // The prefixes a pasted code is taken under, the old build's among them (ruling 45).
+    expect(mirror.MOVE_CODE_PREFIXES).toEqual(runtimeContracts.MOVE_CODE_PREFIXES);
   });
 
   function outcome<T>(run: () => T): { value: T } | { error: string } {

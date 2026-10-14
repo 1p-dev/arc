@@ -22,6 +22,7 @@ import {
 import { importProviderEnvironmentMigration } from "./import.js";
 import { discoverProviderCredentialCandidates } from "./provider-credentials.js";
 import { discoverProviderEnvironmentCandidates } from "./provider-env.js";
+import type { VaultMigrationCandidate } from "./types.js";
 
 const mainContext: VaultAuthorizationContext = {
   principalType: "operator",
@@ -111,6 +112,54 @@ describe("provider auth-profile vault cutover", () => {
         credential: /* secret-scan-ok: ref-only fixture */ authStore.profiles[created.profileId!],
       }),
     ).toEqual({ eligible: true, reasonCode: "ok" });
+  });
+
+  it("reuses the profile an older build bound under its own source id, instead of adding a second (ruling 45)", () => {
+    const ref: VaultRef = { source: "vault", provider: "player-one", id: "item-imported-earlier" };
+    const material = Buffer.from("config-held-openai-key", "utf8"); // secret-scan-ok
+    const candidate: VaultMigrationCandidate = {
+      sourceId: "player-one-config:models.providers.openai.apiKey",
+      legacySourceIds: ["openclaw-config:models.providers.openai.apiKey"],
+      sourceType: "player-one-config",
+      sourceName: "models.providers.openai.apiKey",
+      title: "models.providers.openai.apiKey",
+      kind: "api-key",
+      providers: ["openai"],
+      consumers: ["provider:openai"],
+      precedence: 0,
+      status: "ready",
+      tokenCredential: false,
+      oauthCredential: false,
+      material,
+    };
+    // The profile id and source the build before the rename wrote.
+    const oldProfileId = "openai:vault-openclaw-config-models-providers-openai-apikey";
+    const authStore: AuthProfileStore = {
+      version: 1,
+      profiles: {
+        [oldProfileId]: {
+          type: "api_key",
+          provider: "openai",
+          keyRef: ref,
+          metadata: {
+            vaultCutover: "player-one-vault-v1",
+            vaultCutoverMode: "secure",
+            vaultMigrationSource: "openclaw-config:models.providers.openai.apiKey",
+          },
+        },
+      },
+    };
+
+    const result = applyVaultProfilesToAuthStore({
+      store: authStore,
+      candidates: [candidate],
+      refs: new Map([[candidate.sourceId, ref]]),
+    });
+
+    expect(result.records).toEqual([
+      expect.objectContaining({ provider: "openai", profileId: oldProfileId, status: "already-configured" }),
+    ]);
+    expect(Object.keys(authStore.profiles)).toEqual([oldProfileId]);
   });
 
   it("resolves through the vault and never falls back to the legacy environment", async () => {

@@ -19,12 +19,19 @@
  *
  * OLDER CALLERS. A webhook, a hook script or a voice-bot configured before the
  * rename sends one of the old prefixes. Operator ruling 45
- * (planning/rename-player-one/PLAN.md) keeps those readable and never sent:
- * `readWireHeader` falls back to `legacyWireHeaderNames`, from the prefixes in
- * `legacy-names.ts`.
+ * (planning/rename-player-one/PLAN.md) keeps those readable: `readWireHeader`
+ * falls back to `legacyWireHeaderNames`, from the prefixes in
+ * `legacy-names.ts`, and the family filters (`isWireHeaderName`,
+ * `canonicalWireHeaderName`) take them as ours. They are never sent: no build
+ * from before the rename is supported.
  */
 
-import { LEGACY_WIRE_HEADER_PREFIXES } from "./legacy-names.js";
+import {
+  APNS_RELAY_DEVICE_ID_HEADER,
+  APNS_RELAY_SIGNATURE_HEADER,
+  APNS_RELAY_SIGNED_AT_HEADER,
+  LEGACY_WIRE_HEADER_PREFIXES,
+} from "./legacy-names.js";
 
 const PREFIX = "x-player-one-";
 
@@ -82,7 +89,8 @@ export const VOICE_MODEL_PROVIDER_HEADER = `${PREFIX}voice-model-provider`;
 //    label in `infra/push-apns.relay.ts` (operator ruling 45,
 //    planning/rename-player-one/PLAN.md). They are another party's names, so
 //    they sit outside our family and outside `WIRE_HEADER_NAMES`: nothing
-//    here reads them, and the family filters must not act on them. Declared
+//    here reads them, and the family filters must not act on them, although
+//    they start with an old prefix the filters accept (`OTHER_PARTIES`). Declared
 //    in `legacy-names.ts` (which gateway device signed the relay call, the
 //    signature over it, and when it was signed, for the relay's replay
 //    window); pinned by `canon/held-stored-formats.test.ts`.
@@ -189,21 +197,44 @@ export const WIRE_HEADER_NAMES: readonly string[] = [
   MOVE_PULLER_HEADER,
 ];
 
+/** Names under an old prefix that are another party's, not ours: the APNs relay's. */
+const OTHER_PARTIES: ReadonlySet<string> = new Set([
+  APNS_RELAY_DEVICE_ID_HEADER,
+  APNS_RELAY_SIGNATURE_HEADER,
+  APNS_RELAY_SIGNED_AT_HEADER,
+]);
+
 /**
- * Is this a Player One wire header? For the filters that act on the whole
- * family: the voice tunnel's copy loop and the public protocol proxy's refusal
- * (which must reject the family, or a caller could inject internal routing
- * from outside).
+ * One of our header names in our spelling, from any spelling of it: our own
+ * name lower-cased, or the old spelling a caller from before the rename sends
+ * (`x-easy-session-key` is `x-player-one-session-key`). Undefined for a name
+ * outside the family.
+ */
+export function canonicalWireHeaderName(name: string): string | undefined {
+  const lower = name.toLowerCase();
+  if (lower.startsWith(PREFIX)) {
+    return lower;
+  }
+  const legacy = LEGACY_WIRE_HEADER_PREFIXES.find((prefix) => lower.startsWith(prefix));
+  return legacy && !OTHER_PARTIES.has(lower) ? `${PREFIX}${lower.slice(legacy.length)}` : undefined;
+}
+
+/**
+ * Is this a Player One wire header, in any spelling? For the filters that act
+ * on the whole family: the voice tunnel's copy loop and the public protocol
+ * proxy's refusal (which must reject the family, old prefixes included, or a
+ * caller could inject internal routing from outside: every reader falls back
+ * to the old names).
  */
 export function isWireHeaderName(name: string): boolean {
-  return name.toLowerCase().startsWith(PREFIX);
+  return canonicalWireHeaderName(name) !== undefined;
 }
 
 /**
  * The older spellings of one of our header names, for a reader that looks a
  * header up by name (`readWireHeader`): `legacyWireHeaderNames(AGENT_ID_HEADER)`
  * is the agent-id header under each of `LEGACY_WIRE_HEADER_PREFIXES`. Empty
- * for a name outside the family. Never used to name a header we send.
+ * for a name outside the family.
  */
 export function legacyWireHeaderNames(name: string): string[] {
   const lower = name.toLowerCase();
@@ -212,6 +243,34 @@ export function legacyWireHeaderNames(name: string): string[] {
   }
   const suffix = lower.slice(PREFIX.length);
   return LEGACY_WIRE_HEADER_PREFIXES.map((legacy) => `${legacy}${suffix}`);
+}
+
+/**
+ * The family's headers out of `headers`, each under our spelling, for a hop
+ * that passes them on (the voice tunnel): what the next reader asks for first
+ * is then what it finds, whichever spelling the caller sent. When a caller
+ * sends one name in several spellings, ours wins, as in `readWireHeader`.
+ * Values are trimmed and an empty one is dropped; every other header is left
+ * out.
+ */
+export function pickWireHeaders(headers: Readonly<Record<string, string | undefined>>): Record<string, string> {
+  const byLowerName = new Map<string, string>();
+  const names = new Set<string>();
+  for (const [name, value] of Object.entries(headers)) {
+    const ours = canonicalWireHeaderName(name);
+    if (ours && typeof value === "string") {
+      byLowerName.set(name.toLowerCase(), value);
+      names.add(ours);
+    }
+  }
+  const out: Record<string, string> = {};
+  for (const name of names) {
+    const value = readWireHeader((candidate) => byLowerName.get(candidate), name);
+    if (value !== undefined) {
+      out[name] = value;
+    }
+  }
+  return out;
 }
 
 /** A header lookup: whatever container the caller has, reduced to one call. */

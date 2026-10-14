@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import path from "node:path";
 import type { AgentToolResult } from "@earendil-works/pi-agent-core";
 import { Type } from "@sinclair/typebox";
+import { LEGACY_EXEC_ENV_NAMES, withLegacyEnvNames } from "../canon/legacy-names.js";
 import { renderExecApprovalCommandText } from "../infra/exec-approval-command-display.js";
 import { DEFAULT_EXEC_APPROVAL_TIMEOUT_MS, type ExecHost } from "../infra/exec-approvals.js";
 import type { ExecMemoryClass } from "../infra/exec-memory-class.js";
@@ -718,7 +719,7 @@ export async function runExecProcess(opts: {
   const sessionId = createSessionSlug();
   const execCommand = opts.execCommand ?? opts.command;
   const supervisor = getProcessSupervisor();
-  const shellRuntimeEnv: Record<string, string> = {
+  const runtimeEnv: Record<string, string> = {
     ...opts.env,
     // This marker exists to be read by a tenant's own shell startup files.
     PLAYER_ONE_SHELL: "exec",
@@ -731,8 +732,11 @@ export async function runExecProcess(opts: {
   // caller-supplied, and PLAYER_ONE_CRON_JOB_ID is not a blocked env name.
   const cronJobId = extractCronJobIdFromSessionKey(opts.sessionKey);
   if (cronJobId) {
-    shellRuntimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
+    runtimeEnv.PLAYER_ONE_CRON_JOB_ID = cronJobId;
   }
+  // Workspace scripts and shell startup files written before the rename read
+  // the old names, and carry no build version: they get both (ruling 45).
+  const shellRuntimeEnv = withLegacyEnvNames(runtimeEnv, LEGACY_EXEC_ENV_NAMES);
   const session: ProcessSession = {
     id: sessionId,
     command: opts.command,

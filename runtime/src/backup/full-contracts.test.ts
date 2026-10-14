@@ -9,6 +9,7 @@ import {
   isSafeRelativePath,
   isValidMoveOrigin,
   MOVE_CODE_PREFIX,
+  MOVE_CODE_PREFIXES,
   moveSourceSidePeerId,
   moveTargetSidePeerId,
   moveTransferPurpose,
@@ -38,6 +39,25 @@ describe("move code", () => {
     expect(decodeMoveCode(insecure)).toEqual({ ok: false, error: "insecure_origin" });
     expect(() => encodeMoveCode({ ...FIELDS, secret: "short" })).toThrow("bad_secret");
     expect(() => encodeMoveCode({ ...FIELDS, exportId: "../x" })).toThrow("bad_export_id");
+  });
+
+  it("reads a code an instance from before the rename minted, and mints only ours (ruling 45)", () => {
+    // Literal on purpose: the prefix an old build's Backups page shows.
+    expect(MOVE_CODE_PREFIXES).toEqual([MOVE_CODE_PREFIX, "easy-move-1."]);
+    const ours = encodeMoveCode(FIELDS);
+    const old = `easy-move-1.${ours.slice(MOVE_CODE_PREFIX.length)}`;
+    expect(decodeMoveCode(` ${old} `)).toEqual({ ok: true, fields: FIELDS });
+    expect(decodeMoveCode("easy-move-1.!!")).toEqual({ ok: false, error: "malformed" });
+    expect(decodeMoveCode(`easy-move-1.${"a".repeat(3000)}`)).toEqual({ ok: false, error: "too_long" });
+    // A near miss is still not a code.
+    expect(decodeMoveCode(`easy-move-2.${ours.slice(MOVE_CODE_PREFIX.length)}`)).toEqual({
+      ok: false,
+      error: "not_a_move_code",
+    });
+    expect(decodeMoveCode(`openclaw-move-1.${ours.slice(MOVE_CODE_PREFIX.length)}`)).toEqual({
+      ok: false,
+      error: "not_a_move_code",
+    });
   });
 
   it("accepts HTTPS origins only, or loopback HTTP when asked", () => {

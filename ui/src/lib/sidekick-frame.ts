@@ -1,5 +1,9 @@
 import type { ConnectionStatus, GatewayConfig } from "@/gateway/types";
 import { normaliseUrl } from "@/gateway/settings";
+import {
+  LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES,
+  normalizeLegacySidekickFrameMessageType,
+} from "../../../runtime/src/canon/legacy-names.js";
 import type { Presentation } from "./presentation";
 
 /**
@@ -83,6 +87,35 @@ export type SidekickFrameHostMessage =
   | SidekickFrameFrontTab
   | SidekickFrameShowChat;
 
+/**
+ * An Easy Rider extension, still installed while Sidekick waits for its
+ * signing keys (operator ruling 45), speaks the same contract under its old
+ * type prefix (runtime/src/canon/legacy-names.ts). The page reads both
+ * families from any host it trusts, and answers each host in the one it
+ * understands: that extension drops every type it does not know, so a message
+ * in the new family alone would leave it waiting for a page that never seems
+ * to speak. Which host it is, the page knows before either side says a word:
+ * the extension loads the panel naming its surface (`isLegacySidekickHost`).
+ *
+ * `type` in this build's family, as the host that frames this page reads it.
+ */
+export function sidekickFrameMessageType(type: string, legacyHost: boolean): string {
+  if (!legacyHost) return type;
+  for (const [legacy, current] of Object.entries(LEGACY_SIDEKICK_FRAME_MESSAGE_PREFIXES)) {
+    if (type.startsWith(current)) return `${legacy}${type.slice(current.length)}`;
+  }
+  return type;
+}
+
+/** Post `message` to the host that frames this page, in the family that host reads. */
+export function postToSidekickHost(
+  parent: { postMessage(message: unknown, targetOrigin: string): void },
+  message: { type: string } & Record<string, unknown>,
+  legacyHost: boolean,
+): void {
+  parent.postMessage({ ...message, type: sidekickFrameMessageType(message.type, legacyHost) }, "*");
+}
+
 /** True when this document is the side panel inside another document. */
 export function isFramedSidekickPanel(
   presentation: Presentation,
@@ -92,8 +125,11 @@ export function isFramedSidekickPanel(
 }
 
 /** Ask the extension that frames this panel to close its side panel. */
-export function sidekickRequestFrameClose(win: { parent: { postMessage(message: unknown, targetOrigin: string): void } } = window): void {
-  win.parent.postMessage({ type: SIDEKICK_FRAME_CLOSE_PANEL }, "*");
+export function sidekickRequestFrameClose(
+  win: { parent: { postMessage(message: unknown, targetOrigin: string): void } } = window,
+  legacyHost = false,
+): void {
+  postToSidekickHost(win.parent, { type: SIDEKICK_FRAME_CLOSE_PANEL }, legacyHost);
 }
 
 /**
@@ -152,7 +188,8 @@ function isHostMessage(data: unknown): data is SidekickFrameHostMessage {
 /**
  * The host's message, or null for anything else that arrives on `message`:
  * a message from any window but the parent, a parent that is not an
- * extension, or a shape the contract does not name.
+ * extension, or a shape the contract does not name. A message in the old
+ * family comes back in this build's, so nothing past here knows the old types.
  */
 export function readHostMessage(
   event: { source: unknown; origin: string; data: unknown },
@@ -160,7 +197,17 @@ export function readHostMessage(
 ): SidekickFrameHostMessage | null {
   if (event.source !== parent) return null;
   if (!isSidekickExtensionOrigin(event.origin)) return null;
-  return isHostMessage(event.data) ? event.data : null;
+  const data = withCurrentType(event.data);
+  return isHostMessage(data) ? data : null;
+}
+
+/** `data` with an old-family type read as its current one; anything else as it is. */
+function withCurrentType(data: unknown): unknown {
+  if (!data || typeof data !== "object") return data;
+  const type = (data as { type?: unknown }).type;
+  if (typeof type !== "string") return data;
+  const current = normalizeLegacySidekickFrameMessageType(type);
+  return current === type ? data : { ...(data as Record<string, unknown>), type: current };
 }
 
 /**

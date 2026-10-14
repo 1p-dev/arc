@@ -1,3 +1,4 @@
+import { LEGACY_CONFIG_VAULT_SOURCE_TYPE } from "../../canon/legacy-names.js";
 import type { PlayerOneConfig } from "../../config/config.js";
 import { coerceSecretRef } from "../../config/types.secrets.js";
 import { runSecretsApply, type SecretsApplyResult } from "../../secrets/apply.js";
@@ -6,7 +7,7 @@ import { discoverConfigSecretTargets } from "../../secrets/target-registry.js";
 import { vaultConsumerForSecretPath } from "../../secrets/vault-resolution.js";
 import type { VaultService } from "../service.js";
 import type { VaultAuthorizationContext, VaultItemKind } from "../types.js";
-import { importVaultMigrationCandidate } from "./import.js";
+import { findImportedCandidateItem, importVaultMigrationCandidate } from "./import.js";
 import type { VaultMigrationCandidate, VaultMigrationImportResult, VaultMigrationScanResult } from "./types.js";
 
 export type ConfigMigrationRuntime = {
@@ -33,6 +34,8 @@ const LEGACY_MEMORY_ENV_NAMES = new Set([
   "MISTRAL_API_KEY",
 ]);
 const MAX_CONFIG_MIGRATION_MATERIAL_BYTES = 1024 * 1024;
+/** The source type a value imported from the config file is stamped with; its id is `<type>:<path>`. */
+const CONFIG_SOURCE_TYPE = "player-one-config";
 
 function isMigratableConfigTarget(path: string, targetId: string): boolean {
   if (targetId !== "skills.entries.*.env.*") {
@@ -100,14 +103,14 @@ function discoverConfigCandidates(
         : undefined;
     const sourceValue = legacyMemoryEnvName ? env[legacyMemoryEnvName] : target.value;
     const material = materialForValue(sourceValue);
-    const sourceId = `player-one-config:${target.path}`;
+    const sourceId = `${CONFIG_SOURCE_TYPE}:${target.path}`;
     if (!material && !legacyMemoryEnvName && isEmptyOptionalValue(target.value)) {
       continue;
     }
     if (!material || material.length > MAX_CONFIG_MIGRATION_MATERIAL_BYTES) {
       unknown.push({
         sourceId,
-        sourceType: "player-one-config",
+        sourceType: CONFIG_SOURCE_TYPE,
         sourceName: target.path,
         status: "review-required",
       });
@@ -117,7 +120,7 @@ function discoverConfigCandidates(
     const provider = target.providerId ?? consumer;
     const candidate: VaultMigrationCandidate = {
       sourceId,
-      sourceType: "player-one-config",
+      sourceType: CONFIG_SOURCE_TYPE,
       sourceName: target.path,
       title: target.path,
       kind: inferKind(target.path, target.value),
@@ -128,6 +131,8 @@ function discoverConfigCandidates(
       tokenCredential: /token/i.test(target.path), // secret-scan-ok
       oauthCredential: false,
       material,
+      // An older build filed the same value under its own spelling.
+      legacySourceIds: [`${LEGACY_CONFIG_VAULT_SOURCE_TYPE}:${target.path}`],
     };
     Object.defineProperty(candidate, "material", { value: material, enumerable: false });
     candidates.push({
@@ -156,13 +161,14 @@ function importSummary(records: VaultMigrationImportResult["records"]): VaultMig
 export async function scanPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationScanResult> {
   const discovered = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   for (const { candidate } of discovered.candidates) {
-    if (await runtime.service.findImportedItem(runtime.context, candidate.sourceId)) {
+    if (await findImportedCandidateItem(runtime.service, runtime.context, candidate)) {
       candidate.status = "already-imported";
     }
   }
   const reports = discovered.candidates.map(({ candidate }) => {
     const {
       material: _material,
+      legacySourceIds: _legacySourceIds,
       tokenCredential: _tokenCredential, // secret-scan-ok
       oauthCredential: _oauthCredential, // secret-scan-ok
       ...report
@@ -182,7 +188,9 @@ export async function scanPlayerOneConfigMigration(runtime: ConfigMigrationRunti
   };
 }
 
-export async function importPlayerOneConfigMigration(runtime: ConfigMigrationRuntime): Promise<VaultMigrationImportResult> {
+export async function importPlayerOneConfigMigration(
+  runtime: ConfigMigrationRuntime,
+): Promise<VaultMigrationImportResult> {
   const { candidates } = discoverConfigCandidates(runtime.config, runtime.env ?? process.env);
   const records: VaultMigrationImportResult["records"] = [];
   for (const { candidate } of candidates) {

@@ -37,14 +37,14 @@ describe("createPlayerOneCompactionScheduler", () => {
     expect(scheduler.observeProjectedInputTokens(107_999)).toBeUndefined();
     const request = scheduler.observeProjectedInputTokens(108_000);
     expect(request).toMatchObject({
-      mechanism: "local_playerOne",
+      mechanism: "local_player_one",
       cause: "estimated_threshold",
       projectedInputTokens: 108_000,
     });
     const refreshedRequest = scheduler.observeProjectedInputTokens(120_000);
     expect(refreshedRequest).not.toBe(request);
     expect(refreshedRequest).toMatchObject({
-      mechanism: "local_playerOne",
+      mechanism: "local_player_one",
       projectedInputTokens: 120_000,
     });
     expect(scheduler.getPendingRequest()).toBe(refreshedRequest);
@@ -140,7 +140,7 @@ describe("createPlayerOneCompactionScheduler", () => {
     const scheduler = createPlayerOneCompactionScheduler({ boundaries, onTrigger });
 
     expect(scheduler.requestImmediateCompaction("output_allowance_exhausted")).toMatchObject({
-      mechanism: "local_playerOne",
+      mechanism: "local_player_one",
       cause: "output_allowance_exhausted",
       boundaries,
     });
@@ -160,7 +160,7 @@ describe("createPlayerOneCompactionScheduler", () => {
 
     expect(() => pauseForPendingPlayerOneCompaction(scheduler)).toThrowError(PlayerOneCompactionSafeSeamPause);
     expect(scheduler.getPendingRequest()).toMatchObject({
-      mechanism: "local_playerOne",
+      mechanism: "local_player_one",
       cause: "estimated_threshold",
       projectedInputTokens: 108_000,
     });
@@ -223,7 +223,7 @@ describe("createPlayerOneCompactionScheduler", () => {
       });
       expect(scheduler.getPendingRequest()).toBeUndefined();
       expect(pausedRequest).toMatchObject({
-        mechanism: "local_playerOne",
+        mechanism: "local_player_one",
         cause: "estimated_threshold",
         projectedInputTokens: 108_000,
         boundaries,

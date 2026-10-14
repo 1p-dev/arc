@@ -217,7 +217,7 @@ async function runAgentTurnWithFallbackUnchecked(
         workspaceDir: params.followupRun.run.workspaceDir,
         tokenBudget: candidate.contextWindowTokens,
         force: true,
-        trigger: "local_playerOne",
+        trigger: "local_player_one",
         abortSignal: params.opts?.abortSignal,
         extraSystemPrompt: params.followupRun.run.extraSystemPrompt,
       });

@@ -13,7 +13,7 @@ import { displayTitle } from "@/components/sidebar/recent-chats/session-rows";
 import { SidebarRecentChats } from "@/components/sidebar/recent-chats/SidebarRecentChats";
 import { useSessionIndexEntry } from "@/gateway/sessionIndexReadCache";
 import { SidebarCollapseProvider } from "@/contexts/SidebarCollapseContext";
-import { usePresentation } from "@/contexts/PresentationContext";
+import { usePresentation, usePresentationSearch } from "@/contexts/PresentationContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useAgentUsage } from "@/hooks/useAgentUsage";
 import { useProjectScopedAgentsState } from "@/hooks/useProjectLinks";
@@ -26,7 +26,7 @@ import {
   sidekickPathForSessionKey,
   type SidekickRoute,
 } from "@/lib/chat-routes";
-import { withPresentationSearch } from "@/lib/presentation";
+import { isLegacySidekickHost, withPresentationSearch } from "@/lib/presentation";
 import { isFramedSidekickPanel, sidekickRequestFrameClose } from "@/lib/sidekick-frame";
 import {
   readSidekickPanelState,
@@ -69,6 +69,8 @@ export default function SidekickPanel() {
   // close goes to the extension by message, and the pin is left out, because a
   // browser's side panel never closes by itself for a pin to hold open.
   const framedByExtension = isFramedSidekickPanel(presentation);
+  // An Easy Rider extension reads only its own message family (lib/sidekick-frame.ts).
+  const legacyHost = isLegacySidekickHost(usePresentationSearch());
   const surfaceKey = presentation.surface;
   const route = parseSidekickRoute(location.pathname) ?? PANEL_ROOT;
   const routeAgentId = route.kind === "root" ? null : route.agentId;
@@ -306,7 +308,7 @@ export default function SidekickPanel() {
           onToggleFont={toggleFont}
           pinned={presentation.sidebar && !framedByExtension ? panelPinned : undefined}
           onTogglePin={presentation.sidebar && !framedByExtension ? togglePanelPin : undefined}
-          onClose={presentation.sidebar ? (framedByExtension ? () => sidekickRequestFrameClose() : sidekickRequestPanelClose) : undefined}
+          onClose={presentation.sidebar ? (framedByExtension ? () => sidekickRequestFrameClose(window, legacyHost) : sidekickRequestPanelClose) : undefined}
         />
         {!showChat ? (
           <SidekickAgentBar
