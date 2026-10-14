@@ -2,7 +2,7 @@
 name: easy
 description: "Work with the operator's Player One instance through its MCP server: talk to Player One's agents, read their chats, answer the decisions waiting for the operator, search what Player One knows, and take on work Player One leaves for you. Use when the user mentions Player One, its agents or its projects, or asks you to connect to Player One and watch."
 metadata:
-  version: "1.0.0"
+  version: "1.1.0"
 ---
 
 # Player One
