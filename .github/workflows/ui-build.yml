@@ -15,6 +15,7 @@ on:
       - 'ui/**'
       - 'Dockerfile.ui'
       - 'runtime/src/flowdown/lib/**'
+      - 'runtime/src/canon/a2ui-chat-catalogue.*'
       - 'flowdown/runtime/js/entry-point-schema.mjs'
       - 'runtime/src/gateway/control-ui-*.ts'
       - 'runtime/src/gateway/rider-extension-origins.ts'

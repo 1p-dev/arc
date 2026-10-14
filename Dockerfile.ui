@@ -54,6 +54,12 @@ COPY runtime/src/flowdown/lib /build/runtime/src/flowdown/lib
 # ever gains an import, this must become the directory.
 COPY flowdown/runtime/js/entry-point-schema.mjs /build/flowdown/runtime/js/
 
+# And the A2UI chat catalogue, which the cards host imports as
+# `@canon/a2ui-chat-catalogue.mjs` (ui/vite.config.ts and tsconfig.app.json map
+# `@canon` to runtime/src/canon). It imports nothing, so the module and its type
+# declarations are enough; without them `npm run build` fails with TS2307.
+COPY runtime/src/canon/a2ui-chat-catalogue.mjs runtime/src/canon/a2ui-chat-catalogue.d.mts /build/runtime/src/canon/
+
 ARG VITE_API_URL=""
 ARG VITE_AUTH_MODE=""
 ARG VITE_SITE_URL=""
